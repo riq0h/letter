@@ -4,6 +4,8 @@ require 'rails_helper'
 
 # 転送されたUpdate/Deleteは本文を使わず、元のサーバで投稿の今の状態を確かめて反映する
 RSpec.describe ApplyForwardedChangeJob do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:author) { create(:actor, :remote, domain: 'origin.example', ap_id: 'https://origin.example/users/alice') }
   let!(:status) do
     create(:activity_pub_object, :remote, actor: author, ap_id: 'https://origin.example/notes/1', content: '<p>before</p>')
@@ -46,19 +48,34 @@ RSpec.describe ApplyForwardedChangeJob do
       expect(ActivityPubObject.exists?(status.id)).to be(false)
     end
 
-    it 'keeps the post while its origin still has it' do
-      origin_answers(200, note('<p>before</p>'))
+    # 投稿してすぐ消された場合などは、元のサーバがしばらく投稿を返し続けることがある
+    [[200, 'still has it'], [503, 'cannot answer']].each do |code, situation|
+      it "keeps the post while its origin #{situation}, and checks once more a little later" do
+        origin_answers(code, note('<p>before</p>'))
 
-      described_class.perform_now('Delete', status.ap_id, author.ap_id)
-
-      expect(ActivityPubObject.exists?(status.id)).to be(true)
+        freeze_time do
+          expect { described_class.perform_now('Delete', status.ap_id, author.ap_id) }
+            .to have_enqueued_job(described_class)
+            .with('Delete', status.ap_id, author.ap_id, rechecked: true)
+            .at(described_class::RECHECK_DELAY.from_now)
+        end
+        expect(ActivityPubObject.exists?(status.id)).to be(true)
+      end
     end
 
-    it 'keeps the post when its origin cannot answer' do
-      origin_answers(503)
+    it 'deletes the post when it is gone by the second check' do
+      origin_answers(404)
 
-      described_class.perform_now('Delete', status.ap_id, author.ap_id)
+      described_class.perform_now('Delete', status.ap_id, author.ap_id, rechecked: true)
 
+      expect(ActivityPubObject.exists?(status.id)).to be(false)
+    end
+
+    it 'keeps the post for good when its origin still has it on the second check' do
+      origin_answers(200, note('<p>before</p>'))
+
+      expect { described_class.perform_now('Delete', status.ap_id, author.ap_id, rechecked: true) }
+        .not_to have_enqueued_job
       expect(ActivityPubObject.exists?(status.id)).to be(true)
     end
 
@@ -103,8 +120,7 @@ RSpec.describe ApplyForwardedChangeJob do
     it 'leaves the post as it is when the origin cannot answer' do
       origin_answers(503)
 
-      described_class.perform_now('Update', status.ap_id, author.ap_id)
-
+      expect { described_class.perform_now('Update', status.ap_id, author.ap_id) }.not_to have_enqueued_job
       expect(status.reload.content).to eq('<p>before</p>')
     end
   end
