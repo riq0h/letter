@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class ErrorsController < ApplicationController
+  # 存在しないURLなどへの応答で、何も変更しない。POSTでもCSRFトークンを確かめず、そのまま404などを返す
+  skip_forgery_protection
+
   def not_found
     respond_to do |format|
       format.json { render json: { error: 'Not Found' }, status: :not_found }
