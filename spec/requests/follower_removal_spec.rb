@@ -52,5 +52,15 @@ RSpec.describe 'Removing followers', type: :request do
         target_inbox: follower.inbox_url, signing_actor: user
       )
     end
+
+    it 'sends the Reject again later when the follower server is temporarily down' do
+      sender = instance_double(ActivitySender)
+      allow(ActivitySender).to receive(:new).and_return(sender)
+      allow(sender).to receive(:send_activity).and_return(success: false, error: 'Timeout: execution expired')
+
+      expect { described_class.perform_now(user.id, follower.id, 'https://remote.example.com/follows/1') }
+        .to have_enqueued_job(RedeliverActivityJob)
+        .with(hash_including('type' => 'Reject'), follower.inbox_url, user.id, 1)
+    end
   end
 end

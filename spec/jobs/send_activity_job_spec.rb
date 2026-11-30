@@ -78,4 +78,26 @@ RSpec.describe SendActivityJob do
       expect(UnavailableServer.exists?(domain: 'server1.example')).to be false
     end
   end
+
+  # 相手の一時的な不調で届かなかった宛先にだけ、同じ内容を送り直す
+  describe 'redelivering to inboxes that failed temporarily' do
+    it 'schedules redelivery only to the inboxes that did not respond or answered 5xx' do
+      allow(sender).to receive(:send_activity).with(hash_including(target_inbox: inboxes[0]))
+                                              .and_return({ success: false, error: 'Timeout: execution expired' })
+      allow(sender).to receive(:send_activity).with(hash_including(target_inbox: inboxes[1]))
+                                              .and_return({ success: false, code: 502, error: '502 - bad gateway' })
+      allow(sender).to receive(:send_activity).with(hash_including(target_inbox: inboxes[2]))
+                                              .and_return({ success: false, code: 410, error: '410 - gone' })
+
+      payload = hash_including('id' => activity.ap_id)
+      expect { described_class.perform_now(activity.id, inboxes) }
+        .to have_enqueued_job(RedeliverActivityJob).exactly(2).times
+        .and have_enqueued_job(RedeliverActivityJob).with(payload, inboxes[0], actor.id, 1)
+        .and have_enqueued_job(RedeliverActivityJob).with(payload, inboxes[1], actor.id, 1)
+    end
+
+    it 'schedules nothing when every inbox accepted the activity' do
+      expect { described_class.perform_now(activity.id, inboxes) }.not_to have_enqueued_job(RedeliverActivityJob)
+    end
+  end
 end

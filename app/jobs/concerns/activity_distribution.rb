@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# フォロワーへのActivityPub配信ロジックを共通化するconcern
+# フォロワーへのActivityPub配信ロジックを共通化するconcern。
+# 相手の一時的な不調で届かなかった宛先は、RedeliverActivityJobで送り直す
 module ActivityDistribution
   extend ActiveSupport::Concern
 
@@ -22,6 +23,7 @@ module ActivityDistribution
       target_inbox: inbox_url,
       signing_actor: actor
     )
+    RedeliverActivityJob.schedule(activity, inbox_url, actor) if UnavailableServer.delivery_failure?(result)
 
     result[:success]
   rescue StandardError => e

@@ -41,6 +41,14 @@ RSpec.describe ProcessQuoteRequestJob do
                                                     'interactionTarget' => quoted.ap_id)
   end
 
+  it 'sends the answer again later when the requesting server is temporarily down' do
+    allow(sender).to receive(:send_activity).and_return({ success: false, code: 503, error: '503 - unavailable' })
+
+    expect { described_class.perform_now(request, requester.id) }
+      .to have_enqueued_job(RedeliverActivityJob)
+      .with(hash_including('type' => 'Accept'), requester.inbox_url, owner.id, 1)
+  end
+
   it 'accepts the request when the quoting post arrives and records the quote at the same moment' do
     quoting = create(:activity_pub_object, :remote, actor: requester, ap_id: quoting_uri,
                                                     raw_data: quoting_note.to_json)

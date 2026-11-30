@@ -9,10 +9,9 @@ class SendActivityJob < ApplicationJob
   discard_on ActiveRecord::RecordNotFound
 
   # 同時に配送するinbox数。応答しないサーバの待ち時間で全体が直列に積み上がらないよう並列化する
-  # (以前は直列で、180宛先への配送に平均2.5分かかっていた)
   DELIVERY_CONCURRENCY = 8
 
-  # Activity配信ジョブ
+  # Activity配信ジョブ。相手の一時的な不調で届かなかった宛先は、RedeliverActivityJobで送り直す
   # @param activity_id [String] 送信するActivityのID
   # @param target_inboxes [Array<String>] 配信先Inbox URLの配列
   def perform(activity_id, target_inboxes)
@@ -21,8 +20,10 @@ class SendActivityJob < ApplicationJob
     @activity_data = build_activity_data(@activity)
     # 配送に失敗し続けているサーバ(件数は少ない)。宛先ごとに引かないよう先に読んでおく
     @failing_servers = UnavailableServer.all.index_by(&:domain)
+    @failed_inboxes = Queue.new
 
     deliver_concurrently(Array(target_inboxes).uniq)
+    schedule_redelivery
 
     @activity.update!(
       delivered: true,
@@ -72,10 +73,18 @@ class SendActivityJob < ApplicationJob
     )
 
     track_delivery(domain, result)
+    @failed_inboxes << inbox_url if UnavailableServer.delivery_failure?(result)
     result[:success]
   rescue StandardError => e
     Rails.logger.error "💥 Failed to send to #{inbox_url}: #{e.message}"
     false
+  end
+
+  def schedule_redelivery
+    @failed_inboxes.close
+    while (inbox_url = @failed_inboxes.pop)
+      RedeliverActivityJob.schedule(@activity_data, inbox_url, @activity.actor)
+    end
   end
 
   def build_activity_data(activity)

@@ -59,6 +59,12 @@ RSpec.describe UnavailableServer, type: :model do
       expect(described_class.delivery_failure?({ success: false, code: 410 })).to be false
       expect(described_class.delivery_failure?({ success: false, code: 404 })).to be false
       expect(described_class.delivery_failure?({ success: true, code: 202 })).to be false
+      expect(described_class.delivery_failure?({ success: true })).to be false
+    end
+
+    # 501は「その配送は受け付けない」という応答で、送り直しても受け取られない
+    it 'does not count not implemented' do
+      expect(described_class.delivery_failure?({ success: false, code: 501 })).to be false
     end
   end
 

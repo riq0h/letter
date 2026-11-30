@@ -2,7 +2,7 @@
 
 # 他サーバの相手からのフォロー(またはフォローリクエスト)を断ったことを、相手のサーバに伝える。
 # 相手のサーバはこれを受けて、相手側のフォローを外す。フォローの記録は先に消してよいよう、
-# 送るのに要る値だけを受け取る
+# 送るのに要る値だけを受け取る。相手の一時的な不調で届かなければ、RedeliverActivityJobで送り直す
 class SendRejectFollowJob < ApplicationJob
   queue_as :default
 
@@ -11,9 +11,10 @@ class SendRejectFollowJob < ApplicationJob
     follower = Actor.find_by(id: follower_id)
     return unless local_actor&.local? && follower && !follower.local?
 
-    result = ActivitySender.new.send_activity(activity: payload(local_actor, follower, follow_activity_ap_id),
-                                              target_inbox: follower.inbox_url, signing_actor: local_actor)
+    reject = payload(local_actor, follower, follow_activity_ap_id)
+    result = ActivitySender.new.send_activity(activity: reject, target_inbox: follower.inbox_url, signing_actor: local_actor)
     Rails.logger.info "🚫 Reject Follow sent to #{follower.ap_id} (#{result[:success] ? 'ok' : result[:error]})"
+    RedeliverActivityJob.schedule(reject, follower.inbox_url, local_actor) if UnavailableServer.delivery_failure?(result)
   end
 
   private
