@@ -18,6 +18,8 @@ RSpec.describe 'config/application.rb' do # rubocop:disable RSpec/DescribeClass
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, 'config'))
       %w[config/application.rb config/boot.rb config.ru].each { |file| FileUtils.cp(File.join(app_root, file), File.join(dir, file)) }
+      # config/application.rb は lib のファイル(ミドルウェアなど)も読む
+      FileUtils.cp_r(File.join(app_root, 'lib'), dir)
       Dir.chdir(dir) { example.run }
     end
   end

@@ -13,7 +13,10 @@ RSpec.describe Doorkeeper::AuthorizationsController, type: :controller do
       code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM' }
   end
 
-  before { session[:current_user_id] = owner.id }
+  before do
+    session[:current_user_id] = owner.id
+    session[:web_session_id] = WebSession.activate(owner)
+  end
 
   it 'keeps the S256 code_challenge with the authorization code' do
     post :create, params: params.merge(code_challenge_method: 'S256')

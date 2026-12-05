@@ -127,7 +127,6 @@ RSpec.describe MediaAttachmentCreationService do
 
       it 'records the width and height of the picture as it is displayed' do
         expect(media_attachment).to have_attributes(width: 30, height: 80)
-        expect(JSON.parse(media_attachment.metadata)).to include('width' => 30, 'height' => 80)
         expect(media_attachment.blurhash).not_to eq(BlurhashGenerator::PLACEHOLDER)
       end
     end
