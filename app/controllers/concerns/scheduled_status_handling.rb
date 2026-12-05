@@ -2,6 +2,7 @@
 
 module ScheduledStatusHandling
   extend ActiveSupport::Concern
+  include ScheduledStatusSerializer
 
   private
 
@@ -23,7 +24,7 @@ module ScheduledStatusHandling
     )
 
     if scheduled_status.save
-      render json: scheduled_status.to_mastodon_api, status: :created
+      render json: serialized_scheduled_status(scheduled_status), status: :created
     else
       render json: {
         error: scheduled_status.errors.full_messages.join(', ')

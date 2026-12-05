@@ -4,6 +4,7 @@ module Api
   module V1
     class ScheduledStatusesController < Api::BaseController
       include ApiPagination
+      include ScheduledStatusSerializer
 
       before_action :doorkeeper_authorize!
       before_action :require_user!
@@ -18,12 +19,12 @@ module Api
         scheduled_statuses = apply_collection_pagination(scheduled_statuses, 'scheduled_statuses')
         scheduled_statuses = scheduled_statuses.limit(limit_param)
 
-        render json: scheduled_statuses.map(&:to_mastodon_api)
+        render json: scheduled_statuses.map { |scheduled_status| serialized_scheduled_status(scheduled_status) }
       end
 
       # GET /api/v1/scheduled_statuses/:id
       def show
-        render json: @scheduled_status.to_mastodon_api
+        render json: serialized_scheduled_status(@scheduled_status)
       end
 
       # PUT /api/v1/scheduled_statuses/:id
@@ -36,7 +37,7 @@ module Api
         end
 
         if @scheduled_status.update(scheduled_at: new_scheduled_at)
-          render json: @scheduled_status.to_mastodon_api
+          render json: serialized_scheduled_status(@scheduled_status)
         else
           render json: {
             error: @scheduled_status.errors.full_messages.join(', ')

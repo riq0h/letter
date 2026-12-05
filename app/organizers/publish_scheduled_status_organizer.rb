@@ -76,7 +76,6 @@ class PublishScheduledStatusOrganizer
       in_reply_to_ap_id: reply_target_ap_id(status_params[:in_reply_to_id]),
       published_at: Time.current,
       local: true,
-      ap_id: generate_ap_id,
       quote_policy: QuotePolicy.setting_for(status_params[:visibility] || 'public', requested_quote_policy(status_params))
     )
   rescue StandardError => e
@@ -94,11 +93,6 @@ class PublishScheduledStatusOrganizer
     base_params['sensitive'] ||= false
 
     base_params.symbolize_keys
-  end
-
-  # ActivityPub IDの生成
-  def generate_ap_id
-    ApIdGeneration.generate_ap_id
   end
 
   # メディア添付処理

@@ -40,12 +40,12 @@ class ScheduledStatus < ApplicationRecord
     scheduled_at > Time.current
   end
 
+  # 添付(media_attachments)は、投稿と同じ形にするため ScheduledStatusSerializer が足す
   def to_mastodon_api
     {
       id: id.to_s,
       scheduled_at: scheduled_at.iso8601,
-      params: serialize_params,
-      media_attachments: serialize_media_attachments
+      params: serialize_params
     }
   end
 
@@ -100,22 +100,6 @@ class ScheduledStatus < ApplicationRecord
       multiple: poll_params['multiple'] || false,
       hide_totals: poll_params['hide_totals'] || false
     }
-  end
-
-  def serialize_media_attachments
-    return [] unless media_attachment_ids.is_a?(Array)
-
-    MediaAttachment.where(id: media_attachment_ids, actor: actor).map do |attachment|
-      {
-        id: attachment.id.to_s,
-        type: attachment.file_type,
-        url: attachment.file_url,
-        preview_url: attachment.preview_url,
-        remote_url: nil,
-        description: attachment.description,
-        blurhash: attachment.blurhash
-      }
-    end
   end
 
   def schedule_publish_job
