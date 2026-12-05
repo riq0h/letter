@@ -75,7 +75,11 @@ module ActivityPubObjectHandlers
 
     return unless object&.actor == @sender
 
-    object.update!(build_update_attributes(object_data))
+    unless object.update(build_update_attributes(object_data))
+      # 保存できない編集は記録して受け取りを終える(500を返すと、相手が同じ編集を送り直し続ける)
+      Rails.logger.warn "⚠️ Could not apply Update to #{object.ap_id}: #{object.errors.full_messages.join(', ')}"
+      return
+    end
     edited = object.saved_change_to_edited_at? && object.edited_at.present?
 
     # メディア添付の更新処理

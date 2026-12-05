@@ -19,7 +19,8 @@ class ActivityPubObject < ApplicationRecord
   validates :visibility, inclusion: { in: VISIBILITY_LEVELS }
   validates :published_at, presence: true
   validates :content, presence: true, if: :requires_content?
-  validates :content, length: { maximum: 10_000 }
+  # 本文の長さの上限は、自分の投稿にだけ当てる。他サーバの投稿は長さを確かめない(Mastodonと同じ)
+  validates :content, length: { maximum: 10_000 }, if: :local?
 
   # === アソシエーション ===
   belongs_to :actor, inverse_of: :objects
