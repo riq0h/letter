@@ -139,6 +139,8 @@ class CreateActivityOrganizer
     handle_poll(object, object_data) if poll_object?(object_data)
     handle_quote_post(object, object_data) if quote_post_object?(object_data)
     handle_direct_message_conversation(object, object_data) if object.visibility == 'direct'
+    # 添付と引用を記録した後に予約する(添付か引用のある投稿では取りに行かない)
+    LinkPreviewScheduler.schedule(object, object_data)
   end
 
   def update_related_data(object)
@@ -168,21 +170,9 @@ class CreateActivityOrganizer
     process_emoji_tags(object_data['tag'], domain: remote_domain)
   end
 
+  # タグは tag に書かれたものだけを付ける(取得した投稿と同じ処理。RemoteHashtagRecorder)
   def handle_hashtags(object, object_data)
-    # Array()だと単一Hashのtagがペア配列化されハッシュタグを取りこぼすためArray.wrapを使う
-    tags = Array.wrap(object_data['tag'])
-    hashtag_tags = tags.select { |t| t.is_a?(Hash) && t['type'] == 'Hashtag' && t['name'].is_a?(String) }
-
-    hashtag_tags.each do |hashtag_tag|
-      # 名前はMastodonと同じく、拒まずに正規化して受け取る(先頭の#やタグに使えない文字は落とす)。
-      # 正規化しても名前にならないもの(数字だけなど)は付けない
-      tag = Tag.find_or_create_by_display_name(hashtag_tag['name'])
-      next unless tag
-
-      ObjectTag.find_or_create_by(object: object, tag: tag)
-    end
-  rescue StandardError => e
-    Rails.logger.error "Failed to handle hashtags: #{e.message}"
+    RemoteHashtagRecorder.new(object).record(object_data)
   end
 
   def update_reply_count_if_needed(object)

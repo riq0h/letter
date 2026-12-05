@@ -15,8 +15,6 @@ class ActivityPubObject < ApplicationRecord
   # 編集のトランザクションがデータベースのロックで失敗したときにやり直す回数
   EDIT_LOCK_RETRIES = 3
 
-  # 保存するときに本文から見つけたメンションで、通知を作らないとき true(古い投稿を取得して取り込んだときなど)
-  attr_accessor :skip_mention_notifications
   # アカウントごと消すとき true(LocalAccountDeletionService)。投稿ごとの削除(Delete)は送らない
   attr_accessor :deleted_with_account
 
@@ -79,7 +77,9 @@ class ActivityPubObject < ApplicationRecord
   before_validation :generate_snowflake_id, on: :create
   before_save :extract_plaintext
   before_save :set_conversation_id
-  after_create :process_text_content, if: -> { content.present? }
+  # 本文からメンション・タグを探してリンクにするのは、自分の投稿だけ。他サーバの投稿は本文を書き換えず、
+  # メンション・タグは tag から記録する(RemoteMentionRecorder・RemoteHashtagRecorder)
+  after_create :process_text_content, if: -> { local? && content.present? }
   after_update :process_text_content, if: -> { local? && saved_change_to_content? }
   # 削除を伝える宛先は、メンションが消える前に決める。has_manyのdependent: :destroyは宣言した時点で
   # before_destroyに登録されるので、prependでそれより先に走らせる

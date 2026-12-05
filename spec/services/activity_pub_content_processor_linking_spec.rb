@@ -2,17 +2,17 @@
 
 require 'rails_helper'
 
-# 受信した本文を保存する前のリンク化。属性値の中は書き換えない
+# 自分の投稿の本文を保存するときのリンク化。属性値の中は書き換えない
 RSpec.describe ActivityPubContentProcessor do
-  let(:actor) { create(:actor, :remote) }
+  let(:actor) { create(:actor, local: true) }
   let(:base_url) { Rails.application.config.activitypub.base_url }
 
   def stored_fragment(content)
-    object = create(:activity_pub_object, :remote, actor: actor, content: content)
+    object = create(:activity_pub_object, actor: actor, content: content)
     Nokogiri::HTML5.fragment(object.reload.content)
   end
 
-  it 'does not rewrite attribute values of a remote post' do
+  it 'does not rewrite attribute values' do
     {
       url: 'x>https://a.example/onmouseover=alert(1)//',
       mention: '> @mallory@host.example',
@@ -27,7 +27,7 @@ RSpec.describe ActivityPubContentProcessor do
     end
   end
 
-  it 'links URLs, mentions and hashtags in the text of a remote post' do
+  it 'links URLs, mentions and hashtags in the text of an HTML post' do
     fragment = stored_fragment('<p>Read https://news.example/a?x=1&amp;y=2<br>@alice@host.example #topic</p>')
 
     expect(fragment.css('a').pluck('href')).to eq(

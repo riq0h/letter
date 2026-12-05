@@ -215,15 +215,18 @@ module Search
     def create_activity_pub_object(data, actor, remote_id, is_pinned_only: false)
       attributes = remote_object_attributes(data, actor).merge(id: remote_id, is_pinned_only: is_pinned_only)
       notify = notify_mentions?(attributes[:published_at])
-      object = ActivityPubObject.create!(attributes.merge(skip_mention_notifications: !notify))
+      object = ActivityPubObject.create!(attributes)
 
       handle_media_attachments(object, data)
       handle_poll(object, data) if data['type'] == 'Question'
       # メンションされた人を、受信した投稿(Create)と同じく全員記録する
       RemoteMentionRecorder.new(object).record(data, notify: notify)
+      # ハッシュタグも、受信した投稿(Create)と同じく tag から記録する
+      RemoteHashtagRecorder.new(object).record(data)
       # フェッチ経由（検索・ブースト対象・引用/返信の親）の投稿でもカスタム絵文字を取り込む。
       # Create活動経由の投稿だけが絵文字を持つと表示にばらつきが出るため。
       process_emoji_tags(data['tag'], domain: actor&.domain)
+      LinkPreviewScheduler.schedule(object, data)
       object
     end
 

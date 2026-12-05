@@ -153,7 +153,6 @@ RSpec.describe StatusSerializationHelper do
     end
 
     # 引用元の投稿ごとに、別の作者・絵文字・タグ・メンション・リンク・メディア・返信先を持たせる
-    # (タグは本文の処理で付く)
     def quoting_posts(count, prefix)
       Array.new(count) do |i|
         name = "#{prefix}#{i}"
@@ -163,6 +162,7 @@ RSpec.describe StatusSerializationHelper do
         parent = create(:activity_pub_object, :remote, actor: quoted_author)
         quoted = create(:activity_pub_object, :remote, actor: quoted_author, in_reply_to_ap_id: parent.ap_id,
                                                        content: "<p>:#{name}_mark: ##{name} https://news.example/#{name}</p>")
+        quoted.object_tags.create!(tag: Tag.find_or_create_by_display_name(name))
         quoted.mentions.create!(actor: create(:actor, :remote))
         create(:media_attachment, actor: quoted_author, object: quoted)
         quoting = create(:activity_pub_object, :remote, actor: quoter, content: '<p>:quoter_mark:</p>')

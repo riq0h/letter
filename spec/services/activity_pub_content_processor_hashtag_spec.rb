@@ -5,14 +5,9 @@ require 'rails_helper'
 # 投稿に付けるハッシュタグと、本文のハッシュタグのリンクは、同じ規則(Tag::HASHTAG_RE)で決まる
 RSpec.describe ActivityPubContentProcessor do
   let(:local_actor) { create(:actor, local: true) }
-  let(:remote_actor) { create(:actor, :remote) }
 
   def local_post(text)
     create(:activity_pub_object, actor: local_actor, content: text)
-  end
-
-  def remote_post(html)
-    create(:activity_pub_object, :remote, actor: remote_actor, content: html)
   end
 
   def tag_names(object)
@@ -87,29 +82,29 @@ RSpec.describe ActivityPubContentProcessor do
     end
   end
 
-  describe 'hashtags in the HTML of a remote post' do
+  describe 'hashtags in a local post written as HTML' do
     it 'finds a hashtag at the start of a paragraph' do
-      object = remote_post('<p>line</p><p>#ruby</p>')
+      object = local_post('<p>line</p><p>#ruby</p>')
 
       expect(tag_names(object)).to eq(['ruby'])
       expect(linked_tag_names(object)).to eq(['ruby'])
     end
 
     it 'does not join a hashtag at the end of a paragraph or a line to the next one' do
-      object = remote_post('<p>#ruby</p><p>next</p><p>#rails<br>next line</p>')
+      object = local_post('<p>#ruby</p><p>next</p><p>#rails<br>next line</p>')
 
       expect(tag_names(object)).to contain_exactly('ruby', 'rails')
     end
 
     it 'does not take or link a # glued to the end of a link or to a word before inline markup' do
-      object = remote_post('<p><a href="https://x.example/">x.example</a>#tag foo<b>#bar</b> x <b>#baz</b></p>')
+      object = local_post('<p><a href="https://x.example/">x.example</a>#tag foo<b>#bar</b> x <b>#baz</b></p>')
 
       expect(tag_names(object)).to eq(['baz'])
       expect(linked_tag_names(object)).to eq(['baz'])
     end
 
     it 'reads the hashtags that Mastodon has linked' do
-      object = remote_post(
+      object = local_post(
         '<p>line</p><p><a href="https://mastodon.example/tags/ruby" class="mention hashtag" rel="tag">#<span>Ruby</span></a> ' \
         '<a href="https://mastodon.example/tags/rails" class="mention hashtag" rel="tag">#<span>rails</span></a></p>'
       )
@@ -118,7 +113,7 @@ RSpec.describe ActivityPubContentProcessor do
     end
 
     it 'does not take an entity, numbers only or the fragment of a link that Mastodon has split' do
-      object = remote_post(
+      object = local_post(
         '<p>It&#39;s #ruby, #123 and <a href="https://example.com/a-long-path/page#section" rel="nofollow noopener" ' \
         'target="_blank"><span class="invisible">https://</span><span class="ellipsis">example.com/a-long-path/page</span>' \
         '<span class="invisible">#section</span></a></p>'

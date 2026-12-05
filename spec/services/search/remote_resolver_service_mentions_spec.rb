@@ -27,17 +27,14 @@ RSpec.describe Search::RemoteResolverService do
   end
 
   describe 'notifications for the user of this server' do
-    def fetch(id, published:, content: '<p>Hello</p>', hrefs: [owner.ap_id])
-      service.send(:create_remote_object, note(id, hrefs).merge('published' => published.iso8601, 'content' => content))
+    def fetch(id, published:)
+      service.send(:create_remote_object, note(id, [owner.ap_id]).merge('published' => published.iso8601))
     end
 
     it 'are not created for a fetched post older than 12 hours, though the mention is recorded' do
       old = fetch('https://remote.example/notes/3', published: 13.hours.ago)
-      # tag が無く、本文の文字だけでこちらのユーザを指している投稿
-      old_in_text = fetch('https://remote.example/notes/4', published: 2.days.ago, content: '<p>@owner hello</p>', hrefs: [])
 
       expect(old.mentioned_actors).to eq([owner])
-      expect(old_in_text.mentioned_actors).to eq([owner])
       expect(Notification.where(account: owner)).to be_empty
     end
 

@@ -25,7 +25,7 @@ RSpec.describe CreateActivityOrganizer do
 
       expect(result).to be_success
       expect(result.object).to be_a(ActivityPubObject)
-      expect(result.object.content).to eq('<p>Hello world!</p>')
+      expect(result.object.content).to eq('Hello world!')
     end
 
     it 'returns failure for invalid object' do
@@ -134,7 +134,7 @@ RSpec.describe CreateActivityOrganizer do
       expect(object.ap_id).to eq('https://example.com/posts/123')
       expect(object.actor).to eq(sender)
       expect(object.object_type).to eq('Note')
-      expect(object.content).to eq('<p>Hello world!</p>')
+      expect(object.content).to eq('Hello world!')
       expect(object.local).to be(false)
     end
 

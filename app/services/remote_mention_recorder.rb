@@ -37,7 +37,7 @@ class RemoteMentionRecorder
     Rails.logger.error "Failed to record mentions of #{@object.ap_id}: #{e.message}"
   end
 
-  # メンションを1件記録する。同じメンションが先に記録されていれば(本文の走査や、同じ投稿を扱う別の処理)、それを使う。
+  # メンションを1件記録する。同じメンションが先に記録されていれば(同じ投稿を扱う別の処理)、それを使う。
   # 1件が失敗しても、ほかのメンションの記録は続ける
   def record_actor(actor, notify: true)
     Mention.find_or_create_by(object: @object, actor: actor) do |mention|

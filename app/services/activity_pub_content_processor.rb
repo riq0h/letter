@@ -22,6 +22,8 @@ class ActivityPubContentProcessor
     ActionController::Base.helpers.strip_tags(content)
   end
 
+  # 自分の投稿の本文から、メンション・ハッシュタグを記録し、リンクにして保存する。
+  # 他サーバの投稿には使わない(本文は届いたまま保存し、メンション・タグは tag から記録する)
   def process_text_content
     return if content.blank?
 
@@ -38,9 +40,6 @@ class ActivityPubContentProcessor
     # ActivityPub標準に従ってpタグで囲む
     wrapped_content = wrap_content_in_p(linked_content)
     object.update_column(:content, wrapped_content) if wrapped_content != content
-
-    # リモート投稿の場合はActivityPubメタデータからも処理
-    process_activitypub_metadata unless object.local?
   end
 
   def public_url
@@ -145,21 +144,7 @@ class ActivityPubContentProcessor
   end
 
   def process_links
-    urls = extract_urls_from_content(object.content)
-    return if urls.empty?
-
-    urls.each do |url|
-      existing_preview = LinkPreview.find_by(url: url)
-      next if existing_preview
-
-      FetchLinkPreviewJob.perform_later(url, object.id)
-    end
-  end
-
-  def extract_urls_from_content(content)
-    return [] if content.blank?
-
-    super
+    LinkPreviewScheduler.schedule(object)
   end
 
   def create_mention(username, domain)
@@ -168,9 +153,7 @@ class ActivityPubContentProcessor
     return unless target_actor
 
     # 重複を防ぐためにトランザクション内で処理
-    object.mentions.find_or_create_by(actor: target_actor) do |mention|
-      mention.skip_notification = object.skip_mention_notifications
-    end
+    object.mentions.find_or_create_by(actor: target_actor)
   rescue ActiveRecord::RecordNotUnique
     # UNIQUE制約違反の場合は既存のレコードを返す
     object.mentions.find_by(actor: target_actor)
@@ -190,15 +173,6 @@ class ActivityPubContentProcessor
     else
       Actor.find_by(username: username, local: true)
     end
-  end
-
-  def process_activitypub_metadata
-    # リモート投稿のActivityPubメタデータからmentions/tagsを処理
-    Rails.logger.debug { "Processing ActivityPub metadata for remote object #{object.id}" }
-
-    # ActivityPubのtagフィールドから処理する必要がある場合はここで実装
-    # 現在はテキストベースの処理のみを有効化
-    Rails.logger.debug { "ActivityPub metadata processing enabled for object #{object.id}" }
   end
 
   def normalize_html_structure(content)
