@@ -15,7 +15,8 @@ module StatusEditHandler
   def build_edit_params
     # Mastodon API poll format: poll[options][] または poll: { options: [] }
     edit_params = params.permit(:status, :spoiler_text, :language, :sensitive, :quote_approval_policy,
-                                media_ids: [], poll: [:expires_in, :multiple, :hide_totals, { options: [] }])
+                                media_ids: [], media_attributes: %i[id description focus],
+                                poll: [:expires_in, :multiple, :hide_totals, { options: [] }])
 
     # spoiler_textをsummaryにマッピング（ActivityPubObjectで使用されるフィールド名）
     edit_params[:summary] = edit_params.delete(:spoiler_text) if edit_params.key?(:spoiler_text)
@@ -78,7 +79,7 @@ module StatusEditHandler
       content: StrictHtmlSanitizer.sanitize(@status.content),
       created_at: (@status.edited_at || @status.published_at).iso8601,
       emojis: extract_emojis_from_status(@status),
-      media_attachments: @status.media_attachments.map { |media| serialize_single_media_attachment(media) },
+      media_attachments: @status.ordered_media_attachments.filter_map { |media| serialize_single_media_attachment(media) },
       poll: serialize_poll(@status),
       sensitive: @status.sensitive || false,
       spoiler_text: @status.summary || '',
@@ -96,13 +97,20 @@ module StatusEditHandler
       content: StrictHtmlSanitizer.sanitize(edit.content),
       created_at: edit.created_at.iso8601,
       emojis: serialized_emojis(temp_status),
-      media_attachments: edit.media_attachments_data,
+      media_attachments: serialized_edit_media(edit),
       poll: build_poll_from_edit_options(edit),
       sensitive: edit.sensitive || false,
       spoiler_text: edit.summary || '',
       tags: serialized_tags(temp_status),
       mentions: serialized_mentions(temp_status)
     }
+  end
+
+  # 編集履歴の添付。代替テキストはその時点のものを返す
+  def serialized_edit_media(edit)
+    edit.media_with_descriptions.filter_map do |media, description|
+      serialize_single_media_attachment(media)&.merge(description: description.to_s)
+    end
   end
 
   def serialized_media_attachment_from_data(media_data)

@@ -76,9 +76,9 @@
   <% end %>
 
   <!-- メディア添付（ブログ記事内の画像として表示） -->
-  <% if post.media_attachments.any? %>
+  <% if post.ordered_media_attachments.any? %>
     <div class="mt-6">
-      <% post.media_attachments.limit(4).each do |media| %>
+      <% post.ordered_media_attachments.first(4).each do |media| %>
         <div class="mb-4">
           <% if media.image? %>
             <img src="<%= media.url %>" alt="<%= media.description %>" 

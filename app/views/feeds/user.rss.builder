@@ -22,8 +22,8 @@ xml.rss :version => '2.0', 'xmlns:content' => 'http://purl.org/rss/1.0/modules/c
         xml.author "#{@actor.display_name.presence || @actor.username} <noreply@#{request.host}>"
 
         # メディア添付があれば追加
-        if post.media_attachments.any?
-          post.media_attachments.each do |media|
+        if post.ordered_media_attachments.any?
+          post.ordered_media_attachments.each do |media|
             xml.enclosure url: media.url, type: media.content_type, length: 0
           end
         end

@@ -12,6 +12,8 @@ class ActivityPubObject < ApplicationRecord
   # === 定数 ===
   OBJECT_TYPES = %w[Note Article Image Video Audio Document Page Question Vote].freeze
   VISIBILITY_LEVELS = %w[public unlisted private direct].freeze
+  # 編集のトランザクションがデータベースのロックで失敗したときにやり直す回数
+  EDIT_LOCK_RETRIES = 3
 
   # 保存するときに本文から見つけたメンションで、通知を作らないとき true(古い投稿を取得して取り込んだときなど)
   attr_accessor :skip_mention_notifications
@@ -60,6 +62,11 @@ class ActivityPubObject < ApplicationRecord
   scope :notes, -> { by_type('Note') }
   scope :articles, -> { by_type('Article') }
   scope :with_media, -> { joins(:media_attachments) }
+  # 今も添付が載っている投稿(編集で添付をすべて外した投稿は、外した添付が付いたままなので除く)
+  scope :with_current_media, lambda {
+    joins(:media_attachments)
+      .where("objects.ordered_media_attachment_ids IS NULL OR objects.ordered_media_attachment_ids != '[]'")
+  }
   scope :without_replies, -> { where(in_reply_to_ap_id: nil) }
 
   # 会話関係
@@ -166,7 +173,17 @@ class ActivityPubObject < ApplicationRecord
   end
 
   def media?
-    media_attachments.any?
+    ordered_media_attachments.any?
+  end
+
+  # 投稿に今載っている添付を、載せる順に返す(MastodonのStatus#ordered_media_attachmentsと同じ)。
+  # 編集で外した添付は投稿に付いたまま残るので、表示や配送にはmedia_attachmentsではなくこちらを使う。
+  # 順番の記録が無い投稿(他サーバの投稿など)は、付いている添付すべてをidの順に返す
+  def ordered_media_attachments
+    return media_attachments.sort_by(&:id) if ordered_media_attachment_ids.nil?
+
+    by_id = media_attachments.index_by(&:id)
+    ordered_media_attachment_ids.filter_map { |media_id| by_id[media_id.to_i] }
   end
 
   def reply?
@@ -278,50 +295,29 @@ class ActivityPubObject < ApplicationRecord
     StatusEdit.create_snapshot(self)
   end
 
-  # 編集を実行
+  # 編集を実行する。編集前の記録・添付・投票・本文の変更とUpdateの記録を1つのトランザクションで確定し、
+  # 途中で失敗したら何も残さない(MastodonのUpdateStatusServiceと同じ)。
+  # 相手サーバへの配送とストリーミングは、確定してから行う
   def perform_edit!(params)
-    # 編集前の状態を保存
-    create_edit_snapshot!
-
-    update_attributes = {}
-    update_attributes[:content] = params[:content] if params.key?(:content)
-    update_attributes[:summary] = params[:summary] if params.key?(:summary)
-    # 閲覧注意かCW(summary)が送られたときは、閲覧注意の指定があるか、CWが付いていれば閲覧注意にする
-    # (MastodonのUpdateStatusServiceと同じ)
-    if params.key?(:sensitive) || params.key?(:summary)
-      update_attributes[:sensitive] = ActiveModel::Type::Boolean.new.cast(params[:sensitive]) || params[:summary].present?
-    end
-    # 言語が送られなければ、今の言語のまま(Mastodonと同じ)
-    update_attributes[:language] = params[:language] if params[:language].present?
-    update_attributes[:quote_policy] = params[:quote_policy] if params.key?(:quote_policy)
-    update_attributes[:edited_at] = Time.current
-
-    return false unless update(update_attributes)
-
-    # メディア添付の更新
-    if params.key?(:media_ids)
-      if params[:media_ids].present? && params[:media_ids].any?
-        # 既存のメディアと新しいメディアの両方を考慮
-        existing_media = media_attachments.where(id: params[:media_ids])
-        new_media = actor.media_attachments.where(id: params[:media_ids], object_id: nil)
-        all_requested_media = (existing_media + new_media).uniq
-
-        self.media_attachments = all_requested_media
-      else
-        # メディアIDが空の場合は関連付けを解除（レコードは保持）
-        current_media = media_attachments.to_a
-        current_media.each { |media| media.update!(object_id: nil) }
-        association(:media_attachments).reset
+    retries = 0
+    begin
+      update_activity = nil
+      edited = transaction do
+        update_activity = apply_edit(params)
+        true
       end
+    rescue ActiveRecord::StatementInvalid => e
+      raise unless e.message.include?('database is locked') && retries < EDIT_LOCK_RETRIES
+
+      # 巻き戻した後のメモリ上の状態を捨ててからやり直す
+      retries += 1
+      reload
+      sleep(0.5 * retries)
+      retry
     end
+    return false unless edited
 
-    # 投票の更新処理
-    update_poll_for_edit(params[:poll]) if params.key?(:poll)
-
-    # ActivityPub配信用のUpdate活動を作成
-    create_update_activity if local?
-
-    # 添付や投票も含めて編集し終えてから配る
+    queue_activity_delivery(update_activity) if update_activity
     StreamingEvent.publish_status_update(self)
 
     true
@@ -354,6 +350,86 @@ class ActivityPubObject < ApplicationRecord
   end
 
   private
+
+  # === 編集 ===
+
+  # 編集の中身。検証で失敗したらerrorsに理由を残して巻き戻す。成功したら配送するUpdateの記録を返す
+  def apply_edit(params)
+    # 編集前の状態を保存
+    create_edit_snapshot!
+
+    # 添付と投票を先に変える(添付をすべて外した本文なしの編集を、本文の検証で止めるため)
+    update_media_for_edit(params) if params.key?(:media_ids)
+    update_poll_for_edit(params[:poll]) if params.key?(:poll)
+
+    raise ActiveRecord::Rollback unless update(edit_attributes(params))
+
+    build_update_activity if local?
+  end
+
+  def edit_attributes(params)
+    attributes = {}
+    attributes[:content] = params[:content] if params.key?(:content)
+    attributes[:summary] = params[:summary] if params.key?(:summary)
+    # 閲覧注意かCW(summary)が送られたときは、閲覧注意の指定があるか、CWが付いていれば閲覧注意にする
+    # (MastodonのUpdateStatusServiceと同じ)
+    if params.key?(:sensitive) || params.key?(:summary)
+      attributes[:sensitive] = ActiveModel::Type::Boolean.new.cast(params[:sensitive]) || params[:summary].present?
+    end
+    # 言語が送られなければ、今の言語のまま(Mastodonと同じ)
+    attributes[:language] = params[:language] if params[:language].present?
+    attributes[:quote_policy] = params[:quote_policy] if params.key?(:quote_policy)
+    attributes[:edited_at] = Time.current
+    attributes
+  end
+
+  # 添付の編集(MastodonのUpdateStatusService#update_media_attachments!と同じ)。
+  # 載せる添付と順番はordered_media_attachment_idsに記録する。外した添付は投稿に付けたまま残し、
+  # レコードもファイルも消さない(編集履歴が引くため。投稿を消すと、ほかの添付と同じ扱いになる)
+  def update_media_for_edit(params)
+    requested_ids = Array(params[:media_ids]).map(&:to_i).uniq
+    requested = editable_media_for(requested_ids)
+
+    apply_media_attributes(requested, params[:media_attributes])
+
+    added_ids = requested.select { |media| media.object_id.nil? }.map(&:id)
+    MediaAttachment.where(id: added_ids).update_all(object_id: id) if added_ids.any?
+
+    self.ordered_media_attachment_ids = requested_ids
+    media_attachments.reset
+  end
+
+  # 編集で載せられるのは、この投稿に付いている添付か、まだどの投稿にも付いていない自分の添付だけ。
+  # 見つからないもの・処理が終わっていないものがあれば編集を断る(Mastodonのvalidate_media!と同じ)
+  def editable_media_for(requested_ids)
+    return [] if requested_ids.empty?
+
+    found = actor.media_attachments.where(id: requested_ids, object_id: [nil, id]).to_a
+    missing_ids = requested_ids - found.map(&:id)
+    reject_edit("Media not found: #{missing_ids.join(', ')}") if missing_ids.any?
+    reject_edit('Cannot attach files that have not finished processing') unless found.all?(&:processed?)
+
+    found
+  end
+
+  # 載せる添付の代替テキストと注目点を変える(Mastodonのmedia_attributesと同じ)
+  def apply_media_attributes(requested, media_attributes)
+    Array(media_attributes).each do |attributes|
+      media = requested.find { |attachment| attachment.id == attributes[:id].to_i }
+      next if media.nil?
+
+      media.description = attributes[:description] if attributes.key?(:description)
+      media.focus = attributes[:focus] if attributes.key?(:focus)
+      media.save!
+    end
+  rescue ActiveRecord::RecordInvalid => e
+    reject_edit(e.record.errors.full_messages.to_sentence)
+  end
+
+  def reject_edit(message)
+    errors.add(:base, message)
+    raise ActiveRecord::Rollback
+  end
 
   # === ストリーミング ===
 
@@ -471,7 +547,7 @@ class ActivityPubObject < ApplicationRecord
   end
 
   def requires_content?
-    return false if media_attachments.any?
+    return false if ordered_media_attachments.any?
     return false if raw_data_has_attachments?
 
     # Vote、Question、メディア付きオブジェクトはcontentが不要
@@ -549,9 +625,14 @@ class ActivityPubObject < ApplicationRecord
 
   alias update_actor_posts_count_on_destroy update_actor_posts_count
 
-  # Update活動を作成してActivityPub配信
+  # Updateの記録を作って配送する
   def create_update_activity
-    activity = Activity.create!(
+    queue_activity_delivery(build_update_activity)
+  end
+
+  # 編集を伝えるUpdateの記録を作る。配送は呼び出し側がトランザクションの確定後に行う
+  def build_update_activity
+    Activity.create!(
       ap_id: "#{ap_id}#update-#{Time.current.to_f}",
       activity_type: 'Update',
       actor: actor,
@@ -559,9 +640,6 @@ class ActivityPubObject < ApplicationRecord
       published_at: Time.current,
       local: true
     )
-
-    # ActivityPub配信をキューに追加
-    queue_activity_delivery(activity)
   end
 
   # ActivityPub配信をキューする

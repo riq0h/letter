@@ -13,7 +13,9 @@ module MediaSerializer
     return [] unless status.respond_to?(:media_attachments)
     return [] if status.media_attachments.nil?
 
-    attachments = status.media_attachments.filter_map do |media|
+    # 編集で外した添付は投稿に付いたまま残るので、今載っているものだけを載せる順に返す
+    current = status.respond_to?(:ordered_media_attachments) ? status.ordered_media_attachments : status.media_attachments
+    attachments = current.filter_map do |media|
       serialize_single_media_attachment(media)
     end
 

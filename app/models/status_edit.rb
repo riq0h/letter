@@ -23,6 +23,7 @@ class StatusEdit < ApplicationRecord
     # 投票情報を保存
     poll_options_data = []
     poll_options_data = object.poll.options.pluck('title') if object.poll.present?
+    media = object.ordered_media_attachments
 
     create!(
       object: object,
@@ -31,30 +32,24 @@ class StatusEdit < ApplicationRecord
       summary: object.summary,
       sensitive: object.sensitive,
       language: object.language,
-      media_ids: object.media_attachments.pluck(:id),
-      media_descriptions: object.media_attachments.pluck(:description),
+      media_ids: media.map(&:id),
+      media_descriptions: media.map(&:description),
       poll_options: poll_options_data
     )
   end
 
-  # 表示用のメディア情報
-  def media_attachments_data
+  # その時点で載っていた添付を、載っていた順に、その時点の代替テキストと組にして返す
+  # (MastodonのStatusEdit#ordered_media_attachmentsと同じ)
+  def media_with_descriptions
     return [] if media_ids.blank?
 
-    MediaAttachment.where(id: media_ids).map do |attachment|
-      {
-        id: attachment.id.to_s,
-        type: attachment.media_type,
-        url: attachment.url,
-        preview_url: attachment.preview_url,
-        description: attachment.description,
-        meta: {
-          original: {
-            width: attachment.width,
-            height: attachment.height
-          }
-        }
-      }
+    by_id = MediaAttachment.where(id: media_ids).index_by(&:id)
+    descriptions = Array(media_descriptions)
+    media_ids.each_with_index.filter_map do |media_id, index|
+      attachment = by_id[media_id.to_i]
+      next if attachment.nil?
+
+      [attachment, index < descriptions.size ? descriptions[index] : attachment.description]
     end
   end
 

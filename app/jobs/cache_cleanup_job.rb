@@ -11,13 +11,16 @@ class CacheCleanupJob < ApplicationJob
   # どこにも添付されていないblobを、孤児とみなして消すまでの期間
   ORPHANED_BLOB_AGE = 7.days
 
+  # どの投稿にも付いていない自分の添付を残す期間(MastodonのVacuum::MediaAttachmentsVacuumは1日)
+  UNATTACHED_MEDIA_TTL = 2.days
+
   # 長引いた回と次の回が並行して同じ行を削除しないよう、同時実行は1つまで
   # (後続は先行の完了まで待機。durationは1回の最長所要時間より長く)
   limits_concurrency to: 1, key: 'cache_cleanup', duration: 2.hours
 
   # 段階ごとに例外を受け止め、前の段階で失敗しても後の段階は実行する
   def perform
-    %i[cleanup_cached_remote_media cleanup_orphaned_blobs].each do |stage|
+    %i[cleanup_cached_remote_media cleanup_unattached_local_media cleanup_orphaned_blobs].each do |stage|
       send(stage)
     rescue StandardError => e
       Rails.logger.error "CacheCleanupJob #{stage} failed: #{e.message}"
@@ -46,6 +49,33 @@ class CacheCleanupJob < ApplicationJob
     end
 
     Rails.logger.info "CacheCleanupJob: purged #{expired_count} cached remote media files"
+  end
+
+  # アップロードしたまま投稿しなかった添付や、削除した投稿から外れた添付を、レコードとファイルごと消す
+  # (MastodonのVacuum::MediaAttachmentsVacuum#vacuum_orphaned_records!と同じ)。
+  # 予約投稿が使う添付と、編集履歴が引く添付は残す
+  def cleanup_unattached_local_media
+    stale = MediaAttachment.unattached
+                           .where(actor_id: Actor.where(local: true).select(:id))
+                           .where(updated_at: ...UNATTACHED_MEDIA_TTL.ago)
+                           .where.not(id: unattached_media_ids_in_use)
+                           .limit(MAX_MEDIA_PURGE_PER_RUN)
+
+    removed_count = 0
+    stale.find_each do |media|
+      media.destroy
+      removed_count += 1
+    rescue StandardError => e
+      Rails.logger.warn "Failed to remove unattached media #{media.id}: #{e.message}"
+    end
+
+    Rails.logger.info "CacheCleanupJob: removed #{removed_count} unattached local media"
+  end
+
+  def unattached_media_ids_in_use
+    scheduled = ScheduledStatus.where.not(media_attachment_ids: nil).pluck(:media_attachment_ids)
+    edited = StatusEdit.where.not(media_ids: nil).pluck(:media_ids)
+    (scheduled + edited).flatten.filter_map { |media_id| Integer(media_id, exception: false) }.uniq
   end
 
   def cleanup_orphaned_blobs

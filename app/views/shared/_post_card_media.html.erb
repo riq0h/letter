@@ -4,7 +4,7 @@
 %>
 
 <div class="post-card-media-container">
-  <% media_attachments.limit(4).each do |media| %>
+  <% media_attachments.first(4).each do |media| %>
     <div class="post-card-media-item">
       <% if media.image? %>
         <img src="<%= media.url %>" 

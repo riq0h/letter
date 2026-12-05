@@ -25,7 +25,7 @@ xml.feed 'xmlns' => 'http://www.w3.org/2005/Atom' do
       end
 
       # メディア添付があれば追加
-      post.media_attachments.each do |media|
+      post.ordered_media_attachments.each do |media|
         xml.link 'rel' => 'enclosure', 'type' => media.content_type, 'href' => media.url
       end
     end

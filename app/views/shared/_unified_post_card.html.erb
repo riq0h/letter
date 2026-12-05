@@ -8,7 +8,7 @@
   display_content = content_without_quote_fallback(post)
   display_published_at = post.published_at
   display_replies_count = post.replies_count
-  display_media = post.media_attachments
+  display_media = post.ordered_media_attachments
   
   # ボーダースタイルの決定
   border_classes = case border_style

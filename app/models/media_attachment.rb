@@ -114,6 +114,18 @@ class MediaAttachment < ApplicationRecord
 
   delegate :local?, to: :actor
 
+  # 注目点。Mastodon APIと同じ "x,y"(それぞれ-1.0〜1.0)を受け取り、metadataのfocus_x/focus_yに持つ。
+  # 読み取れない値は無視する
+  def focus=(value)
+    x, y = value.to_s.split(',', 2).map { |part| Float(part, exception: false) }
+    return if x.nil? || y.nil?
+
+    current = metadata.is_a?(String) ? JSON.parse(metadata) : metadata.to_h
+    self.metadata = current.merge('focus_x' => x.clamp(-1.0, 1.0), 'focus_y' => y.clamp(-1.0, 1.0)).to_json
+  rescue JSON::ParserError
+    self.metadata = { 'focus_x' => x.clamp(-1.0, 1.0), 'focus_y' => y.clamp(-1.0, 1.0) }.to_json
+  end
+
   # === 表示用メソッド ===
 
   def display_name

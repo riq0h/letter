@@ -98,9 +98,9 @@
   <% end %>
 
   <!-- メディア添付 -->
-  <% if reblog.object.media_attachments.any? %>
+  <% if reblog.object.ordered_media_attachments.any? %>
     <div class="mt-6">
-      <% reblog.object.media_attachments.limit(4).each do |media| %>
+      <% reblog.object.ordered_media_attachments.first(4).each do |media| %>
         <div class="mb-4">
           <% if media.image? %>
             <img src="<%= media.url %>" alt="<%= media.description %>" 

@@ -4,7 +4,7 @@
   post_description = post_description.truncate(500, separator: ' ', omission: '...')
   
   # 添付画像がある場合のみOGP画像を設定
-  first_image = @post.media_attachments.images.first
+  first_image = @post.ordered_media_attachments.find(&:image?)
   og_image = first_image&.url
 %>
 
@@ -86,9 +86,9 @@
   <% end %>
 
   <!-- メディア添付 -->
-  <% if @post.media_attachments.any? %>
+  <% if @post.ordered_media_attachments.any? %>
     <div class="mb-4">
-      <% @post.media_attachments.each do |media| %>
+      <% @post.ordered_media_attachments.each do |media| %>
         <div class="mb-4">
           <% if media.image? %>
             <img src="<%= media.url %>" alt="<%= media.description %>" 
@@ -212,9 +212,9 @@
           <% end %>
 
           <!-- メディア添付 -->
-          <% if reply.media_attachments.any? %>
+          <% if reply.ordered_media_attachments.any? %>
             <div class="mt-6">
-              <% reply.media_attachments.limit(4).each do |media| %>
+              <% reply.ordered_media_attachments.first(4).each do |media| %>
                 <div class="mb-4">
                   <% if media.image? %>
                     <img src="<%= media.url %>" alt="<%= media.description %>" 

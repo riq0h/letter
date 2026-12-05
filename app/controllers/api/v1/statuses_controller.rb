@@ -409,8 +409,24 @@ module Api
         return render_authentication_required unless current_user
         return render_not_authorized unless @status.actor == current_user
 
-        @status.destroy
-        render json: serialized_status(@status)
+        # 応答は消す前に作る。削除して下書きに戻すクライアントのために、元の文(text)を添え、
+        # 添付は投稿から外すだけで残す(Mastodonと同じ)。delete_mediaが真なら添付も消す。
+        # 残した添付は、使われなければCacheCleanupJobが片付ける
+        json = serialized_status(@status).merge(text: html_to_source_text(@status.content || ''))
+
+        # 投稿を消せなかったときは、添付の切り離しも巻き戻す
+        destroyed = false
+        ActiveRecord::Base.transaction do
+          unless ActiveModel::Type::Boolean.new.cast(params[:delete_media])
+            @status.media_attachments.update_all(object_id: nil, updated_at: Time.current)
+            @status.media_attachments.reset
+          end
+          destroyed = @status.destroy.present?
+          raise ActiveRecord::Rollback unless destroyed
+        end
+        return render_validation_error(@status) unless destroyed
+
+        render json: json
       end
 
       private
@@ -490,6 +506,8 @@ module Api
           processed: true
         )
         @status.media_attachments = media_attachments
+        # 載せる順は、クライアントが指定した順(MastodonのPostStatusServiceと同じ)
+        @status.ordered_media_attachment_ids = @media_ids.map(&:to_i) & media_attachments.map(&:id)
       end
 
       def set_status

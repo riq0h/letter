@@ -35,7 +35,7 @@ class AccountStatusesQuery
   end
 
   def only_media
-    @relation = @relation.joins(:media_attachments).distinct
+    @relation = @relation.with_current_media.distinct
     self
   end
 

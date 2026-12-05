@@ -165,7 +165,7 @@ class ProfilesController < ApplicationController
   def load_user_media_posts
     query = ActivityPubObject
             .joins(:actor)
-            .joins(:media_attachments)
+            .with_current_media
             .where(actor: @actor)
             .where(visibility: %w[public unlisted])
             .where(object_type: 'Note')
@@ -227,7 +227,7 @@ class ProfilesController < ApplicationController
   def base_media_query
     ActivityPubObject
       .joins(:actor)
-      .joins(:media_attachments)
+      .with_current_media
       .where(actor: @actor)
       .where(visibility: %w[public unlisted])
       .where(object_type: 'Note')

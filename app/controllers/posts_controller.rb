@@ -30,7 +30,7 @@ class PostsController < ApplicationController
     return render_activitypub_post if strict_activitypub_request?
 
     @actor = @post.actor
-    @media_attachments = @post.media_attachments.includes(:actor)
+    @media_attachments = @post.ordered_media_attachments
     # Misskey系から受信した絵文字リアクションの集約(多い順)。プレーンなふぁぼは含まない
     @reaction_groups = @post.favourites.where.not(reaction: [nil, ''])
                             .includes(:actor)
@@ -44,7 +44,7 @@ class PostsController < ApplicationController
   # 埋め込み用
   def embed
     @actor = @post.actor
-    @media_attachments = @post.media_attachments.includes(:actor)
+    @media_attachments = @post.ordered_media_attachments
 
     expires_in 3.minutes, public: true
     render layout: 'embedded'
@@ -88,7 +88,7 @@ class PostsController < ApplicationController
   end
 
   def configure_meta_tags(title, description)
-    image_url = @post.media_attachments.first&.url || @actor.avatar_url
+    image_url = @post.ordered_media_attachments.first&.url || @actor.avatar_url
 
     @meta_tags = {
       title: title,
@@ -110,7 +110,7 @@ class PostsController < ApplicationController
 
   def build_twitter_tags(description, image_url)
     {
-      card: @post.media_attachments.any? ? 'summary_large_image' : 'summary',
+      card: @post.ordered_media_attachments.any? ? 'summary_large_image' : 'summary',
       title: "#{@actor.display_name} (@#{@actor.username})",
       description: description,
       image: image_url

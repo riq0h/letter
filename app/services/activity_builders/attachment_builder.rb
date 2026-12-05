@@ -7,7 +7,7 @@ module ActivityBuilders
     end
 
     def build
-      @object.media_attachments.map do |attachment|
+      @object.ordered_media_attachments.map do |attachment|
         data = {
           'type' => 'Document',
           'mediaType' => attachment.content_type,

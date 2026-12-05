@@ -65,9 +65,9 @@
   <% end %>
 
   <!-- メディア添付 -->
-  <% if @post.media_attachments.any? %>
+  <% if @post.ordered_media_attachments.any? %>
     <div class="mb-3">
-      <% @post.media_attachments.each do |media| %>
+      <% @post.ordered_media_attachments.each do |media| %>
         <div class="mb-2">
           <% if media.image? %>
             <img src="<%= media.url %>" alt="<%= media.description %>"

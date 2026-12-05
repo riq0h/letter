@@ -107,6 +107,9 @@ class PublishScheduledStatusOrganizer
     )
 
     media_attachments.update_all(object_id: status.id)
+    # 載せる順は、予約のときに指定した順
+    ordered_ids = @scheduled_status.media_attachment_ids.map(&:to_i) & media_attachments.pluck(:id)
+    status.update_columns(ordered_media_attachment_ids: ordered_ids)
     Rails.logger.info "📎 Attached #{media_attachments.count} media files to status #{status.id}"
   rescue StandardError => e
     Rails.logger.error "❌ Failed to attach media: #{e.message}"

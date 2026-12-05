@@ -9,6 +9,66 @@ RSpec.describe CacheCleanupJob do
     )
   end
 
+  describe '#cleanup_unattached_local_media' do
+    let(:owner) { create(:actor, local: true) }
+
+    def run
+      described_class.new.send(:cleanup_unattached_local_media)
+    end
+
+    it 'removes local media that stayed unattached for more than two days' do
+      media = create(:media_attachment, actor: owner, updated_at: 3.days.ago)
+
+      run
+
+      expect(MediaAttachment.exists?(media.id)).to be false
+    end
+
+    it 'keeps recently unattached media' do
+      media = create(:media_attachment, actor: owner, updated_at: 1.day.ago)
+
+      run
+
+      expect(MediaAttachment.exists?(media.id)).to be true
+    end
+
+    it 'keeps media attached to a status' do
+      status = create(:activity_pub_object, actor: owner, local: true)
+      media = create(:media_attachment, actor: owner, object: status, updated_at: 3.days.ago)
+
+      run
+
+      expect(MediaAttachment.exists?(media.id)).to be true
+    end
+
+    it 'keeps media waiting in a scheduled status' do
+      media = create(:media_attachment, actor: owner, updated_at: 3.days.ago)
+      create(:scheduled_status, actor: owner, media_attachment_ids: [media.id])
+
+      run
+
+      expect(MediaAttachment.exists?(media.id)).to be true
+    end
+
+    it 'keeps media that an edit history still refers to' do
+      status = create(:activity_pub_object, actor: owner, local: true)
+      media = create(:media_attachment, actor: owner, updated_at: 3.days.ago)
+      create(:status_edit, object: status, media_ids: [media.id])
+
+      run
+
+      expect(MediaAttachment.exists?(media.id)).to be true
+    end
+
+    it 'keeps unattached media of remote accounts' do
+      media = create(:media_attachment, actor: create(:actor, :remote), updated_at: 3.days.ago)
+
+      run
+
+      expect(MediaAttachment.exists?(media.id)).to be true
+    end
+  end
+
   describe '#cleanup_orphaned_blobs' do
     it 'purges an old orphaned cache/ blob (e.g. left by a failed R2 upload)' do
       blob = blob_with_key('cache/orphan-old')

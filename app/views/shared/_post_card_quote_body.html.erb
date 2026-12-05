@@ -2,7 +2,7 @@
   # 引用元の本文・メディア・さらに先の引用(入れ子にせずリンクだけ)
   # パラメータ: quoted(引用元の投稿)、link_target(任意)
   link_target = local_assigns[:link_target]
-  media = quoted.media_attachments.to_a.first(4)
+  media = quoted.ordered_media_attachments.first(4)
   nested = quoted.quote_posts.first&.quoted_object
 %>
 <% if quoted.content.present? %>
