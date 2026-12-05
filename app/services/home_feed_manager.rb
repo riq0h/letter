@@ -3,33 +3,42 @@
 class HomeFeedManager
   # フォローしたときにホームへ入れる、相手の最近の投稿とブーストを合わせた数(Mastodonは合わせて200件。方針どおり約2倍)
   MERGE_LIMIT = 400
+  # 同じ投稿をまとめて見せる範囲。ホームの新しい方からこの件数の中に同じ投稿(元の投稿かそのブースト)があれば、
+  # 重ねて入れない(MastodonのFeedManager::REBLOG_FALLOFFは80件。方針どおり約2倍)
+  REBLOG_FALLOFF = 160
 
   class << self
-    def add_status(object)
+    # publish: false なら、ホームを見ている接続に配らない(入れ直すとき。restore_aggregated)
+    def add_status(object, publish: true)
       return unless eligible_status?(object)
       return unless should_appear_in_feed?(object)
+      # 元の投稿より先にブーストが届いて、もうホームの新しい方に出ていれば入れない(Mastodonの add_to_feed と同じ)
+      return if recently_in_feed?(object.id, reblogs_only: true)
 
       result = HomeFeedEntry.insert(
         { sort_id: object.id.to_s, object_id: object.id.to_s, reblog_id: nil,
           actor_id: object.actor_id, created_at: Time.current },
         unique_by: :sort_id
       )
-      publish_to_streaming(result, object.id)
+      publish_to_streaming(result, object.id) if publish
     rescue StandardError => e
       Rails.logger.warn "[HomeFeed] Failed to add status #{object.id}: #{e.message}"
     end
 
-    def add_reblog(reblog)
+    def add_reblog(reblog, publish: true)
       return unless reblog
       return unless followed_actor_ids.include?(reblog.actor_id)
       return unless %w[public unlisted].include?(reblog.object&.visibility)
+      # 同じ投稿(元の投稿か、ほかの人のブースト)がもうホームの新しい方にあれば入れない
+      # (Mastodonの「ブーストをまとめる」と同じ。フォロー中の何人かが同じ投稿をブーストしても1回だけ出る)
+      return if recently_in_feed?(reblog.object_id)
 
       result = HomeFeedEntry.insert(
         { sort_id: reblog.timeline_id, object_id: reblog.object_id.to_s, reblog_id: reblog.id,
           actor_id: reblog.actor_id, created_at: Time.current },
         unique_by: :sort_id
       )
-      publish_to_streaming(result, reblog.timeline_id)
+      publish_to_streaming(result, reblog.timeline_id) if publish
     rescue StandardError => e
       Rails.logger.warn "[HomeFeed] Failed to add reblog #{reblog.id}: #{e.message}"
     end
@@ -40,8 +49,13 @@ class HomeFeedManager
       Rails.logger.warn "[HomeFeed] Failed to remove object #{object_id}: #{e.message}"
     end
 
+    # ブーストのエントリを外す。そのブーストにまとめていた同じ投稿は、入れ直す(restore_aggregated)
     def remove_reblog(reblog_id)
+      object_id = HomeFeedEntry.where(reblog_id: reblog_id).pick(:object_id)
+      return unless object_id
+
       HomeFeedEntry.where(reblog_id: reblog_id).delete_all
+      restore_aggregated(object_id, reblog_id)
     rescue StandardError => e
       Rails.logger.warn "[HomeFeed] Failed to remove reblog #{reblog_id}: #{e.message}"
     end
@@ -98,6 +112,25 @@ class HomeFeedManager
     def local_user
       @local_user = nil # 毎回リセット（クラスメソッドなのでキャッシュが残る可能性）
       Actor.find_by(local: true)
+    end
+
+    # ホームに出ていたブーストが外れたとき、そのブーストにまとめていた同じ投稿を入れ直す。
+    # 後から届いたフォロー中の人のブーストがあれば最も古いもの(MastodonのFeedManager#remove_from_feedと同じ)、
+    # 無ければ元の投稿を、ホームに出る投稿(作者をフォロー中など)のときだけ入れる(Mastodonは元の投稿までは入れ直さない)。
+    # 入れ直すのは新しく届いたものではないので、ホームを見ている接続には配らない(Mastodonと同じ)
+    def restore_aggregated(object_id, removed_reblog_id)
+      later_reblog = Reblog.where(object_id: object_id, actor_id: followed_actor_ids)
+                           .where('reblogs.id > ?', removed_reblog_id).order(:id).first
+      return add_reblog(later_reblog, publish: false) if later_reblog
+
+      add_status(ActivityPubObject.find_by(id: object_id), publish: false)
+    end
+
+    # ホームの新しい方から REBLOG_FALLOFF 件の中に、object_id の投稿のエントリがあるか。
+    # reblogs_only なら、ブーストのエントリだけを見る
+    def recently_in_feed?(object_id, reblogs_only: false)
+      recent = HomeFeedEntry.order(sort_id: :desc).limit(REBLOG_FALLOFF).pluck(:object_id, :reblog_id)
+      recent.any? { |entry_object_id, reblog_id| entry_object_id == object_id.to_s && (!reblogs_only || reblog_id.present?) }
     end
 
     # 新しく加わったときだけ、ホームを見ている接続に配る(Streaming::Hub)
