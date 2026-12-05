@@ -5,6 +5,12 @@ require 'marcel'
 class RemoteEmojiCopyService
   include SsrfProtection
 
+  # 取り込む絵文字の画像の大きさの上限(Mastodonの256KBの2倍)
+  MAX_IMAGE_SIZE = 512.kilobytes
+  # 取り込む画像の形式。スクリプトを含みえないラスタ画像に限り、SVGは取り込まない
+  # (Mastodonは png・gif・webp。Misskey系のサーバの絵文字にある jpeg・avif も受け入れる)
+  IMAGE_TYPES = %w[image/png image/apng image/gif image/webp image/jpeg image/avif].freeze
+
   def initialize
     @copied_emojis = []
     @failed_copies = []
@@ -132,22 +138,17 @@ class RemoteEmojiCopyService
     raise "Failed to create local copy: #{e.message}"
   end
 
+  # 画像を取りに行く。大きさは読みながら数え、上限を超えたら読むのをやめる。
+  # 形式は、Content-Typeではなく中身で確かめる(画像を application/octet-stream で返すサーバがあり、
+  # 逆に image/png と名乗るSVGもありうるため)
   def download_image(image_url)
     response = ssrf_safe_get(image_url, timeout: 30, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
-                                        max_body_size: 5.megabytes)
+                                        max_body_size: MAX_IMAGE_SIZE)
     raise "SSRF protection: blocked request to #{image_url}" if response.nil?
     raise "Failed to download image: HTTP #{response.code}" unless response.success?
 
-    # 一部サーバ(misskey.ioのAPNG等)は画像実体をapplication/octet-streamで返す。
-    # ヘッダがimage/*でない場合は実バイトをMarcelで判定し、本物の画像なら受け入れる
-    header_type = response.headers['content-type']
-    unless header_type&.start_with?('image/')
-      sniffed = Marcel::MimeType.for(StringIO.new(response.body))
-      raise "Invalid content type: #{header_type}" unless sniffed&.start_with?('image/')
-    end
-
-    # ファイルサイズ制限（5MB）
-    raise "Image too large: #{response.body.bytesize} bytes" if response.body.bytesize > 5.megabytes
+    content_type = detect_content_type(response.body)
+    raise "Unsupported image type: #{content_type}" unless IMAGE_TYPES.include?(content_type)
 
     response.body
   rescue StandardError => e

@@ -79,15 +79,18 @@ class CustomEmoji < ApplicationRecord
     # ローカル絵文字も、ローカルキャッシュ済みのリモート絵文字も添付(R2)から配信する。
     # 未キャッシュのリモート絵文字のみ直リンクし、表示契機でローカル取り込みを予約する。
     # (直リンクはリモートCDNのホットリンク保護=Referer拒否で壊れることがあるため)
-    if image.attached?
-      # Cloudflare R2のカスタムドメインを使用
-      if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
-        "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{image.blob.key}"
-      else
-        Rails.application.routes.url_helpers.url_for(image)
-      end
-    elsif remote?
-      self[:image_url]
+    attached_image_url || (self[:image_url] if remote?)
+  end
+
+  # 添付した画像のURL。添付が無いとき、添付を保存している途中でまだURLを作れないときはnil
+  def attached_image_url
+    return nil unless image.attached?
+
+    # Cloudflare R2のカスタムドメインを使用
+    if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
+      "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{image.blob.key}"
+    elsif image.blob.persisted?
+      Rails.application.routes.url_helpers.url_for(image)
     end
   end
 

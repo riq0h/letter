@@ -82,4 +82,54 @@ RSpec.describe RemoteEmojiCopyService do
       expect(emoji.reload.image.attached?).to be false
     end
   end
+
+  describe 'downloading an emoji image' do
+    let(:service) { described_class.new }
+    let(:url) { 'https://remote.example.com/emoji/blobcat.png' }
+    let(:png_bytes) { "\x89PNG\r\n\x1a\n#{'x' * 32}".b }
+
+    before { allow(service).to receive(:validate_url_for_ssrf!).and_return(true) }
+
+    def served(body, content_type = 'image/png')
+      allow(OutboundHttp).to receive(:get)
+        .and_return(OutboundHttp::Response.new(code: 200, body: body, headers: { 'Content-Type' => content_type }))
+    end
+
+    it 'stops reading at 512 KB instead of reading the whole image first' do
+      served(png_bytes)
+
+      expect(service.send(:download_image, url)).to eq(png_bytes)
+      expect(OutboundHttp).to have_received(:get).with(url, hash_including(max_body_size: 512.kilobytes))
+    end
+
+    it 'does not take an image over the limit' do
+      allow(OutboundHttp).to receive(:get).and_raise(OutboundHttp::BodyTooLargeError, 'Body size exceeds limit of 524288')
+      emoji = create(:custom_emoji, :remote, image_url: url)
+
+      expect(service.cache_in_place(emoji)).to include(success: false)
+      expect(emoji.reload.image).not_to be_attached
+    end
+
+    it 'does not take an SVG, whatever Content-Type it is served with' do
+      svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+
+      ['image/svg+xml', 'image/png', 'application/octet-stream'].each do |content_type|
+        served(svg, content_type)
+
+        expect { service.send(:download_image, url) }.to raise_error(/Unsupported image type/), content_type
+      end
+    end
+
+    it 'takes GIF, WebP and JPEG images' do
+      gif = "GIF89a#{'x' * 32}".b
+      webp = "RIFF\x24\x00\x00\x00WEBPVP8 #{'x' * 32}".b
+      jpeg = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00#{'x' * 32}".b
+
+      [gif, webp, jpeg].each do |bytes|
+        served(bytes, 'application/octet-stream')
+
+        expect(service.send(:download_image, url)).to eq(bytes)
+      end
+    end
+  end
 end
