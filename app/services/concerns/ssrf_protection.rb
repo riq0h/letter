@@ -8,20 +8,46 @@ require 'resolv'
 module SsrfProtection
   extend ActiveSupport::Concern
 
+  # 接続しないアドレス。MastodonのPrivateAddressCheckが拒む範囲(一覧のCIDRと、IPAddrの private?・
+  # loopback?・link_local? にあたる範囲)をすべて含む。NAT64・6to4・Teredoは、埋め込まれたIPv4を調べずに
+  # 範囲ごと拒む(Mastodonと同じ)。IPv4射影・IPv4互換のアドレスも範囲ごと拒む(Mastodonは中のIPv4で判定する)
   PRIVATE_RANGES = [
+    IPAddr.new('0.0.0.0/8'),       # このネットワーク
     IPAddr.new('10.0.0.0/8'),
-    IPAddr.new('172.16.0.0/12'),
-    IPAddr.new('192.168.0.0/16'),
+    IPAddr.new('100.64.0.0/10'),   # 共有アドレス(CGNAT・tailscaleなど)
     IPAddr.new('127.0.0.0/8'),
-    IPAddr.new('169.254.0.0/16'), # link-local
-    IPAddr.new('0.0.0.0/8'),
-    IPAddr.new('::1/128'), # IPv6 loopback
-    IPAddr.new('::ffff:0:0/96'), # IPv4-mapped IPv6
-    IPAddr.new('fc00::/7'),         # IPv6 unique local
-    IPAddr.new('fe80::/10')         # IPv6 link-local
+    IPAddr.new('169.254.0.0/16'),  # リンクローカル
+    IPAddr.new('172.16.0.0/12'),
+    IPAddr.new('192.0.0.0/24'),    # IETFのプロトコル用
+    IPAddr.new('192.0.2.0/24'),    # 文書用
+    IPAddr.new('192.88.99.0/24'),  # 6to4のリレー
+    IPAddr.new('192.168.0.0/16'),
+    IPAddr.new('198.18.0.0/15'),   # ベンチマーク用
+    IPAddr.new('198.51.100.0/24'), # 文書用
+    IPAddr.new('203.0.113.0/24'),  # 文書用
+    IPAddr.new('224.0.0.0/4'),     # マルチキャスト
+    IPAddr.new('240.0.0.0/4'),     # 予約(ブロードキャストを含む)
+    IPAddr.new('::/96'),           # 未指定・ループバック・IPv4互換
+    IPAddr.new('::ffff:0:0/96'),   # IPv4射影
+    IPAddr.new('64:ff9b::/96'),    # NAT64
+    IPAddr.new('64:ff9b:1::/48'),  # ローカル用のNAT64
+    IPAddr.new('100::/64'),        # 破棄用
+    IPAddr.new('2001::/32'),       # Teredo
+    IPAddr.new('2001:10::/28'),    # ORCHID
+    IPAddr.new('2001:20::/28'),    # ORCHIDv2
+    IPAddr.new('2001:db8::/32'),   # 文書用
+    IPAddr.new('2002::/16'),       # 6to4
+    IPAddr.new('3fff::/20'),       # 文書用
+    IPAddr.new('fc00::/7'),        # ユニークローカル
+    IPAddr.new('fe80::/10'),       # リンクローカル
+    IPAddr.new('ff00::/8')         # マルチキャスト
   ].freeze
 
   MAX_REDIRECT_DEPTH = 5
+
+  # ssrf_safe_get が追う転送の回数(Mastodonの3回の2倍)
+  SAFE_GET_MAX_REDIRECTS = 6
+  REDIRECT_STATUSES = [301, 302, 303, 307, 308].freeze
 
   private
 
@@ -76,6 +102,26 @@ module SsrfProtection
       return false
     end
     true
+  end
+
+  # 転送を自分で追いながらGETする。転送先も含めて各段のURLを確かめ、内部のアドレスへは行かない
+  # (Mastodonと同じ)。HTTPartyに転送を任せると、最初のURLしか確かめられないため。
+  # 確かめられないURLに当たったとき、転送が多すぎるときはnilを返す
+  def ssrf_safe_get(url, **)
+    current = url.to_s
+
+    (SAFE_GET_MAX_REDIRECTS + 1).times do
+      return nil unless validate_url_for_ssrf!(current)
+
+      response = HTTParty.get(current, **, follow_redirects: false)
+      location = response.headers['location'] if REDIRECT_STATUSES.include?(response.code)
+      return response if location.blank?
+
+      current = Addressable::URI.join(current, location).normalize.to_s
+    end
+
+    Rails.logger.warn "🛡️ Too many redirects: #{url}"
+    nil
   end
 
   module ClassMethods

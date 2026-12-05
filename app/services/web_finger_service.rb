@@ -32,18 +32,12 @@ class WebFingerService
   end
 
   def fetch_webfinger(username, domain)
-    webfinger_url = "https://#{domain}/.well-known/webfinger"
-    return nil unless validate_url_for_ssrf!(webfinger_url)
-
     resource = AccountIdentifier.new(username, domain).to_webfinger_uri
+    # resource はURLに入れておく(query: で渡すと、転送先のURLにも付け直されてしまう)
+    webfinger_url = "https://#{domain}/.well-known/webfinger?#{URI.encode_www_form(resource: resource)}"
 
-    response = HTTParty.get(webfinger_url, {
-                              query: { resource: resource },
-                              headers: { 'Accept' => 'application/jrd+json' },
-                              timeout: 10
-                            })
-
-    return nil unless response.success?
+    response = ssrf_safe_get(webfinger_url, headers: { 'Accept' => 'application/jrd+json' }, timeout: 10)
+    return nil unless response&.success?
 
     JSON.parse(response.body)
   rescue StandardError => e

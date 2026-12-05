@@ -51,38 +51,12 @@ class FetchLinkPreviewJob < ApplicationJob
   def valid_url?(url)
     return false if url.blank?
 
-    # 基本的なURL形式チェック
+    # 基本的なURL形式チェック。内部のアドレスかどうかは、取得するとき(OgpFetcher)に
+    # 転送先も含めて SsrfProtection で確かめる
     uri = URI.parse(url)
-    return false unless %w[http https].include?(uri.scheme)
-
-    # 危険なドメインやIPアドレスのフィルタリング（セキュリティ）
-    return false if dangerous_url?(uri)
-
-    true
+    %w[http https].include?(uri.scheme)
   rescue URI::InvalidURIError
     Rails.logger.warn "⚠️  Invalid URL format: #{url}"
     false
-  end
-
-  def dangerous_url?(uri)
-    # プライベートIPアドレス範囲をブロック
-    return true if private_ip?(uri.host)
-
-    # localhost, 127.0.0.1 などをブロック
-    return true if %w[localhost 127.0.0.1 0.0.0.0].include?(uri.host)
-
-    false
-  rescue StandardError
-    true # エラーが発生した場合は安全側に倒す
-  end
-
-  def private_ip?(host)
-    return false unless host
-
-    # IPアドレス形式かチェック
-    ip = IPAddr.new(host)
-    ip.private?
-  rescue IPAddr::InvalidAddressError
-    false # ドメイン名の場合は許可
   end
 end

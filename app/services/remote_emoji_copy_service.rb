@@ -134,11 +134,8 @@ class RemoteEmojiCopyService
   end
 
   def download_image(image_url)
-    raise "SSRF protection: blocked request to #{image_url}" unless validate_url_for_ssrf!(image_url)
-
-    response = HTTParty.get(image_url, timeout: 30, follow_redirects: true,
-                                       headers: { 'User-Agent' => InstanceConfig.user_agent(:web) })
-
+    response = ssrf_safe_get(image_url, timeout: 30, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) })
+    raise "SSRF protection: blocked request to #{image_url}" if response.nil?
     raise "Failed to download image: HTTP #{response.code}" unless response.success?
 
     # 一部サーバ(misskey.ioのAPNG等)は画像実体をapplication/octet-streamで返す。

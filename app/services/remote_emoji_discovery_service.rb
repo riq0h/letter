@@ -56,8 +56,8 @@ class RemoteEmojiDiscoveryService
     # Well-knownのnodeinfoから絵文字エンドポイントを取得
     nodeinfo_url = "https://#{domain}/.well-known/nodeinfo"
 
-    response = HTTParty.get(nodeinfo_url, timeout: 10)
-    return nil unless response.success?
+    response = ssrf_safe_get(nodeinfo_url, timeout: 10)
+    return nil unless response&.success?
 
     nodeinfo_data = JSON.parse(response.body)
     links = nodeinfo_data['links'] || []
@@ -68,10 +68,8 @@ class RemoteEmojiDiscoveryService
 
     return nil unless nodeinfo_link
 
-    return nil unless validate_url_for_ssrf!(nodeinfo_link['href'])
-
-    nodeinfo_response = HTTParty.get(nodeinfo_link['href'], timeout: 10)
-    return nil unless nodeinfo_response.success?
+    nodeinfo_response = ssrf_safe_get(nodeinfo_link['href'], timeout: 10)
+    return nil unless nodeinfo_response&.success?
 
     nodeinfo = JSON.parse(nodeinfo_response.body)
     nodeinfo.dig('metadata', 'nodeName') ? "https://#{domain}/api/v1/custom_emojis" : nil
@@ -81,10 +79,8 @@ class RemoteEmojiDiscoveryService
 
   def fetch_emojis_from_endpoint(domain, endpoint)
     Rails.logger.info "📡 Fetching emojis from endpoint: #{endpoint}"
-    return unless validate_url_for_ssrf!(endpoint)
-
-    response = HTTParty.get(endpoint, timeout: 15)
-    return unless response.success?
+    response = ssrf_safe_get(endpoint, timeout: 15)
+    return unless response&.success?
 
     emojis_data = JSON.parse(response.body)
     return unless emojis_data.is_a?(Array)
@@ -100,8 +96,8 @@ class RemoteEmojiDiscoveryService
     # Mastodon標準APIエンドポイントを試す
     api_url = "https://#{domain}/api/v1/custom_emojis"
 
-    response = HTTParty.get(api_url, timeout: 15)
-    return unless response.success?
+    response = ssrf_safe_get(api_url, timeout: 15)
+    return unless response&.success?
 
     emojis_data = JSON.parse(response.body)
     return unless emojis_data.is_a?(Array)
