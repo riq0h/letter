@@ -12,23 +12,27 @@ module ActivityPubFollowHandlers
     existing_follow = find_existing_follow
 
     if existing_follow
-      if existing_follow.accepted?
-        Rails.logger.warn '⚠️ Follow already accepted'
-      else
-        # 未承認のフォローを自動承認
-        Rails.logger.info '🔄 Re-accepting pending follow'
-        existing_follow.accept!
-
-        # 再承認時にも通知を作成
-        Notification.create_follow_notification(existing_follow)
-
-        Rails.logger.info "✅ Follow re-accepted: #{existing_follow.id}"
-      end
+      refresh_existing_follow(existing_follow)
       head :accepted
       return
     end
 
     create_follow_request
+  end
+
+  # 同じ相手からFollowが再び届いた(Mastodonと同じ扱い)。どちらの場合も、申し込みのidを新しいものにする。
+  # Acceptは申し込みのidを指すので、ap_id と follow_activity_ap_id の両方をそろえる。
+  # 承認待ちなら、承認はしない(承認制の判断を飛ばさない)。
+  # 承認済みなら、Acceptを送り直す(相手がAcceptを取りこぼしたときの再送にあたる)。通知は作り直さない
+  def refresh_existing_follow(follow)
+    follow.update!(ap_id: @activity['id'], follow_activity_ap_id: @activity['id']) if @activity['id'].present?
+
+    if follow.accepted?
+      follow.create_accept_activity
+      Rails.logger.info "✅ Follow re-sent, Accept sent again: #{follow.id}"
+    else
+      Rails.logger.info "⏳ Follow request re-sent, still pending: #{follow.id}"
+    end
   end
 
   def find_existing_follow
