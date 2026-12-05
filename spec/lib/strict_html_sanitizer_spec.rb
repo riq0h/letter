@@ -1,0 +1,84 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe StrictHtmlSanitizer do
+  delegate :sanitize, to: :described_class
+
+  it 'removes scripts, event handlers and images' do
+    html = '<p onclick="alert(1)">hi<img src="x" onerror="alert(2)"><script>alert(3)</script>' \
+           '<svg onload="alert(4)"><a href="https://a.example/">x</a></svg><iframe src="https://a.example/"></iframe></p>'
+
+    expect(sanitize(html)).to eq('<p>hi</p>')
+  end
+
+  it 'turns a link with an unsupported target into text' do
+    expect(sanitize('<a href="javascript:alert(1)">one</a> <a href="/relative">two</a> <a>three</a>')).to eq('one two three')
+  end
+
+  it 'drops style and classes that are not on the allow-list' do
+    html = '<span class="fixed inset-0 invisible text-4xl" style="color:red" title="t">x</span>'
+
+    expect(sanitize(html)).to eq('<span class="invisible">x</span>')
+  end
+
+  it 'keeps mentions, hashtags and shortened links' do
+    html = '<p><span class="h-card" translate="no"><a href="https://remote.example/@alice" class="u-url mention">@<span>alice</span></a></span> ' \
+           '<a href="https://remote.example/tags/cats" class="mention hashtag" rel="tag">#<span>cats</span></a> ' \
+           '<a href="https://news.example/a/long/path"><span class="invisible">https://</span>' \
+           '<span class="ellipsis">news.example/a/lo</span><span class="invisible">ng/path</span></a></p>'
+
+    expect(sanitize(html)).to eq(
+      '<p><span class="h-card" translate="no"><a href="https://remote.example/@alice" class="u-url mention" ' \
+      'rel="nofollow noopener" target="_blank">@<span>alice</span></a></span> ' \
+      '<a href="https://remote.example/tags/cats" class="mention hashtag" rel="tag nofollow noopener" target="_blank">#<span>cats</span></a> ' \
+      '<a href="https://news.example/a/long/path" rel="nofollow noopener" target="_blank"><span class="invisible">https://</span>' \
+      '<span class="ellipsis">news.example/a/lo</span><span class="invisible">ng/path</span></a></p>'
+    )
+  end
+
+  it 'keeps the quote fallback, ruby text and basic formatting' do
+    html = '<p class="quote-inline">RE: <a href="https://remote.example/1">link</a></p>' \
+           '<p lang="ja"><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby> <b>b</b><del>d</del><code>c</code></p>' \
+           '<ol start="3" reversed><li value="2">item</li></ol>'
+    fragment = Nokogiri::HTML5.fragment(sanitize(html))
+
+    expect(fragment.at_css('p.quote-inline a')['href']).to eq('https://remote.example/1')
+    expect(fragment.at_css('p[lang="ja"] ruby rt').text).to eq('かんじ')
+    expect(fragment.css('b, del, code').size).to eq(3)
+    expect(fragment.at_css('ol[start="3"][reversed] li')['value']).to eq('2')
+  end
+
+  it 'turns a custom emoji image back into its shortcode' do
+    html = '<p>hi <img src="https://remote.example/blobcat.png" alt=":blobcat:" class="custom-emoji"> ' \
+           '<img src="https://remote.example/photo.png" alt="a photo"></p>'
+
+    expect(sanitize(html)).to eq('<p>hi :blobcat: </p>')
+  end
+
+  it 'turns headings into bold paragraphs and unwraps other elements' do
+    expect(sanitize('<h1 class="x">Title</h1><div>one</div><div>two</div>')).to eq('<p><strong>Title</strong></p> one  two ')
+  end
+
+  it 'does not let markup in an attribute value escape the attribute' do
+    html = %q(<a href="https://a.example/?q=&quot;onmouseover=&quot;alert(1)" class='h-x"><script>'>x</a>)
+    fragment = Nokogiri::HTML5.fragment(sanitize(html))
+
+    expect(fragment.css('*').map(&:name)).to eq(['a'])
+    expect(fragment.at_css('a').attribute_nodes.map(&:name)).to eq(%w[href rel target])
+    expect(fragment.at_css('a')['href']).to eq('https://a.example/?q="onmouseover="alert(1)')
+  end
+
+  it 'returns unparsable HTML as text' do
+    html = "#{'<span>' * 500}<img src=x onerror=alert(1)>"
+    result = sanitize(html)
+
+    expect(Nokogiri::HTML5.fragment(result).css('*')).to be_empty
+    expect(result).to start_with('&lt;span&gt;')
+  end
+
+  it 'returns an empty string for blank input' do
+    expect(sanitize(nil)).to eq('')
+    expect(sanitize('')).to eq('')
+  end
+end

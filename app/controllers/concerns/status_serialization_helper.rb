@@ -9,6 +9,10 @@ module StatusSerializationHelper
   include StatusSerializer
   include PollSerializer
 
+  # APIで返すリンクに付ける属性。StrictHtmlSanitizerが保存済みのリンクに付けるものとそろえる
+  API_LINK_ATTRIBUTES = 'rel="nofollow noopener" target="_blank"'
+  API_TAG_LINK_ATTRIBUTES = 'rel="tag nofollow noopener" target="_blank"'
+
   private
 
   def serialized_status(status)
@@ -475,203 +479,94 @@ module StatusSerializationHelper
     {}
   end
 
+  # APIで返す本文。最初に許可リストで無害化し(絵文字の<img>はショートコードに戻る)、
+  # メンション・ハッシュタグ・URLのリンク付けは、無害化した木のテキストの部分にだけ行う
   def parse_content_for_api_with_mentions(status)
     return '' if status.content.blank?
 
-    content = status.content
+    fragment = StrictHtmlSanitizer.fragment(status.content)
 
     # リモートサーバからの複雑なメンション構造を正規化
-    content = normalize_mention_html(content)
-
-    # 既存のmentionレコードを使って正確なリンクを生成（ただし、既にリンク化済みの場合はスキップ）
-    mentions = if defined?(@mentions_cache) && @mentions_cache
-                 @mentions_cache[status.id] || []
-               else
-                 status.mentions.includes(:actor).to_a
-               end
-    if mentions.any?
-      mentions.each do |mention|
-        actor = mention.actor
-        # フルメンション形式とローカルメンション形式の両方に対応
-        # ローカルユーザの場合はdomainがnilなので、適切に処理
-        full_mention = if actor.local?
-                         "@#{actor.username}" # ローカルユーザにはドメイン部分なし
-                       else
-                         "@#{actor.username}@#{actor.domain}"
-                       end
-        local_mention = "@#{actor.username}"
-
-        # 既にaタグ内に含まれていないかチェック（正規化後のh-card形式も含む）
-        mention_already_linked = content.include?(%(<a href="#{actor.ap_id}")) ||
-                                 (actor.domain && content.include?(%(<a href="https://#{actor.domain}/users/#{actor.username}"))) ||
-                                 content.include?(%(>@#{actor.username}</a>)) ||
-                                 content.include?(%(<span class="p-nickname">@#{actor.username}</span>))
-
-        next if mention_already_linked
-
-        # XSS防止: リモートアクターのap_idやusernameをHTMLエスケープ
-        safe_ap_id = CGI.escapeHTML(actor.ap_id.to_s)
-        safe_username = CGI.escapeHTML(actor.username.to_s)
-
-        # ドメイン付きメンションを優先的に処理
-        if content.include?(full_mention)
-          # Mastodon標準のh-card形式でメンションを作成
-          mention_link = %(<a href="#{safe_ap_id}" class="h-card mention"><span class="p-nickname">@#{safe_username}</span></a>)
-          content = gsub_outside_a_tags(content, full_mention, mention_link)
-        elsif content.include?(local_mention) && actor.local?
-          # Mastodon標準のh-card形式でメンションを作成
-          mention_link = %(<a href="#{safe_ap_id}" class="h-card mention"><span class="p-nickname">@#{safe_username}</span></a>)
-          content = gsub_outside_a_tags(content, local_mention, mention_link)
-        end
-      end
-    end
-
-    # 絵文字HTMLをショートコードに戻す（外部投稿の場合）
-    content = parse_content_links_only(content) if content.include?('<img') && content.include?('custom-emoji')
-
-    # ハッシュタグリンク化（status.tagsのDB情報を使用）
-    content = apply_hashtag_links_to_content(content, status)
-
+    rewrite_mention_cards(fragment)
     # Mastodon形式の分割URLリンクを修正（防御的処理）
-    content = fix_split_url_links(content)
+    rewrite_split_url_links(fragment)
+    # URLを先にリンクにする。URLの中の @user@host や #tag が、メンションやハッシュタグのリンクで分断されない
+    link_api_urls(fragment)
+    # 既存のmentionレコードとstatus.tagsのDB情報を使って、メンションとハッシュタグをリンクにする
+    replace_text_outside_links(fragment, mention_replacements(fragment, mention_records_for(status)).merge(hashtag_replacements(status)))
 
-    # URLリンク化（既存のaタグは保持）
-    apply_url_links_only(content)
+    fragment.to_html
+  rescue ArgumentError
+    # 解析できないHTMLは文字として返す
+    StrictHtmlSanitizer.sanitize(status.content)
   end
 
-  def apply_hashtag_links_to_content(content, status)
-    return content unless status.respond_to?(:tags) && status.tags.any?
+  def mention_records_for(status)
+    if defined?(@mentions_cache) && @mentions_cache
+      @mentions_cache[status.id] || []
+    else
+      status.mentions.includes(:actor).to_a
+    end
+  end
+
+  # URLリンク化（既存のaタグは保持）
+  def link_api_urls(fragment)
+    rewrite_linkable_text(fragment) do |text|
+      split_link_segments([text], URL_PATTERN) do |match|
+        url = ERB::Util.html_escape(match[0])
+        # www.で始まる場合はhttps://を補完
+        href = url.start_with?('www.') ? "https://#{url}" : url
+        %(<a href="#{href}" #{API_LINK_ATTRIBUTES}>#{mask_protocol(href)}</a>)
+      end
+    end
+  end
+
+  # まだリンクになっていないメンションの「本文中の文字列 => リンク」
+  def mention_replacements(fragment, mentions)
+    return {} if mentions.empty?
+
+    links = fragment.css('a')
+    linked_hrefs = links.filter_map { |link| link['href'] }.to_set
+    linked_texts = links.to_set { |link| link.text.strip }
+
+    mentions.each_with_object({}) do |mention, replacements|
+      actor = mention.actor
+      # リンク先にできるのはhttp(s)のap_idだけ
+      next unless actor&.ap_id.to_s.match?(/\Ahttps?:\/\//i)
+      # 既にリンクになっているメンション（正規化後のh-card形式も含む）
+      next if linked_hrefs.include?(actor.ap_id) || linked_texts.include?("@#{actor.username}")
+      next if actor.domain && linked_hrefs.include?("https://#{actor.domain}/users/#{actor.username}")
+
+      # ローカルユーザにはドメイン部分なし
+      mention_text = actor.local? ? "@#{actor.username}" : "@#{actor.username}@#{actor.domain}"
+      # Mastodon標準のh-card形式でメンションを作成
+      replacements[mention_text] ||= %(<a href="#{CGI.escapeHTML(actor.ap_id.to_s)}" class="h-card mention" #{API_LINK_ATTRIBUTES}>) +
+                                     %(<span class="p-nickname">@#{CGI.escapeHTML(actor.username.to_s)}</span></a>)
+    end
+  end
+
+  # status.tagsの「本文中の文字列 => リンク」
+  def hashtag_replacements(status)
+    return {} unless status.respond_to?(:tags) && status.tags.any?
 
     base_url = Rails.application.config.activitypub.base_url
 
-    status.tags.each do |tag|
+    status.tags.each_with_object({}) do |tag, replacements|
       display_name = tag.display_name.presence || tag.name
-      # コンテンツ中の #tag_name パターンをリンクに変換
       tag_url = "#{base_url}/tags/#{ERB::Util.url_encode(tag.name)}"
-      link = %(<a href="#{tag_url}" class="mention hashtag" rel="tag">) +
+      link = %(<a href="#{tag_url}" class="mention hashtag" #{API_TAG_LINK_ATTRIBUTES}>) +
              %(#<span>#{CGI.escapeHTML(display_name)}</span></a>)
 
-      # HTML実体参照内の#を除外（&#39; の #39 を誤リンク化しない）
-      # display_nameでの検索（大文字小文字を区別）
-      content = gsub_hashtag_outside_entities(content, "##{display_name}", link) if content.include?("##{display_name}")
-
-      # 正規化名でも検索（display_nameと異なる場合のみ）
-      next unless tag.name != display_name.downcase && content.include?("##{tag.name}")
-
-      content = gsub_hashtag_outside_entities(content, "##{tag.name}", link)
+      # display_name（大文字小文字を区別）と、それと異なる場合は正規化名でも探す
+      replacements["##{display_name}"] ||= link
+      replacements["##{tag.name}"] ||= link if tag.name != display_name.downcase
     end
-
-    content
   end
 
-  # ハッシュタグ置換をHTML実体参照とaタグの外側でのみ実行する
-  def gsub_hashtag_outside_entities(content, search_text, replacement)
-    a_tag_ranges = []
-    content.scan(/<a\b[^>]*>.*?<\/a>/mi) do
-      a_tag_ranges << ($LAST_MATCH_INFO.begin(0)...$LAST_MATCH_INFO.end(0))
-    end
-
-    result = content.dup
-    offset = 0
-    search_re = Regexp.new(Regexp.escape(search_text))
-
-    content.scan(search_re) do
-      match_start = $LAST_MATCH_INFO.begin(0)
-      match_end = $LAST_MATCH_INFO.end(0)
-
-      inside_link = a_tag_ranges.any? { |range| match_start >= range.begin && match_end <= range.end }
-
-      # HTML実体参照内の#を除外（&#39; の #39 等）
-      inside_entity = match_start.positive? && content[match_start - 1] == '&'
-
-      unless inside_link || inside_entity
-        actual_start = match_start + offset
-        actual_end = match_end + offset
-        result[actual_start...actual_end] = replacement
-        offset += replacement.length - search_text.length
-      end
-    end
-
-    result
-  end
-
-  # メンション置換を<a>タグの外側でのみ実行する（URL内のメンションパターンを破壊しない）
+  # メンション置換を<a>タグの外側のテキストでのみ実行する（URL内のメンションパターンを破壊しない）
   def gsub_outside_a_tags(content, search_text, replacement)
-    a_tag_ranges = []
-    content.scan(/<a\b[^>]*>.*?<\/a>/mi) do
-      a_tag_ranges << ($LAST_MATCH_INFO.begin(0)...$LAST_MATCH_INFO.end(0))
-    end
-
-    return content.gsub(search_text, replacement) if a_tag_ranges.empty?
-
-    result = content.dup
-    offset = 0
-    search_re = Regexp.new(Regexp.escape(search_text))
-
-    content.scan(search_re) do
-      match_start = $LAST_MATCH_INFO.begin(0)
-      match_end = $LAST_MATCH_INFO.end(0)
-
-      inside_link = a_tag_ranges.any? { |range| match_start >= range.begin && match_end <= range.end }
-
-      unless inside_link
-        actual_start = match_start + offset
-        actual_end = match_end + offset
-        result[actual_start...actual_end] = replacement
-        offset += replacement.length - search_text.length
-      end
-    end
-
-    result
-  end
-
-  def apply_url_links_only(content)
-    # 既存のHTMLタグ位置を記録
-    tags = []
-    content.scan(/<[^>]+>/) { |_match| tags << { start: $LAST_MATCH_INFO.begin(0), end: $LAST_MATCH_INFO.end(0) } }
-
-    # 既存のaタグ全体の範囲を記録（タグ内テキストもリンク化対象外にする）
-    a_tag_ranges = []
-    content.scan(/<a\b[^>]*>.*?<\/a>/mi) do |_match|
-      a_tag_ranges << { start: $LAST_MATCH_INFO.begin(0), end: $LAST_MATCH_INFO.end(0) }
-    end
-
-    # URLパターンを探してリンク化（ただし、既存のタグ内は除外）
-    # www.で始まるURLもマッチ対象に含める
-    url_pattern = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
-    result = content.dup
-    offset = 0
-
-    content.scan(url_pattern) do |url|
-      url_start = $LAST_MATCH_INFO.begin(0)
-      url_end = $LAST_MATCH_INFO.end(0)
-
-      # このURLが既存のHTMLタグ内にないかチェック
-      inside_tag = tags.any? do |tag|
-        url_start >= tag[:start] && url_end <= tag[:end]
-      end
-
-      # 既存のaタグの中（テキスト部分含む）にないかチェック
-      inside_a_tag = a_tag_ranges.any? do |range|
-        url_start >= range[:start] && url_end <= range[:end]
-      end
-
-      unless inside_tag || inside_a_tag
-        # www.で始まる場合はhttps://を補完
-        href = url[0].start_with?('www.') ? "https://#{url[0]}" : url[0]
-        display_text = href.delete_prefix('https://')
-        linked_url = %(<a href="#{href}" target="_blank" rel="noopener noreferrer" ) +
-                     %(class="text-gray-500 hover:text-gray-700 transition-colors">#{display_text}</a>)
-
-        # オフセットを考慮して置換
-        actual_start = url_start + offset
-        actual_end = url_end + offset
-        result[actual_start...actual_end] = linked_url
-        offset += linked_url.length - url[0].length
-      end
-    end
-
-    result
+    fragment = Nokogiri::HTML5.fragment(content)
+    replace_text_outside_links(fragment, { search_text => replacement }) ? fragment.to_html : content
   end
 
   def default_status_structure

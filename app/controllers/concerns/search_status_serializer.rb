@@ -56,6 +56,7 @@ module SearchStatusSerializer
     return '' if status.content.blank?
 
     content_with_shortcodes = parse_content_links_only(status.content)
-    auto_link_urls(content_with_shortcodes)
+    # APIの出力なので、先に許可リストで無害化してからリンクを付ける
+    auto_link_urls(StrictHtmlSanitizer.sanitize(content_with_shortcodes))
   end
 end

@@ -65,7 +65,7 @@ module StatusEditHandler
   def build_current_version
     {
       account: serialized_account(@status.actor),
-      content: @status.content || '',
+      content: StrictHtmlSanitizer.sanitize(@status.content),
       created_at: (@status.edited_at || @status.published_at).iso8601,
       emojis: extract_emojis_from_status(@status),
       media_attachments: @status.media_attachments.map { |media| serialize_single_media_attachment(media) },
@@ -83,7 +83,7 @@ module StatusEditHandler
 
     {
       account: serialized_account(@status.actor),
-      content: edit.content || '',
+      content: StrictHtmlSanitizer.sanitize(edit.content),
       created_at: edit.created_at.iso8601,
       emojis: serialized_emojis(temp_status),
       media_attachments: edit.media_attachments_data,

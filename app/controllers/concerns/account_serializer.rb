@@ -200,7 +200,7 @@ module AccountSerializer
     return '' if text.blank?
 
     if text.include?('<') && text.include?('>')
-      text
+      StrictHtmlSanitizer.sanitize(text)
     else
       escaped_text = CGI.escapeHTML(text).gsub("\n", '<br>')
       apply_url_links(escaped_text)
@@ -214,8 +214,8 @@ module AccountSerializer
     cleaned = sanitize_field_html(value)
 
     if cleaned.match?(/<a\s+[^>]*href=/i)
-      # 既にHTMLリンクが含まれている場合はそのまま返す
-      cleaned
+      # 既にHTMLリンクが含まれている場合は、許可リストで無害化して返す
+      StrictHtmlSanitizer.sanitize(cleaned)
     elsif cleaned.match?(/\Ahttps?:\/\//)
       # プレーンURLの場合はリンク化
       domain = begin

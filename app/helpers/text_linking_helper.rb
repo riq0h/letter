@@ -172,10 +172,25 @@ module TextLinkingHelper
   end
 
   def link_text_nodes(fragment)
+    rewrite_linkable_text(fragment) { |text| link_segments(text) }
+  end
+
+  # リンクの外のテキストにある文字列を、HTMLに置き換える。replacements は「探す文字列 => 置き換えるHTML」。
+  # 木をたどるのは1回だけで、長い文字列を先に試す(@user より @user@host、#ruby より #rubyonrails)
+  def replace_text_outside_links(fragment, replacements)
+    return false if replacements.empty?
+
+    pattern = Regexp.union(replacements.keys.sort_by { |text| -text.length })
+    rewrite_linkable_text(fragment) { |text| split_link_segments([text], pattern) { |match| replacements[match[0]] } }
+  end
+
+  # リンクにしてよいテキストノードごとにブロックを呼び、返ってきた並び(String と LinkMarkup)で置き換える。
+  # 1か所でも置き換えたらtrue
+  def rewrite_linkable_text(fragment)
     changed = false
 
     fragment.xpath(LINKABLE_TEXT_XPATH).each do |node|
-      segments = link_segments(node.content)
+      segments = yield(node.content)
       next if segments.none?(LinkMarkup)
 
       node.replace(Nokogiri::HTML5.fragment(render_link_segments(segments)).children)
@@ -249,30 +264,8 @@ module TextLinkingHelper
     url.delete_prefix('https://')
   end
 
-  # リモートサーバからの複雑なメンション構造をMastodon標準のh-card形式に正規化
+  # リモートサーバからの複雑なメンション構造をMastodon標準のh-card形式に正規化する
   # 参考: https://docs.joinmastodon.org/spec/microformats/#h-card
-  def normalize_mention_html(html_text)
-    rewrite_html(html_text) { |fragment| rewrite_mention_cards(fragment) }
-  end
-
-  # ActivityPub実装（Mastodon等）が送信する分割されたURLリンクを修正
-  # 例: <a href="URL"><span class="invisible">https://www.</span><span class="ellipsis">example.com/path</span><span class="invisible">...</span></a>
-  # invisibleスパンを削除し、ellipsisスパンの内容を表示テキストとして使用
-  def fix_split_url_links(html_text)
-    rewrite_html(html_text) { |fragment| rewrite_split_url_links(fragment) }
-  end
-
-  # HTMLを解析してブロックで木を書き換える。書き換えが無ければ入力をそのまま返す
-  def rewrite_html(html)
-    return html if html.blank? || html.exclude?('<')
-
-    fragment = Nokogiri::HTML5.fragment(html)
-    yield(fragment) ? fragment.to_html : html
-  rescue ArgumentError => e
-    Rails.logger.warn "Skipped rewriting unparsable HTML: #{e.message}"
-    html
-  end
-
   # 対象は次の2つの形。どちらも <a href class="h-card u-url mention"><span class="p-nickname">@username</span></a> にする
   # - @がspanの外: <span class="h-card"><a href="URL" class="u-url mention">@<span>username</span></a></span>
   # - @がspanの中: <span class="h-card" translate="no"><a class="u-url mention" href="URL"><span>@username</span></a></span>
@@ -319,6 +312,9 @@ module TextLinkingHelper
     children.first if children.size == 1 && children.first.element? && children.first.name == name
   end
 
+  # ActivityPub実装（Mastodon等）が送信する分割されたURLリンクを修正
+  # 例: <a href="URL"><span class="invisible">https://www.</span><span class="ellipsis">example.com/path</span><span class="invisible">...</span></a>
+  # invisibleスパンを削除し、ellipsisスパンの内容を表示テキストとして使用
   def rewrite_split_url_links(fragment)
     changed = false
 
