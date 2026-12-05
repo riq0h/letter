@@ -275,7 +275,8 @@ class HttpSignatureVerifier
   end
 
   def build_actor_request(uri)
-    request = Net::HTTP::Get.new(uri.path)
+    # アクターのidにはクエリ付きのもの(WordPressの ?author=1 など)もあるので、クエリも付けて取りに行く
+    request = Net::HTTP::Get.new(uri.request_uri)
     request['Accept'] = ActivityPubHttpClient::ACCEPT_HEADERS
     request['User-Agent'] = InstanceConfig.user_agent(:activitypub)
     request

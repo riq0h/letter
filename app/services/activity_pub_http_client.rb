@@ -260,9 +260,10 @@ class ActivityPubHttpClient
   def generate_get_signature(url, date, actor)
     uri = URI(url)
 
-    # GETリクエスト用の署名対象文字列（content-typeを除外）
+    # GETリクエスト用の署名対象文字列（content-typeを除外）。(request-target) は実際に送る
+    # パスとクエリ(Mastodonと同じ)。クエリを落とすと、ページ付きのコレクションなどで署名が合わない
     signing_string = [
-      "(request-target): get #{uri.path}",
+      "(request-target): get #{uri.request_uri}",
       "host: #{uri.host}",
       "date: #{date}",
       "accept: #{ACCEPT_HEADERS}"

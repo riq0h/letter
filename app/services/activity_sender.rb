@@ -70,7 +70,8 @@ class ActivitySender
     http.open_timeout = OPEN_TIMEOUT
     http.read_timeout = @timeout
 
-    request = Net::HTTP::Post.new(uri.path)
+    # 署名の (request-target) と同じく、クエリも付けて送る
+    request = Net::HTTP::Post.new(uri.request_uri)
     request.body = body
 
     headers.each do |key, value|
@@ -132,9 +133,8 @@ class ActivitySender
   def generate_http_signature(method:, url:, date:, digest:, actor:)
     uri = URI(url)
 
-    # request-targetの構築（パス + クエリパラメータ）
-    request_target_path = uri.path
-    request_target_path += "?#{uri.query}" if uri.query
+    # request-targetの構築（パス + クエリパラメータ。実際に送るリクエストと同じ）
+    request_target_path = uri.request_uri
 
     # 署名対象文字列構築
     signing_string = [
