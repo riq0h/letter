@@ -34,6 +34,11 @@ class Block < ApplicationRecord
   end
 
   def should_send_unblock_activity?
+    # どちらかのアカウントごと消すとき(アカウントの関連として消すとき)は送らない。
+    # このサーバのアカウントならアカウントの削除を送る。他サーバのアカウントのデータを消すときも、
+    # ブロックの取り消しは送らない(Mastodonと同じ)
+    return false if destroyed_by_association
+
     # 削除前の状態を保存
     @actor_was_local = actor&.local?
     @target_actor_was_remote = target_actor && !target_actor.local?

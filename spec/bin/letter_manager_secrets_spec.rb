@@ -131,7 +131,7 @@ RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
 
       tool.send(:perform_account_deletion, actor.id)
 
-      expect(output).to include('success')
+      expect(output).to include('deleted|')
       expect(Actor.exists?(actor.id)).to be(false)
       expect(WebSession.where(actor_id: actor.id)).to be_empty
     end

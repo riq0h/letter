@@ -3,6 +3,8 @@
 require 'rails_helper'
 
 RSpec.describe DeleteRemoteActorJob do
+  include ActiveJob::TestHelper
+
   let(:job) { described_class.new }
   let(:local_user) { create(:actor) }
   let(:remote) { create(:actor, :remote) }
@@ -37,6 +39,16 @@ RSpec.describe DeleteRemoteActorJob do
 
     expect(ActivityPubObject.where(actor_id: remote.id)).to be_empty
     expect(job).to have_received(:sleep).at_least(3).times
+  end
+
+  # ブロックしていた相手が消えたので、ブロックの記録だけを消す。消えた相手にブロックの取り消しは送らない
+  it 'removes the blocks of the deleted account without sending their undoing' do
+    create(:block, actor: local_user, target_actor: remote)
+
+    job.perform(remote.id)
+
+    expect(Block.where(target_actor_id: remote.id)).to be_empty
+    expect(enqueued_jobs.pluck(:job)).not_to include(SendUnblockJob)
   end
 
   it 'never deletes a local account' do

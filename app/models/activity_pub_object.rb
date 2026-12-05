@@ -17,6 +17,8 @@ class ActivityPubObject < ApplicationRecord
 
   # 保存するときに本文から見つけたメンションで、通知を作らないとき true(古い投稿を取得して取り込んだときなど)
   attr_accessor :skip_mention_notifications
+  # アカウントごと消すとき true(LocalAccountDeletionService)。投稿ごとの削除(Delete)は送らない
+  attr_accessor :deleted_with_account
 
   # === バリデーション ===
   validates :ap_id, presence: true, uniqueness: true
@@ -81,8 +83,8 @@ class ActivityPubObject < ApplicationRecord
   after_update :process_text_content, if: -> { local? && saved_change_to_content? }
   # 削除を伝える宛先は、メンションが消える前に決める。has_manyのdependent: :destroyは宣言した時点で
   # before_destroyに登録されるので、prependでそれより先に走らせる
-  before_destroy :capture_delete_inboxes, prepend: true, if: :local?
-  after_destroy :create_delete_activity, if: :local?
+  before_destroy :capture_delete_inboxes, prepend: true, if: :deliver_deletion?
+  after_destroy :create_delete_activity, if: :deliver_deletion?
   after_save :create_activity_if_needed, if: :local?
   # トランザクション完了後に実行するコールバック（DBロック保持時間を最小化）
   after_commit :enqueue_pending_activity_delivery, on: :create, if: :local?
@@ -592,6 +594,12 @@ class ActivityPubObject < ApplicationRecord
 
     queue_activity_delivery(@pending_create_activity)
     @pending_create_activity = nil
+  end
+
+  # 消したことを、投稿を届けた相手に伝えるか。アカウントごと消すとき(アカウントの関連として消すときを含む)は、
+  # 投稿ごとには伝えず、アカウントの削除を1回だけ送る(MastodonのDeleteAccountServiceと同じ)
+  def deliver_deletion?
+    local? && !deleted_with_account && !destroyed_by_association
   end
 
   def capture_delete_inboxes

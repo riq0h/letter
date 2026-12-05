@@ -4,7 +4,7 @@ module ActivityBuilders
   # 削除(Delete)を組み立てる。Mastodonと同じく、公開範囲によらず宛先にPublicを書く
   # (to/ccにPublicの無いDeleteを中継しないリレーがある)。
   # 投稿の削除では、objectを投稿のidを持つTombstoneにする。投稿以外の削除
-  # (引用の承認の取り消し)は、作るときにobjectをraw_dataへ残してあり、それをそのまま送る
+  # (引用の承認の取り消し・アカウントの削除)は、作るときにobjectをraw_dataへ残してあり、それをそのまま送る
   class DeleteActivityBuilder
     def self.raw_data_for(object)
       { 'object' => object }.to_json

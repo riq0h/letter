@@ -1175,36 +1175,28 @@ def delete_account
 end
 
 def delete_account_by_number(account_number)
-  # アカウント情報取得
+  # 作成した順で account_number 番目の、このサーバのアカウント
   account_info_code = <<~RUBY
-    accounts = Actor.where(local: true).order(:created_at)
-    if accounts.length >= #{account_number}
-      account = accounts[#{account_number - 1}]
-      puts account.username
-      puts account.display_name || 'なし'
-      puts account.id
+    account = Actor.local.order(:created_at).offset(PARAMS['number'] - 1).first
+    if account
+      puts "found|\#{account.id}|\#{account.username}|\#{account.display_name || 'なし'}"
     else
-      puts 'invalid'
+      puts 'invalid|'
     end
   RUBY
 
-  result = run_rails_command(account_info_code)
-  filtered_lines = result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
-  end
+  result = run_rails_command_with_params(account_info_code, { 'number' => account_number })
+  status, detail = runner_result(result, %w[found invalid])
+  return false unless status == 'found'
 
-  return false if filtered_lines[0]&.strip == 'invalid'
-
-  username = filtered_lines[0]&.strip
-  display_name = filtered_lines[1]&.strip
-  account_id = filtered_lines[2]&.strip
+  account_id, username, display_name = detail.split('|', 3)
 
   puts ''
   print_warning '削除対象のアカウント:'
   puts "  ユーザ名: #{username}"
   puts "  表示名: #{display_name}"
   puts ''
+  puts 'フォロワーなどのサーバには、アカウントの削除を送ります'
   print_error 'この操作は取り消すことができません!'
   puts ''
 
@@ -1220,156 +1212,76 @@ def delete_account_by_number(account_number)
   perform_account_deletion(account_id)
 end
 
-def perform_account_deletion(identifier)
+# アカウントを削除する(確認は済んでいる)。投稿や関係を消し、フォロワーなどのサーバにアカウントの削除を送る
+# (LocalAccountDeletionService)。途中で失敗しても、もう一度実行すれば残りを消せる
+def perform_account_deletion(account_id)
+  print_info '投稿の多いアカウントでは、数分かかることがあります'
+
   deletion_code = <<~RUBY
     begin
-      identifier = PARAMS['identifier']
-
-      # IDまたはユーザ名でアクターを検索
-      if identifier.match?(/^\\d+$/)
-        actor = Actor.find_by(id: identifier)
-      else
-        actor = Actor.find_by(username: identifier, local: true)
-      end
-
-      unless actor
-        puts 'not_found'
-        exit
-      end
-
-      actor_id = actor.id
-      username = actor.username
-
-      # パラメータ化されたクエリで依存レコードを削除
-      delete_tables = {
-        'web_sessions' => 'actor_id',
-        'web_push_subscriptions' => 'actor_id',
-        'bookmarks' => 'actor_id',
-        'favourites' => 'actor_id',
-        'reblogs' => 'actor_id',
-        'mentions' => 'actor_id',
-        'media_attachments' => 'actor_id',
-        'objects' => 'actor_id',
-        'activities' => 'actor_id'
-      }
-      delete_tables.each do |table, column|
-        ActiveRecord::Base.connection.execute(
-          ActiveRecord::Base.sanitize_sql_array(["DELETE FROM \#{table} WHERE \#{column} = ?", actor_id])
-        )
-      end
-      # notificationsは2つのカラムを削除
-      ActiveRecord::Base.connection.execute(
-        ActiveRecord::Base.sanitize_sql_array(["DELETE FROM notifications WHERE account_id = ?", actor_id])
-      )
-      ActiveRecord::Base.connection.execute(
-        ActiveRecord::Base.sanitize_sql_array(["DELETE FROM notifications WHERE from_account_id = ?", actor_id])
-      )
-      # followsは2つのカラムを削除
-      ActiveRecord::Base.connection.execute(
-        ActiveRecord::Base.sanitize_sql_array(["DELETE FROM follows WHERE actor_id = ?", actor_id])
-      )
-      ActiveRecord::Base.connection.execute(
-        ActiveRecord::Base.sanitize_sql_array(["DELETE FROM follows WHERE target_actor_id = ?", actor_id])
-      )
-
-      # OAuthトークンも削除
-      begin
-        Doorkeeper::AccessToken.where(resource_owner_id: actor_id).delete_all
-        Doorkeeper::AccessGrant.where(resource_owner_id: actor_id).delete_all
-      rescue
-        # Doorkeeperテーブルがない場合はスキップ
-      end
-
-      # 最後にアカウント削除
-      ActiveRecord::Base.connection.execute(
-        ActiveRecord::Base.sanitize_sql_array(["DELETE FROM actors WHERE id = ?", actor_id])
-      )
-
-      puts 'success'
-      puts "アカウント '\#{username}' とすべての関連レコードが正常に削除されました"
-
+      actor = Actor.local.find_by(id: PARAMS['id'])
+      result = LocalAccountDeletionService.new(actor).call if actor
+      puts result ? "deleted|\#{result.username}|\#{result.inbox_count}|\#{Actor.local.count}" : 'not_found|'
     rescue => e
-      puts 'error'
-      puts e.message
+      puts "error|\#{e.class}: \#{e.message}"
     end
   RUBY
 
-  result = run_rails_command_with_params(deletion_code, { 'identifier' => identifier.to_s })
-  filtered_lines = result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
-  end
-  result_status = filtered_lines[0]&.strip
+  output = run_rails_command_with_params(deletion_code, { 'id' => account_id.to_s })
+  status, detail = runner_result(output, %w[deleted not_found error])
 
-  if result_status == 'success'
-    print_success filtered_lines[1]&.strip
-
-    # 残りアカウント数表示
-    remaining_code = 'puts Actor.where(local: true).count'
-    remaining_result = run_rails_command(remaining_code)
-    remaining_lines = remaining_result.strip.lines.reject do |line|
-      line.strip.start_with?('ActivityPub configured') ||
-        line.strip.empty?
-    end
-    remaining_count = remaining_lines[0]&.strip
+  case status
+  when 'deleted'
+    username, inbox_count, remaining_count = detail.split('|')
+    print_success "アカウント '#{username}' とすべての関連レコードを削除しました"
+    print_info "アカウントの削除を、フォロワーなどのサーバ(#{inbox_count}か所)に送りました"
     print_info "残りのローカルアカウント数: #{remaining_count}"
     true
+  when 'not_found'
+    print_error 'アカウントが見つかりません'
+    false
   else
-    detail = filtered_lines[1..]&.join("\n")
-    print_error "削除に失敗しました: #{detail}"
+    print_error "削除に失敗しました: #{detail || output.strip}"
+    print_info 'もう一度削除を実行すると、残りを削除します'
     false
   end
 end
 
+# rails runner の出力から、目印(状態|内容)の付いた行を探し、状態と内容を返す。起動時のログなどの行は読み飛ばす
+def runner_result(output, statuses)
+  marker = /\A(?:#{statuses.map { |status| Regexp.escape(status) }.join('|')})\|/
+  line = output.to_s.lines.map(&:strip).find { |candidate| candidate.match?(marker) }
+  line ? line.split('|', 2) : [nil, nil]
+end
+
 def delete_account_by_identifier(identifier)
-  # まずアカウント情報を取得
+  # 指定(ユーザ名、または数字だけならID)から、このサーバのアカウントを探す。指定はコードに埋め込まず、値として渡す
   account_info_code = <<~RUBY
     begin
-      # IDまたはユーザ名でアクターを検索
-      if PARAMS['identifier'].match?(/^\\d+$/)
-        actor = Actor.find_by(id: PARAMS['identifier'])
+      actor = LocalAccountDeletionService.find_account(PARAMS['identifier'])
+      if actor
+        puts "found|\#{actor.id}"
+        puts "detail|ID: \#{actor.id}"
+        puts "detail|ユーザ名: \#{actor.username}"
+        puts "detail|表示名: \#{actor.display_name || '未設定'}"
+        puts "detail|作成日: \#{actor.created_at.strftime('%Y-%m-%d %H:%M')}"
+        puts "detail|投稿数: \#{ActivityPubObject.where(actor_id: actor.id, object_type: 'Note').count}"
+        puts "detail|フォロー数: \#{Follow.where(actor_id: actor.id).count}"
+        puts "detail|フォロワー数: \#{Follow.where(target_actor_id: actor.id).count}"
       else
-        actor = Actor.find_by(username: PARAMS['identifier'], local: true)
+        puts 'not_found|'
       end
-    #{'  '}
-      unless actor
-        puts 'not_found'
-        puts 'アカウントが見つかりません'
-        exit
-      end
-    #{'  '}
-      puts 'found'
-      puts "ID: \#{actor.id}"
-      puts "ユーザ名: \#{actor.username}"
-      puts "表示名: \#{actor.display_name || '未設定'}"
-      puts "作成日: \#{actor.created_at.strftime('%Y-%m-%d %H:%M')}"
-    #{'  '}
-      # 投稿数などの統計情報
-      posts_count = ActivityPubObject.where(actor_id: actor.id, object_type: 'Note').count
-      following_count = Follow.where(actor_id: actor.id).count
-      followers_count = Follow.where(target_actor_id: actor.id).count
-    #{'  '}
-      puts "投稿数: \#{posts_count}"
-      puts "フォロー数: \#{following_count}"
-      puts "フォロワー数: \#{followers_count}"
-    #{'  '}
     rescue => e
-      puts 'error'
-      puts e.message
+      puts "error|\#{e.message}"
     end
   RUBY
 
   info_result = run_rails_command_with_params(account_info_code, { 'identifier' => identifier.to_s })
-  info_lines = info_result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
-  end
-  status = info_lines[0]&.strip
+  status, detail = runner_result(info_result, %w[found not_found error])
 
   case status
   when 'not_found'
-    detail = info_lines[1]&.strip
-    print_error detail
+    print_error 'アカウントが見つかりません'
 
     print_info '既存のローカルユーザ一覧:'
     list_code = <<~RUBY
@@ -1391,7 +1303,9 @@ def delete_account_by_identifier(identifier)
   when 'found'
     puts ''
     print_warning '削除対象のアカウント詳細:'
-    info_lines[1..].each { |line| puts "  #{line.strip}" }
+    info_result.lines.map(&:strip).each do |line|
+      puts "  #{line.delete_prefix('detail|')}" if line.start_with?('detail|')
+    end
     puts ''
 
     print_error '⚠️ 重要な警告 ⚠️'
@@ -1403,6 +1317,7 @@ def delete_account_by_identifier(identifier)
     puts '  • 通知履歴'
     puts '  • OAuthトークン'
     puts '  • その他すべての関連データ'
+    puts 'フォロワーなどのサーバには、アカウントの削除を送ります'
     puts ''
     print_error 'この操作は取り消すことができません！'
     puts ''
@@ -1419,98 +1334,8 @@ def delete_account_by_identifier(identifier)
     puts ''
     print_info 'アカウントを削除しています...'
 
-    # 実際の削除処理
-    deletion_code = <<~RUBY
-      begin
-        identifier = PARAMS['identifier']
-
-        # アカウント再取得
-        if identifier.match?(/^\\d+$/)
-          actor = Actor.find_by(id: identifier)
-        else
-          actor = Actor.find_by(username: identifier, local: true)
-        end
-
-        unless actor
-          puts 'not_found'
-          exit
-        end
-
-        actor_id = actor.id
-        username = actor.username
-
-        # パラメータ化されたクエリで依存レコードを削除
-        delete_tables = {
-          'web_push_subscriptions' => 'actor_id',
-          'bookmarks' => 'actor_id',
-          'favourites' => 'actor_id',
-          'reblogs' => 'actor_id',
-          'mentions' => 'actor_id',
-          'media_attachments' => 'actor_id',
-          'objects' => 'actor_id',
-          'activities' => 'actor_id'
-        }
-        delete_tables.each do |table, column|
-          ActiveRecord::Base.connection.execute(
-            ActiveRecord::Base.sanitize_sql_array(["DELETE FROM \#{table} WHERE \#{column} = ?", actor_id])
-          )
-        end
-        # notificationsは2つのカラムを削除
-        ActiveRecord::Base.connection.execute(
-          ActiveRecord::Base.sanitize_sql_array(["DELETE FROM notifications WHERE account_id = ?", actor_id])
-        )
-        ActiveRecord::Base.connection.execute(
-          ActiveRecord::Base.sanitize_sql_array(["DELETE FROM notifications WHERE from_account_id = ?", actor_id])
-        )
-        # followsは2つのカラムを削除
-        ActiveRecord::Base.connection.execute(
-          ActiveRecord::Base.sanitize_sql_array(["DELETE FROM follows WHERE actor_id = ?", actor_id])
-        )
-        ActiveRecord::Base.connection.execute(
-          ActiveRecord::Base.sanitize_sql_array(["DELETE FROM follows WHERE target_actor_id = ?", actor_id])
-        )
-
-        # OAuthトークンも削除
-        begin
-          Doorkeeper::AccessToken.where(resource_owner_id: actor_id).delete_all
-          Doorkeeper::AccessGrant.where(resource_owner_id: actor_id).delete_all
-        rescue
-          # Doorkeeperテーブルがない場合はスキップ
-        end
-
-        # 最後にアカウント削除
-        ActiveRecord::Base.connection.execute(
-          ActiveRecord::Base.sanitize_sql_array(["DELETE FROM actors WHERE id = ?", actor_id])
-        )
-
-        puts 'success'
-        puts "アカウント '\#{username}' とすべての関連レコードが正常に削除されました"
-
-      rescue => e
-        puts 'error'
-        puts e.message
-      end
-    RUBY
-
-    result = run_rails_command_with_params(deletion_code, { 'identifier' => identifier.to_s })
-    result_lines = result.strip.lines
-    result_status = result_lines[0]&.strip
-
-    if result_status == 'success'
-      print_success result_lines[1]&.strip
-
-      # 残りアカウント数表示
-      remaining_code = 'puts Actor.where(local: true).count'
-      remaining_count = run_rails_command(remaining_code).strip
-      print_info "残りのローカルアカウント数: #{remaining_count}"
-      true
-    else
-      detail = result_lines[1..]&.join("\n")
-      print_error "削除に失敗しました: #{detail}"
-      false
-    end
+    perform_account_deletion(detail)
   when 'error'
-    detail = info_lines[1..]&.join("\n")
     print_error 'アカウント情報取得中にエラーが発生しました:'
     puts detail
     false

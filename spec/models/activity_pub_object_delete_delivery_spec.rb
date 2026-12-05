@@ -68,6 +68,15 @@ RSpec.describe ActivityPubObject do
     end
   end
 
+  # アカウントごと消すときは、投稿ごとの削除は送らない。アカウントの削除を1回だけ送る(Mastodonと同じ)
+  it 'does not send the deletion of each post when the account is deleted with its posts' do
+    status = create_status('public')
+
+    expect { author.destroy! }.not_to have_enqueued_job(SendActivityJob)
+    expect(described_class.exists?(status.id)).to be false
+    expect(Activity.where(activity_type: 'Delete')).to be_empty
+  end
+
   it 'does not deliver anything when a remote post is removed' do
     status = create(:activity_pub_object, :remote, actor: mentioned)
 
