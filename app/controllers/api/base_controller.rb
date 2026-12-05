@@ -60,7 +60,8 @@ module Api
                          Doorkeeper::OAuth::Scopes.from_string(doorkeeper_token.scopes)
                        end
 
-        unless required_scopes.all? { |scope| token_scopes.include?(scope) }
+        # 渡したスコープのどれか1つを持っていればよい(Doorkeeper・Mastodonと同じ)
+        unless required_scopes.any? { |scope| token_scopes.include?(scope) }
           render json: {
             error: 'Insufficient scope',
             required_scopes: scopes

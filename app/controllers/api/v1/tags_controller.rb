@@ -6,6 +6,8 @@ module Api
       include SearchHashtagSerializer
       include HashtagHistoryBuilder
 
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:follows' }, only: %i[follow unfollow]
+
       # GET /api/v1/tags/:id
       def show
         tag_name = normalize_tag_name(params[:id])
@@ -26,7 +28,6 @@ module Api
 
       # POST /api/v1/tags/:id/follow
       def follow
-        doorkeeper_authorize! :write, :'write:follows'
         return render_authentication_required unless current_user
 
         tag_name = normalize_tag_name(params[:id])
@@ -40,7 +41,6 @@ module Api
 
       # POST /api/v1/tags/:id/unfollow
       def unfollow
-        doorkeeper_authorize! :write, :'write:follows'
         return render_authentication_required unless current_user
 
         tag_name = normalize_tag_name(params[:id])

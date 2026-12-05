@@ -19,6 +19,8 @@ module Api
       before_action :doorkeeper_authorize!, except: [:show]
       after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by]
       before_action :doorkeeper_authorize!, only: [:show], if: -> { request.authorization.present? }
+      before_action -> { doorkeeper_authorize! :write, :'write:bookmarks' }, only: %i[bookmark unbookmark]
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: [:source]
       before_action :set_status, except: [:create]
       before_action :check_status_visibility, only: %i[show context history reblogged_by favourited_by quoted_by quotes]
 
@@ -286,7 +288,6 @@ module Api
 
       # POST /api/v1/statuses/:id/bookmark
       def bookmark
-        doorkeeper_authorize! :write
         return render_authentication_required unless current_user
 
         bookmark = current_user.bookmarks.find_or_create_by(object: @status)
@@ -302,7 +303,6 @@ module Api
 
       # POST /api/v1/statuses/:id/unbookmark
       def unbookmark
-        doorkeeper_authorize! :write
         return render_authentication_required unless current_user
 
         bookmark = current_user.bookmarks.find_by(object: @status)
@@ -387,7 +387,6 @@ module Api
 
       # GET /api/v1/statuses/:id/source
       def source
-        doorkeeper_authorize! :read
         return render_authentication_required unless current_user
         return render_not_authorized unless @status.actor == current_user
 
