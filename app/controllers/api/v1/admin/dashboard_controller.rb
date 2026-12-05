@@ -6,7 +6,7 @@ module Api
       class DashboardController < Api::BaseController
         include AdminAuthorization
 
-        before_action :doorkeeper_authorize!
+        before_action -> { doorkeeper_authorize! :'admin:read' }
         before_action :require_admin!
 
         # GET /api/v1/admin/dashboard

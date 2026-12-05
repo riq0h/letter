@@ -4,6 +4,7 @@ module Api
   module V1
     class AnnouncementsController < Api::BaseController
       before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, only: [:dismiss]
       before_action :require_user!
 
       # GET /api/v1/announcements

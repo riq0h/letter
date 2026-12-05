@@ -5,7 +5,8 @@ module Api
     class FiltersController < Api::BaseController
       include FilterSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:filters' }, only: %i[index show]
+      before_action -> { doorkeeper_authorize! :write, :'write:filters' }, except: %i[index show]
       before_action :require_user!
       before_action :set_filter, only: %i[show update destroy]
 

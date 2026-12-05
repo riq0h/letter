@@ -6,7 +6,8 @@ module Api
       include StatusSerializationHelper
       include NotificationHelper
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:notifications' }, except: %i[clear dismiss]
+      before_action -> { doorkeeper_authorize! :write, :'write:notifications' }, only: %i[clear dismiss]
       before_action :require_user!
 
       # GET /api/v2/notifications

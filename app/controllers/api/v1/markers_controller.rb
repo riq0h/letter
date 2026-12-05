@@ -3,7 +3,8 @@
 module Api
   module V1
     class MarkersController < Api::BaseController
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: [:index]
+      before_action -> { doorkeeper_authorize! :write, :'write:statuses' }, except: [:index]
       before_action :require_user!
 
       # GET /api/v1/markers

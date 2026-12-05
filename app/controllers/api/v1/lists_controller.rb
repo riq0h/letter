@@ -6,7 +6,8 @@ module Api
       include AccountSerializer
       include ListSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:lists' }, only: %i[index show accounts]
+      before_action -> { doorkeeper_authorize! :write, :'write:lists' }, except: %i[index show accounts]
       before_action :require_user!
       before_action :set_list, only: %i[show update destroy accounts add_accounts remove_accounts]
 

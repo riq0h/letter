@@ -8,7 +8,8 @@ module Api
       include MediaSerializer
       include MediaAttachmentCreation
 
-      before_action :doorkeeper_authorize!, :require_user!
+      before_action -> { doorkeeper_authorize! :write, :'write:media' }
+      before_action :require_user!
 
       # POST /api/v2/media
       def create

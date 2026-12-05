@@ -3,7 +3,7 @@
 module Api
   module V1
     class ReportsController < Api::BaseController
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :write, :'write:reports' }
       before_action :require_user!
 
       # POST /api/v1/reports

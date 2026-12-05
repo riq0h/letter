@@ -73,6 +73,13 @@ module Api
       true
     end
 
+    # トークンが送られてきたときだけスコープを確かめる。トークンなしでも見られるエンドポイントに使う
+    # (Mastodonの Api::BaseController#authorize_if_got_token! に当たる。Authorizationヘッダが付いていれば、
+    # 無効なトークンでも401を返す)
+    def authorize_if_got_token!(*)
+      doorkeeper_authorize!(*) if request.authorization.present? || doorkeeper_token
+    end
+
     # 異なるトークン形式を処理するためDoorkeeperのトークンメソッドをオーバーライド
     def doorkeeper_token
       return @doorkeeper_token if defined?(@doorkeeper_token)

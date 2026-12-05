@@ -6,7 +6,8 @@ module Api
       include PollSerializer
       include ActivityDeliveryHelper
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: [:show]
+      before_action -> { doorkeeper_authorize! :write, :'write:statuses' }, only: [:vote]
       before_action :require_user!
       before_action :set_poll, only: %i[show vote]
 

@@ -6,7 +6,8 @@ module Api
       class ReportsController < Api::BaseController
         include AdminAuthorization
 
-        before_action :doorkeeper_authorize!
+        before_action -> { doorkeeper_authorize! :'admin:read', :'admin:read:reports' }, only: %i[index show]
+        before_action -> { doorkeeper_authorize! :'admin:write', :'admin:write:reports' }, except: %i[index show]
         before_action :require_admin!
 
         # GET /api/v1/admin/reports

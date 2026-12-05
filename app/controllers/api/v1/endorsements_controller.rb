@@ -3,7 +3,8 @@
 module Api
   module V1
     class EndorsementsController < Api::BaseController
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:accounts' }, only: [:index]
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, except: [:index]
       before_action :require_user!
 
       # GET /api/v1/endorsements

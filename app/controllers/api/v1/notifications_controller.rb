@@ -9,8 +9,9 @@ module Api
       # これをすべて含む types[] は、すべての種類を求める一覧と見なす(クライアントは知っている種類を並べてくる)
       FULL_LIST_TYPES = %w[mention favourite reblog follow].freeze
 
-      before_action :doorkeeper_authorize!, only: %i[index show clear dismiss]
-      before_action :require_user!, only: %i[index show clear dismiss]
+      before_action -> { doorkeeper_authorize! :read, :'read:notifications' }, except: %i[clear dismiss]
+      before_action -> { doorkeeper_authorize! :write, :'write:notifications' }, only: %i[clear dismiss]
+      before_action :require_user!
       before_action :set_notification, only: %i[show dismiss]
 
       # GET /api/v1/notifications

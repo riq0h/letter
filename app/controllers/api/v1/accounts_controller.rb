@@ -2,7 +2,7 @@
 
 module Api
   module V1
-    class AccountsController < Api::BaseController
+    class AccountsController < Api::BaseController # rubocop:disable Metrics/ClassLength
       include StatusSerializationHelper
       include ApiPagination
       include FeaturedTagSerializer
@@ -11,9 +11,18 @@ module Api
       include ListSerializer
       include FileUploadHandler
 
-      before_action :doorkeeper_authorize!, except: %i[show lookup]
+      # 必要なスコープはMastodonの Api::V1::Accounts 以下の各コントローラと同じ
+      before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: %i[show lookup followers following]
+      before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: [:statuses]
+      before_action -> { doorkeeper_authorize! :profile, :read, :'read:accounts' }, only: [:verify_credentials]
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, only: %i[update_credentials note]
+      before_action -> { doorkeeper_authorize! :read, :'read:accounts' }, only: [:search]
+      before_action -> { doorkeeper_authorize! :read, :'read:follows' }, only: [:relationships]
+      before_action -> { doorkeeper_authorize! :read, :'read:lists' }, only: [:lists]
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:follows' }, only: %i[follow unfollow]
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:blocks' }, only: %i[block unblock]
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:mutes' }, only: %i[mute unmute]
       after_action :insert_pagination_headers, only: %i[statuses followers following]
-      before_action :doorkeeper_authorize!, only: %i[show lookup], if: -> { request.authorization.present? }
       before_action :set_account, only: %i[show statuses followers following follow unfollow block unblock mute unmute note lists]
       before_action :set_account_for_featured_tags, only: [:featured_tags]
 
@@ -182,7 +191,6 @@ module Api
 
       # GET /api/v1/accounts/search
       def search
-        return unless doorkeeper_authorize! :read
         return render_authentication_required unless current_user
 
         query = params[:q].to_s.strip

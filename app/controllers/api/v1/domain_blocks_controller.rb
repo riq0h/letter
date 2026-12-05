@@ -5,7 +5,8 @@ module Api
     class DomainBlocksController < Api::BaseController
       include ApiPagination
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :follow, :read, :'read:blocks' }, only: [:index]
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:blocks' }, except: [:index]
       before_action :require_user!
 
       # GET /api/v1/domain_blocks

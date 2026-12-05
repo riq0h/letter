@@ -11,7 +11,9 @@ module Api
       # Mastodon 5.0互換: ホームTLのサーバ側フィルタ
       HOME_FILTER_PARAMS = %i[exclude_direct exclude_reblogs exclude_quotes exclude_replies].freeze
 
-      before_action :doorkeeper_authorize!, only: %i[home list]
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: [:home]
+      before_action -> { doorkeeper_authorize! :read, :'read:lists' }, only: [:list]
+      before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: %i[public tag]
       after_action :insert_pagination_headers
 
       # GET /api/v1/timelines/home

@@ -15,11 +15,17 @@ module Api
       # 同期リプライバックフィルの時間予算(スレッド表示の許容追加レイテンシ)
       REPLIES_QUICK_BUDGET_SECONDS = 2.5
 
-      before_action :doorkeeper_authorize!, except: [:show]
-      after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by]
-      before_action :doorkeeper_authorize!, only: [:show], if: -> { request.authorization.present? }
+      # 必要なスコープはMastodonの Api::V1::StatusesController と Api::V1::Statuses 以下の各コントローラと同じ
+      before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: %i[show context history]
+      before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: %i[reblogged_by favourited_by]
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: %i[source quoted_by quotes]
+      before_action -> { doorkeeper_authorize! :write, :'write:statuses' },
+                    only: %i[create update destroy reblog unreblog quote revoke_quote interaction_policy]
+      before_action -> { doorkeeper_authorize! :write, :'write:favourites' }, only: %i[favourite unfavourite]
       before_action -> { doorkeeper_authorize! :write, :'write:bookmarks' }, only: %i[bookmark unbookmark]
-      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: [:source]
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, only: %i[pin unpin]
+      before_action -> { doorkeeper_authorize! :write, :'write:mutes' }, only: %i[mute unmute]
+      after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by]
       before_action :set_status, except: [:create]
       before_action :check_status_visibility, only: %i[show context history reblogged_by favourited_by quoted_by quotes]
 

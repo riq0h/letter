@@ -5,7 +5,8 @@ module Api
     class SuggestionsController < Api::BaseController
       include AccountSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:accounts' }, only: [:index]
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, except: [:index]
       before_action :require_user!
 
       # GET /api/v1/suggestions

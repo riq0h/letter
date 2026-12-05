@@ -7,7 +7,8 @@ module Api
         include AdminAuthorization
         include AccountSerializer
 
-        before_action :doorkeeper_authorize!
+        before_action -> { doorkeeper_authorize! :'admin:read', :'admin:read:accounts' }, only: %i[index show]
+        before_action -> { doorkeeper_authorize! :'admin:write', :'admin:write:accounts' }, except: %i[index show]
         before_action :require_admin!
         before_action :set_account, except: [:index]
 

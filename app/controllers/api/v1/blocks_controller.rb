@@ -6,7 +6,7 @@ module Api
       include AccountSerializer
       include ApiPagination
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :follow, :read, :'read:blocks' }
       before_action :require_user!
       after_action :insert_pagination_headers
 

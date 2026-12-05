@@ -6,7 +6,8 @@ module Api
       include ApiPagination
       include ScheduledStatusSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, except: %i[update destroy]
+      before_action -> { doorkeeper_authorize! :write, :'write:statuses' }, only: %i[update destroy]
       before_action :require_user!
       before_action :set_scheduled_status, only: %i[show update destroy]
 

@@ -5,7 +5,7 @@ module Api
     class SearchController < Api::BaseController
       include SearchSerializationHelper
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:search' }
       before_action :require_user!
 
       # GET /api/v2/search

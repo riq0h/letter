@@ -6,8 +6,9 @@ module Api
       include AccountSerializer
       include RelationshipSerializer
 
-      before_action :doorkeeper_authorize!, only: %i[index authorize reject]
-      before_action :require_user!, only: %i[index authorize reject]
+      before_action -> { doorkeeper_authorize! :follow, :read, :'read:follows' }, only: [:index]
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:follows' }, except: [:index]
+      before_action :require_user!
       before_action :set_follow_request, only: %i[authorize reject]
 
       # GET /api/v1/follow_requests

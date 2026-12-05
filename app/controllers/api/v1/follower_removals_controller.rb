@@ -7,7 +7,7 @@ module Api
     class FollowerRemovalsController < Api::BaseController
       include RelationshipSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :follow, :write, :'write:follows' }
       before_action :require_user!
 
       def create

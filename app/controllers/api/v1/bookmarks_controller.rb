@@ -6,7 +6,7 @@ module Api
       include StatusSerializationHelper
       include ApiPagination
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:bookmarks' }
       before_action :require_user!
       after_action :insert_pagination_headers
 

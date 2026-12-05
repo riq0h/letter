@@ -6,7 +6,8 @@ module Api
       include TagSerializer
       include FeaturedTagSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:accounts' }, only: %i[index suggestions]
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, except: %i[index suggestions]
       before_action :require_user!
       before_action :set_featured_tag, only: [:destroy]
 

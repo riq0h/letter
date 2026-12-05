@@ -6,7 +6,9 @@ module Api
       include ConversationSerializer
       include ApiPagination
 
-      before_action :doorkeeper_authorize!
+      # show はMastodonに無い。一覧と同じ読み取りのスコープにする
+      before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: %i[index show]
+      before_action -> { doorkeeper_authorize! :write, :'write:conversations' }, only: %i[destroy read]
       before_action :require_user!
       before_action :set_conversation, only: %i[show destroy read]
 
@@ -24,6 +26,8 @@ module Api
 
       # GET /api/v1/conversations/:id
       def show
+        return render_not_found('Conversation') unless @conversation
+
         render json: serialized_conversation(@conversation)
       end
 

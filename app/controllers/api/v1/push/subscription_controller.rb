@@ -6,7 +6,7 @@ module Api
       class SubscriptionController < Api::BaseController
         include VapidKeyHelper
 
-        before_action :doorkeeper_authorize!
+        before_action -> { doorkeeper_authorize! :push }
         before_action :require_user!
         before_action :set_subscription, only: %i[show update destroy]
 

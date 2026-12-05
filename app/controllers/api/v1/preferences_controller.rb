@@ -8,7 +8,7 @@ module Api
                          posting:default:quote_policy reading:expand:media reading:expand:spoilers
                          reading:autoplay:gifs].freeze
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :read, :'read:accounts' }
       before_action :require_user!
 
       # GET /api/v1/preferences

@@ -5,7 +5,7 @@ module Api
     class FollowedTagsController < Api::BaseController
       include TagSerializer
 
-      before_action :doorkeeper_authorize!
+      before_action -> { doorkeeper_authorize! :follow, :read, :'read:follows' }
       before_action :require_user!
 
       # GET /api/v1/followed_tags
