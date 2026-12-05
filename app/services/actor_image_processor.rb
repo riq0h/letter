@@ -10,6 +10,8 @@ class ActorImageProcessor
 
   AVATAR_SIZE = 400
   AVATAR_THUMBNAIL_SIZE = 48
+  # libvipsで読めなかったアバターを、そのまま使ってよい形式(スクリプトを含みえないラスタ画像)
+  RASTER_IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp image/avif image/heic image/heif].freeze
 
   def initialize(actor)
     @actor = actor
@@ -18,6 +20,7 @@ class ActorImageProcessor
   def attach_avatar_with_folder(io:, filename:, content_type:, source_url: nil)
     # アバターはPNGへ再エンコードされるため、保存するcontent_type/filenameもそれに揃える
     processed = process_avatar_image(io, fallback_filename: filename, fallback_content_type: content_type)
+    return unless processed
 
     # source_url(リモート取得元)をメタデータに記録し、次回以降「URL不変なら再添付しない」判定に使う
     blob = create_storage_blob(io: processed[:io], filename: processed[:filename],
@@ -158,7 +161,10 @@ class ActorImageProcessor
     { io: File.open(temp_output.path, 'rb'), content_type: 'image/png', filename: "#{base}.png" }
   rescue StandardError => e
     Rails.logger.warn "Failed to process avatar image with libvips: #{e.message}"
-    # 変換できない場合は元の画像・元のtypeをそのまま使う
+    # 変換できない場合は、ラスタ画像の形式なら元の画像・元のtypeをそのまま使う。
+    # SVGなど、それ以外の形式は保存しない(公開のストレージから、そのまま開かれうるため)
+    return nil unless RASTER_IMAGE_TYPES.include?(fallback_content_type.to_s.split(';').first.to_s.strip.downcase)
+
     io.rewind
     { io: io, content_type: fallback_content_type, filename: fallback_filename }
   ensure
