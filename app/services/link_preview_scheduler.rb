@@ -11,8 +11,6 @@ class LinkPreviewScheduler
   REMOTE_DELAY = (1..120)
   # 同じURLの取得を重ねて予約しない時間。同じリンクの投稿が続けて届いても、取りに行くのは1回にする
   DEDUP_TTL = 10.minutes
-  # 引用を宣言するキー(FEP-044f、Fedibird、Misskey系)
-  QUOTE_KEYS = %w[quote quoteUri quoteUrl _misskey_quote].freeze
 
   # data は他サーバから届いた投稿の文書。引用を宣言しているかどうかを見るのに使う
   def self.schedule(object, data = nil)
@@ -49,7 +47,7 @@ class LinkPreviewScheduler
 
   # 引用元がこちらに保存されていなくても、届いた文書が引用を宣言していれば引用として扱う
   def quote?
-    (@data.is_a?(Hash) && QUOTE_KEYS.any? { |key| @data[key].present? }) || @object.quote_posts.exists?
+    (@data.is_a?(Hash) && QuotePost::QUOTE_KEYS.any? { |key| @data[key].present? }) || @object.quote_posts.exists?
   end
 
   def schedule_remote(url)

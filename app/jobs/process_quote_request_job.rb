@@ -8,7 +8,6 @@
 class ProcessQuoteRequestJob < ApplicationJob
   queue_as :default
 
-  QUOTE_KEYS = %w[quote quoteUri quoteUrl _misskey_quote].freeze
   CONTEXT = [
     'https://www.w3.org/ns/activitystreams',
     { 'QuoteRequest' => 'https://w3id.org/fep/044f#QuoteRequest' }
@@ -66,7 +65,7 @@ class ProcessQuoteRequestJob < ApplicationJob
     data = quoting.raw_data.is_a?(String) ? JSON.parse(quoting.raw_data) : quoting.raw_data
     return false unless data.is_a?(Hash)
 
-    QUOTE_KEYS.any? { |key| ActivityPubOrigin.value_or_id(data[key]) == @quoted.ap_id }
+    QuotePost::QUOTE_KEYS.any? { |key| ActivityPubOrigin.value_or_id(data[key]) == @quoted.ap_id }
   rescue JSON::ParserError
     false
   end

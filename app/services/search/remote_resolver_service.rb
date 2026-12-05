@@ -67,7 +67,8 @@ module Search
       []
     end
 
-    def resolve_remote_status(url)
+    # fetch_quote: false のときは、取得した投稿が引用している未知の投稿を取りに行かない
+    def resolve_remote_status(url, fetch_quote: true)
       return nil unless url_query?(url)
 
       begin
@@ -80,7 +81,7 @@ module Search
         existing_object = ActivityPubObject.find_by(ap_id: activitypub_id)
         return existing_object if existing_object
 
-        create_remote_object(response)
+        create_remote_object(response, fetch_quote: fetch_quote)
       rescue StandardError => e
         Rails.logger.warn "リモート投稿解決エラー: #{e.message}"
         nil
@@ -136,15 +137,16 @@ module Search
       nil
     end
 
-    # 取得した投稿を保存する。保存するものは、受信した投稿(Create)と同じ(RemoteStatusImporter)
-    def create_remote_object(data, is_pinned_only: false)
+    # 取得した投稿を保存する。保存するものは、受信した投稿(Create)と同じ(RemoteStatusImporter)。
+    # fetch_quote: false のときは、取得した投稿が引用している未知の投稿を取りに行かない
+    def create_remote_object(data, is_pinned_only: false, fetch_quote: false)
       return nil unless RemoteObjectConversion.acceptable?(data['type'])
       return nil unless origin_consistent?(data)
 
       actor = resolve_actor_for_object(data)
       return nil unless actor
 
-      RemoteStatusImporter.new(data, actor, pinned_only: is_pinned_only).import!
+      RemoteStatusImporter.new(data, actor, pinned_only: is_pinned_only, fetch_quote: fetch_quote).import!
     rescue ActiveRecord::RecordNotUnique
       # レースコンディション: 並行処理で同じap_idのオブジェクトが既に作成された場合
       ActivityPubObject.find_by(ap_id: data['id'])

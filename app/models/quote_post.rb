@@ -9,6 +9,10 @@ class QuotePost < ApplicationRecord
   belongs_to :quoted_object, class_name: 'ActivityPubObject', primary_key: :id
   has_one :quote_authorization, dependent: :destroy
 
+  # 引用元を示すプロパティ。quote はFEP-044f、ほかはMisskeyやFedibirdなどの書き方
+  # (Mastodonの ActivityPub::Parser::StatusParser#quote_uri と同じ順に見る)
+  QUOTE_KEYS = %w[quote _misskey_quote quoteUrl quoteUri].freeze
+
   validates :object_id, uniqueness: { scope: :quoted_object_id }
   validates :visibility, inclusion: { in: ActivityPubObject::VISIBILITY_LEVELS }
   validates :ap_id, presence: true, uniqueness: true
@@ -54,6 +58,19 @@ class QuotePost < ApplicationRecord
   # 承認を求めるQuoteRequestのid。作者のサーバの応答(Accept/Reject)はこのidを指して届く
   def quote_request_ap_id
     "#{actor.ap_id}#quote_requests/#{id}"
+  end
+
+  # 投稿の文書が示す引用元のURI。値はURIのほか、埋め込まれた投稿やその配列のこともある。
+  # 引用元が消されたことを示す値(Tombstone)は、引用元として扱わない
+  def self.quoted_uri(object_data)
+    return nil unless object_data.is_a?(Hash)
+
+    QUOTE_KEYS.filter_map do |key|
+      value = Array.wrap(object_data[key]).first
+      next if value.is_a?(Hash) && value['type'] == 'Tombstone'
+
+      ActivityPubOrigin.value_or_id(value).presence
+    end.first
   end
 
   def self.from_quote_request_ap_id(uri)

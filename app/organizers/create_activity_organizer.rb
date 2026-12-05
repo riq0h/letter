@@ -26,8 +26,6 @@ class CreateActivityOrganizer
     end
   end
 
-  QUOTE_KEYS = %w[quote quoteUrl _misskey_quote quoteUri].freeze
-
   # fetched: こちらの都合で取りに行った投稿(引用リクエストの確認など)。こちらとの関わりを確かめずに保存する
   # delivered_to: 個人のinboxに届いたときの、そのinboxの持ち主
   def self.call(activity, sender, preserve_relay_info: nil, fetched: false, delivered_to: nil)
@@ -169,7 +167,7 @@ class CreateActivityOrganizer
   end
 
   def quotes_local_post?(object_data)
-    uris = QUOTE_KEYS.filter_map { |key| ActivityPubOrigin.value_or_id(object_data[key]) }
+    uris = QuotePost::QUOTE_KEYS.filter_map { |key| ActivityPubOrigin.value_or_id(object_data[key]) }
     uris.any? && ActivityPubObject.exists?(ap_id: uris, local: true)
   end
 

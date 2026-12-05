@@ -27,8 +27,10 @@ class RemoteStatusImporter
 
   # pushed: 相手から届いた投稿(Create)なら true。投稿の時刻によらず、届いたばかりの投稿として扱う
   # (Mastodonの override_timestamps と同じ)
-  def initialize(object_data, actor, relay: nil, pinned_only: false, pushed: false)
+  # fetch_quote: false のときは、引用している未知の投稿を取りに行かない
+  def initialize(object_data, actor, relay: nil, pinned_only: false, pushed: false, fetch_quote: true)
     @data = object_data
+    @fetch_quote = fetch_quote
     @actor = actor
     @relay = relay
     @pinned_only = pinned_only
@@ -63,7 +65,7 @@ class RemoteStatusImporter
     # タグは tag に書かれたものだけを付ける(本文からは探さない)
     step(object, 'hashtags') { RemoteHashtagRecorder.new(object).record(@data) }
     step(object, 'poll') { handle_poll(object, @data) }
-    step(object, 'quote') { record_quote(object, notify: realtime) }
+    step(object, 'quote') { RemoteQuoteRecorder.new(object).record(@data, fetch: @fetch_quote, notify: realtime) }
     step(object, 'conversation') { handle_direct_message_conversation(object, @data) } if object.visibility == 'direct'
     object
   end
@@ -85,20 +87,6 @@ class RemoteStatusImporter
 
   def realtime?(published_at)
     @pushed || published_at.nil? || published_at >= REALTIME_WINDOW.ago
-  end
-
-  # 引用を記録する(Misskey、Fedibird、その他の実装の書き方に対応)。引用された投稿が手元にあるときだけ
-  def record_quote(object, notify:)
-    quoted_url = ActivityPubOrigin.value_or_id(@data['quoteUrl'] || @data['_misskey_quote'] || @data['quoteUri'])
-    return unless quoted_url
-
-    quoted_object = ActivityPubObject.find_by(ap_id: quoted_url)
-    return unless quoted_object
-    # こちらの投稿の引用の許可設定が認めない相手の引用は記録しない(承認の証明も通知も出さない)
-    return if quoted_object.local? && QuotePolicy.new(quoted_object).for(object.actor) == 'denied'
-
-    quote_post = QuotePost.record!(object, quoted_object, notify: notify)
-    Rails.logger.info "💬 Quote post recorded: #{quote_post.id} quotes #{quoted_object.ap_id}"
   end
 
   # 確定した後の処理
