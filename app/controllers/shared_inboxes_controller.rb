@@ -121,6 +121,11 @@ class SharedInboxesController < ApplicationController
     end
   end
 
+  # 共有のinboxには持ち主がいない
+  def delivered_to_actor
+    nil
+  end
+
   def handle_create_activity_with_organizer
     return handle_referenced_create if referenced_create?
 
@@ -130,8 +135,8 @@ class SharedInboxesController < ApplicationController
     # データベースのロックなどで取り込めなかったときは、相手に送り直してもらう(何も保存していない)
     return head :service_unavailable if result.retryable?
 
-    # アバター未取り込みの送信者は先回りで到達確認(ジョブ・24hに1回)
-    @sender&.enqueue_avatar_prefetch if result.success?
+    # アバター未取り込みの送信者は先回りで到達確認(ジョブ・24hに1回)。保存しなかった投稿の送信者には行わない
+    @sender&.enqueue_avatar_prefetch if result.success? && result.object
     head :accepted
   end
 

@@ -12,7 +12,8 @@ class FetchForwardedObjectJob < ApplicationJob
   # データベースのロックなどで取り込めなかったときは、時間を置いてやり直す
   retry_on CreateActivityOrganizer::RetryableFailure, wait: :polynomially_longer, attempts: 5
 
-  def perform(object_uri, claimed_actor_uri, relay_id = nil)
+  # delivered_to_id: 個人のinboxに届いたときの、そのinboxの持ち主のid
+  def perform(object_uri, claimed_actor_uri, relay_id = nil, delivered_to_id = nil)
     return if ActivityPubObject.exists?(ap_id: object_uri)
     return if claimed_actor_uri && !ActivityPubOrigin.same_host?(object_uri, claimed_actor_uri)
 
@@ -34,7 +35,9 @@ class FetchForwardedObjectJob < ApplicationJob
       'type' => 'Create', 'actor' => author_uri, 'object' => object,
       'to' => object['to'], 'cc' => object['cc']
     }
-    result = CreateActivityOrganizer.call(activity, author, preserve_relay_info: relay_id && Relay.find_by(id: relay_id))
+    result = CreateActivityOrganizer.call(activity, author,
+                                          preserve_relay_info: relay_id && Relay.find_by(id: relay_id),
+                                          delivered_to: delivered_to_id && Actor.find_by(id: delivered_to_id, local: true))
     raise CreateActivityOrganizer::RetryableFailure, result.error if result.retryable?
 
     Rails.logger.info "🔀 Forwarded object #{object_uri} imported from its origin" if result.success? && result.object

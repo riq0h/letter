@@ -5,6 +5,7 @@
 # 手元にある投稿のCreateでは、Mastodon(ActivityPub::Activity::Create#create_status)と同じく作り直さず、
 # 内容も変えない(編集はUpdateで届く)。
 class CreateActivityOrganizer
+  include ActivityPubVisibilityHelper
   include DatabaseLockRetryable
 
   # データベースのロックなど、送り直してもらえば取り込めるはずの失敗。ジョブはこれを投げてやり直す
@@ -25,14 +26,20 @@ class CreateActivityOrganizer
     end
   end
 
-  def self.call(activity, sender, preserve_relay_info: nil)
-    new(activity, sender, preserve_relay_info: preserve_relay_info).call
+  QUOTE_KEYS = %w[quote quoteUrl _misskey_quote quoteUri].freeze
+
+  # fetched: こちらの都合で取りに行った投稿(引用リクエストの確認など)。こちらとの関わりを確かめずに保存する
+  # delivered_to: 個人のinboxに届いたときの、そのinboxの持ち主
+  def self.call(activity, sender, preserve_relay_info: nil, fetched: false, delivered_to: nil)
+    new(activity, sender, preserve_relay_info: preserve_relay_info, fetched: fetched, delivered_to: delivered_to).call
   end
 
-  def initialize(activity, sender, preserve_relay_info: nil)
+  def initialize(activity, sender, preserve_relay_info: nil, fetched: false, delivered_to: nil)
     @activity = activity
     @sender = sender
     @preserve_relay_info = preserve_relay_info
+    @fetched = fetched
+    @delivered_to = delivered_to
   end
 
   # Create アクティビティを処理
@@ -54,6 +61,9 @@ class CreateActivityOrganizer
       handle_vote_activity_only(object_data)
       return success(nil)
     end
+
+    return success(nil) unless acceptable_object_type?(object_data)
+    return success(nil) unless related_to_local_activity?(object_data)
 
     success(import_object(object_data))
   rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
@@ -89,6 +99,78 @@ class CreateActivityOrganizer
 
     Rails.logger.warn "🛡️ Rejected Create: object #{object_data['id']} is not on the host of sender #{@sender&.ap_id}"
     false
+  end
+
+  # 投稿として取り込める種類だけを受け取る(MastodonのActivityPub::Activity#unsupported_object_type? と同じ)。
+  # typeの無い文書はNoteとして扱う
+  def acceptable_object_type?(object_data)
+    return true if RemoteObjectConversion.acceptable?(object_data['type'] || 'Note')
+
+    Rails.logger.info "📝 Ignored Create of unsupported type #{object_data['type'].inspect}: #{object_data['id']}"
+    false
+  end
+
+  # こちらのだれとも関わりのない投稿は保存しない
+  # (MastodonのActivityPub::Activity::Create#related_to_local_activity? と同じ)。
+  # 引用元がこちらの投稿のものは、Mastodonには無い条件だが保存する
+  def related_to_local_activity?(object_data)
+    return true if @fetched
+
+    related = case determine_visibility(object_data)
+              when 'public', 'unlisted'
+                followed_by_local_accounts? || requested_through_relay? || responds_to_followed_account?(object_data) ||
+                addresses_local_accounts?(object_data) || quotes_local_post?(object_data)
+              when 'private'
+                followed_by_local_accounts? || addresses_local_accounts?(object_data)
+              else
+                addresses_local_accounts?(object_data)
+              end
+    Rails.logger.info "📝 Ignored Create unrelated to local activity: #{object_data['id']} from #{@sender&.ap_id}" unless related
+    related
+  end
+
+  def followed_by_local_accounts?
+    followed_by_local_accounts_of?(@sender)
+  end
+
+  def followed_by_local_accounts_of?(actor)
+    actor.present? && Follow.accepted.exists?(target_actor_id: actor.id, actor_id: Actor.local.select(:id))
+  end
+
+  # 購読している(承認待ちを含む)リレーが中継した投稿か
+  def requested_through_relay?
+    @preserve_relay_info.present? && (@preserve_relay_info.accepted? || @preserve_relay_info.pending?)
+  end
+
+  # こちらの投稿か、こちらがフォローしている人の投稿への返信か
+  def responds_to_followed_account?(object_data)
+    replied_to_uri = ActivityPubOrigin.value_or_id(object_data['inReplyTo'])
+    return false if replied_to_uri.blank?
+
+    replied_to = ActivityPubObject.find_by(ap_id: replied_to_uri)
+    return false unless replied_to
+
+    replied_to.local? || followed_by_local_accounts_of?(replied_to.actor)
+  end
+
+  # こちらのだれかに宛てた投稿か(宛先か、メンションにこちらのアカウントがある)
+  def addresses_local_accounts?(object_data)
+    return true if @delivered_to&.local?
+
+    uris = audience_uris(object_data) + extract_mentions_from_tags(object_data['tag'])
+    uris = uris.grep(String).uniq
+    uris.any? && Actor.local.exists?(ap_id: uris)
+  end
+
+  def audience_uris(object_data)
+    to = object_data['to'] || @activity['to']
+    cc = object_data['cc'] || @activity['cc']
+    (Array.wrap(to) + Array.wrap(cc)).map { |recipient| ActivityPubOrigin.value_or_id(recipient) }
+  end
+
+  def quotes_local_post?(object_data)
+    uris = QUOTE_KEYS.filter_map { |key| ActivityPubOrigin.value_or_id(object_data[key]) }
+    uris.any? && ActivityPubObject.exists?(ap_id: uris, local: true)
   end
 
   # 手元にある投稿のCreate。作り直さず、内容も変えない。作者本人から届いたときだけ、次の2つを補う。

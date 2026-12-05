@@ -58,6 +58,7 @@ RSpec.describe 'Posts with a content warning', type: :request do
 
   it 'keeps the flag of a post from another server as received' do
     remote = create(:actor, :remote, domain: 'remote.example', ap_id: 'https://remote.example/users/alice')
+    create(:follow, :accepted, actor: owner, target_actor: remote)
     activity = { 'type' => 'Create', 'actor' => remote.ap_id,
                  'object' => { 'id' => 'https://remote.example/notes/1', 'type' => 'Note', 'attributedTo' => remote.ap_id,
                                'content' => '<p>Hello</p>', 'summary' => 'Spoilers', 'sensitive' => false,

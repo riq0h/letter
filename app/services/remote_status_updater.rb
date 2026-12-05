@@ -124,10 +124,10 @@ class RemoteStatusUpdater
   # 本文は、新しく受け取った投稿と同じく、届いたまま保存する(書き換えない)。
   # 手元の本文も届いたままなので、文書の本文が同じなら変更として数えない
   def assign_content(media_changed:)
-    @object.content = @data['content'].is_a?(String) ? @data['content'] : ''
+    @object.content = updated_content
     @object.assign_attributes(
       content_plaintext: ActivityPub::HtmlStripper.strip(@object.content),
-      summary: @data['summary'],
+      summary: RemoteObjectConversion.summary(@data),
       sensitive: @data['sensitive'] || false,
       # 編集後の文書に書かれた言語にする。書かれていなければ nil(Mastodonと同じ)
       language: ActivityPubLanguage.of(@data),
@@ -136,6 +136,13 @@ class RemoteStatusUpdater
     significant = @object.content_changed? || @object.summary_changed? || media_changed
     @object.edited_at = @edited_at if significant
     significant
+  end
+
+  # 記事や動画などの種類は、受け取ったときと同じく題名とリンクの本文にする(RemoteObjectConversion)
+  def updated_content
+    return RemoteObjectConversion.content(@data) if RemoteObjectConversion.converted?(@data['type'])
+
+    @data['content'].is_a?(String) ? @data['content'] : ''
   end
 
   # ハッシュタグを編集後の tag に合わせる(Mastodonの update_tags! と同じ)。名前は、新しく受け取った投稿と

@@ -9,7 +9,10 @@ RSpec.describe 'Long posts from other servers', type: :request do
   let(:verifier) { instance_double(HttpSignatureVerifier, verify!: true) }
   let(:long_content) { "<p>#{'a' * 12_000}</p>" }
 
-  before { allow(HttpSignatureVerifier).to receive(:new).and_return(verifier) }
+  before do
+    allow(HttpSignatureVerifier).to receive(:new).and_return(verifier)
+    create(:follow, :accepted, actor: owner, target_actor: remote)
+  end
 
   def deliver(type, object)
     activity = { '@context' => 'https://www.w3.org/ns/activitystreams', 'id' => "#{remote.ap_id}/activities/#{SecureRandom.hex(4)}",

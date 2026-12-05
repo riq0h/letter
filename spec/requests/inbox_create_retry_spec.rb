@@ -21,7 +21,11 @@ RSpec.describe 'Create activities that could not be saved', type: :request do
                                        'url' => 'https://remote.example/media/1.png' }] } }.to_json
   end
 
-  before { allow(HttpSignatureVerifier).to receive(:new).and_return(verifier) }
+  before do
+    allow(HttpSignatureVerifier).to receive(:new).and_return(verifier)
+    # 共有inboxに届いた投稿は、フォローしている相手のものなど、こちらと関わりのあるものだけを保存する
+    create(:follow, :accepted, actor: local_actor, target_actor: remote)
+  end
 
   it 'answers 503 and keeps nothing while the database is locked, and takes the post in when it is sent again' do
     allow(MediaAttachment).to receive(:create!)

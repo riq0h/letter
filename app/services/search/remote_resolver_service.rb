@@ -138,7 +138,7 @@ module Search
 
     # 取得した投稿を保存する。保存するものは、受信した投稿(Create)と同じ(RemoteStatusImporter)
     def create_remote_object(data, is_pinned_only: false)
-      return nil unless %w[Note Question].include?(data['type'])
+      return nil unless RemoteObjectConversion.acceptable?(data['type'])
       return nil unless origin_consistent?(data)
 
       actor = resolve_actor_for_object(data)

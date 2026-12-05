@@ -75,7 +75,9 @@ RSpec.describe CreateActivityOrganizer do
     end
 
     it 'is not retryable when the post itself cannot be saved' do
-      result = described_class.call(activity.deep_merge('object' => { 'type' => 'Bogus' }), sender)
+      allow(ActivityPubObject).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(ActivityPubObject.new))
+
+      result = described_class.call(activity, sender)
 
       expect(result).to be_failure
       expect(result).not_to be_retryable

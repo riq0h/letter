@@ -22,9 +22,10 @@ RSpec.describe 'Create activities that refer to the post only by its URL', type:
   it 'fetches a post that a Create refers to only by its URL' do
     note_uri = "#{remote.ap_id}/statuses/2"
 
-    %W[/users/#{local_actor.username}/inbox /inbox].each do |path|
+    # 個人のinboxに届いたものは、inboxの持ち主を添えて取りに行く
+    { "/users/#{local_actor.username}/inbox" => local_actor.id, '/inbox' => nil }.each do |path, owner_id|
       expect { post path, params: activity('Create', note_uri), headers: headers }
-        .to have_enqueued_job(FetchForwardedObjectJob).with(note_uri, remote.ap_id)
+        .to have_enqueued_job(FetchForwardedObjectJob).with(note_uri, remote.ap_id, nil, owner_id)
       expect(response).to have_http_status(:accepted)
     end
   end

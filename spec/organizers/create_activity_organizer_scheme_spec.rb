@@ -6,6 +6,8 @@ require 'rails_helper'
 RSpec.describe CreateActivityOrganizer do
   let(:sender) { create(:actor, :remote, domain: 'remote.example', ap_id: 'https://remote.example/users/alice') }
 
+  before { create(:follow, :accepted, actor: create(:actor, local: true), target_actor: sender) }
+
   def create_note(object)
     note = { 'type' => 'Note', 'content' => '<p>hello</p>', 'attributedTo' => sender.ap_id }.merge(object)
     described_class.call({ 'type' => 'Create', 'object' => note }, sender)

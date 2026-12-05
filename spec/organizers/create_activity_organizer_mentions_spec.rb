@@ -15,6 +15,8 @@ RSpec.describe CreateActivityOrganizer do
   let(:unknown_uri) { 'https://far.example/users/carol' }
   let(:note_id) { 'https://remote.example/notes/1' }
 
+  before { create(:follow, :accepted, actor: owner, target_actor: sender) }
+
   def mention(href)
     { 'type' => 'Mention', 'href' => href }
   end

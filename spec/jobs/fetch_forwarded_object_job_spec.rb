@@ -13,6 +13,7 @@ RSpec.describe FetchForwardedObjectJob do
   end
 
   it 'imports the copy fetched from the origin, attributed to its real author' do
+    create(:follow, :accepted, actor: create(:actor, local: true), target_actor: author)
     allow(ActivityPubHttpClient).to receive(:fetch_verified).with(object_uri, signing_actor: anything).and_return(original)
 
     described_class.perform_now(object_uri, author.ap_id)
@@ -20,6 +21,31 @@ RSpec.describe FetchForwardedObjectJob do
     stored = ActivityPubObject.find_by(ap_id: object_uri)
     expect(stored.actor).to eq(author)
     expect(stored.content).to include('original')
+  end
+
+  it 'does not store a forwarded post that is unrelated to anyone here' do
+    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(original)
+
+    described_class.perform_now(object_uri, author.ap_id)
+
+    expect(ActivityPubObject.exists?(ap_id: object_uri)).to be false
+  end
+
+  it 'stores an unrelated post that arrived at the inbox of someone here' do
+    owner = create(:actor, local: true)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(original.merge('to' => ["#{author.ap_id}/followers"]))
+
+    described_class.perform_now(object_uri, author.ap_id, nil, owner.id)
+
+    expect(ActivityPubObject.exists?(ap_id: object_uri)).to be true
+  end
+
+  it 'does not treat a remote account as the owner of the inbox' do
+    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(original)
+
+    described_class.perform_now(object_uri, author.ap_id, nil, author.id)
+
+    expect(ActivityPubObject.exists?(ap_id: object_uri)).to be false
   end
 
   it 'does nothing when the origin says the author is someone else' do

@@ -19,6 +19,9 @@ RSpec.describe CreateActivityOrganizer do
     }
   end
 
+  # こちらのだれかがフォローしている相手の投稿として受け取る
+  before { create(:follow, :accepted, actor: create(:actor, local: true), target_actor: sender) }
+
   describe '.call' do
     it 'returns success for valid create activity' do
       result = described_class.call(activity, sender)

@@ -6,6 +6,8 @@ require 'rails_helper'
 RSpec.describe CreateActivityOrganizer do
   let(:sender) { create(:actor, :remote, domain: 'example.com', ap_id: 'https://example.com/users/sender') }
 
+  before { create(:follow, :accepted, actor: create(:actor, local: true), target_actor: sender) }
+
   def create_with_tags(tags)
     activity = {
       'type' => 'Create',

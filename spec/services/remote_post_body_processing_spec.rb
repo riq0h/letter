@@ -14,6 +14,9 @@ RSpec.describe 'Body of a post from another server' do # rubocop:disable RSpec/D
       '<a href="https://second.example/page">second.example/page</a></p>'
   end
 
+  # 受信した投稿は、フォローしている相手のものなど、こちらと関わりのあるものだけを保存する
+  before { create(:follow, :accepted, actor: owner, target_actor: sender) }
+
   def note(id, content, extra = {})
     { 'id' => id, 'type' => 'Note', 'attributedTo' => sender.ap_id, 'content' => content,
       'published' => Time.current.iso8601, 'to' => ['https://www.w3.org/ns/activitystreams#Public'] }.merge(extra)

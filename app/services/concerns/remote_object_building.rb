@@ -1,23 +1,27 @@
 # frozen_string_literal: true
 
-# 他サーバの投稿(Note・Question)を保存するときの、属性と投票の組み立て。
+# 他サーバの投稿を保存するときの、属性と投票の組み立て。
 # 受信(Create)と取得(検索・返信の取り込み・ブーストの対象・ピン留め)のどちらも、RemoteStatusImporter から使う
 module RemoteObjectBuilding
   extend ActiveSupport::Concern
 
   private
 
+  # Note・Question以外の種類(記事や動画など)は、題名とリンクを本文にしたNoteとして保存する
+  # (RemoteObjectConversion)
   def remote_object_attributes(object_data, actor)
+    content = RemoteObjectConversion.content(object_data)
+
     {
       ap_id: object_data['id'],
       actor: actor,
-      object_type: object_data['type'] || 'Note',
-      content: object_data['content'] || '',
-      content_plaintext: ActivityPub::HtmlStripper.strip(object_data['content'] || ''),
-      summary: object_data['summary'],
+      object_type: RemoteObjectConversion.stored_type(object_data),
+      content: content,
+      content_plaintext: ActivityPub::HtmlStripper.strip(content),
+      summary: RemoteObjectConversion.summary(object_data),
       # 文書(contentMapなど)に言語が書かれていなければ nil のまま(既定の言語で補わない。Mastodonと同じ)
       language: ActivityPubLanguage.of(object_data),
-      url: ActivityPubOrigin.http_url(object_data['url']),
+      url: RemoteObjectConversion.page_url(object_data['url']),
       in_reply_to_ap_id: ActivityPubOrigin.value_or_id(object_data['inReplyTo']),
       conversation_ap_id: object_data['conversation'],
       published_at: parse_published_date(object_data['published']),

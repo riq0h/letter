@@ -58,7 +58,7 @@ class ProcessQuoteRequestJob < ApplicationJob
     return unless json.is_a?(Hash) && ActivityPubOrigin.value_or_id(json['attributedTo']) == @requester.ap_id
 
     activity = { 'type' => 'Create', 'actor' => @requester.ap_id, 'object' => json, 'to' => json['to'], 'cc' => json['cc'] }
-    CreateActivityOrganizer.call(activity, @requester)
+    CreateActivityOrganizer.call(activity, @requester, fetched: true)
     ActivityPubObject.find_by(ap_id: quoting_uri)
   end
 

@@ -8,7 +8,10 @@ RSpec.describe CreateActivityOrganizer do
   let(:owner) { create(:actor, username: 'owner', local: true) }
   let(:question) { create(:activity_pub_object, actor: owner, object_type: 'Question', ap_id: 'https://letter.test/posts/poll1') }
 
-  before { create(:poll, object: question) }
+  before do
+    create(:poll, object: question)
+    create(:follow, :accepted, actor: owner, target_actor: sender)
+  end
 
   def vote(name: 'Option 1', attributed_to: sender.ap_id, in_reply_to: question.ap_id, id: 'https://voter.example/notes/vote1',
            content: nil)

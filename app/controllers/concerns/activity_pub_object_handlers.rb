@@ -81,9 +81,10 @@ module ActivityPubObjectHandlers
     @activity['object'].is_a?(String)
   end
 
-  # Mastodonと同じく、投稿を元のサーバから署名付きで取りに行って取り込む
+  # Mastodonと同じく、投稿を元のサーバから署名付きで取りに行って取り込む。
+  # 個人のinboxに届いたものは、取り直した後もその人に宛てたものとして扱う
   def handle_referenced_create
-    FetchForwardedObjectJob.perform_later(@activity['object'], @sender.ap_id)
+    FetchForwardedObjectJob.perform_later(@activity['object'], @sender.ap_id, nil, delivered_to_actor&.id)
     Rails.logger.info "📝 Create by reference: fetching #{@activity['object']} from its origin"
 
     head :accepted
