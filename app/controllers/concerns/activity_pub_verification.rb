@@ -126,7 +126,7 @@ module ActivityPubVerification
     return verify_relay_signature(key_id, actor_uri) if relay_activity?
 
     key_actor_uri = key_id&.sub(/#.*$/, '')
-    if key_actor_uri.present? && key_actor_uri != actor_uri
+    if key_actor_uri.present? && key_actor_uri != actor_uri && !actor_own_key?(key_id, actor_uri)
       # keyIdとactorが不一致 → 転送アクティビティの可能性
       verify_forwarded_activity(key_actor_uri, actor_uri)
       return
@@ -134,6 +134,31 @@ module ActivityPubVerification
 
     # 通常の署名検証
     perform_signature_verification(actor_uri)
+  end
+
+  # keyIdが、actor自身の鍵を指しているか。GoToSocialなどは keyId を「アクターのURI/main-key」の
+  # ようなパスにするので、#以降を除いてもアクターのURIにならない。Mastodonと同じく、アクター文書の
+  # publicKey.id と照らして確かめる。保存してある文書と合わなければ、取り直して確かめる
+  def actor_own_key?(key_id, actor_uri)
+    return false unless actor_uri.is_a?(String) && ActivityPubOrigin.same_host?(key_id, actor_uri)
+
+    stored = stored_actor_document(actor_uri)
+    return true if public_key_ids(stored).include?(key_id)
+
+    public_key_ids(ActivityPubHttpClient.fetch_verified(actor_uri)).include?(key_id)
+  end
+
+  def stored_actor_document(actor_uri)
+    raw = Actor.where(ap_id: actor_uri).pick(:raw_data)
+    raw.present? ? JSON.parse(raw) : nil
+  rescue JSON::ParserError
+    nil
+  end
+
+  def public_key_ids(document)
+    return [] unless document.is_a?(Hash)
+
+    Array.wrap(document['publicKey']).filter_map { |key| ActivityPubOrigin.value_or_id(key) }
   end
 
   # リレー経由: リレーサーバの鍵で署名検証を行う（スキップしない）。リレーが他人の活動を
