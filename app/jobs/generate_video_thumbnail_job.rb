@@ -2,11 +2,9 @@
 
 class GenerateVideoThumbnailJob < ApplicationJob
   include BlobStorage
-  include SsrfProtection
 
   queue_as :default
 
-  # 他サーバの動画は、登録時とダウンロード後の2回このジョブが登録される。
   # 同じ動画では1つずつ動かし、後のジョブはサムネイルが付いているのを見て何もせず終わる
   limits_concurrency to: 1, key: ->(media_attachment_id) { media_attachment_id }, duration: 15.minutes
 
@@ -33,15 +31,14 @@ class GenerateVideoThumbnailJob < ApplicationJob
 
   private
 
+  # サムネイルは、取り込んだ動画のファイルから作る。他サーバの動画のURLはffmpegに渡さない。
+  # ffmpegは転送やプレイリストの中のURLを自分でたどるので、内部のアドレスにも届いてしまう。
+  # 取り込む前の他サーバの動画は、RemoteMediaDownloadJobが取り込んだ後にこのジョブを積み直す
   def generate_thumbnail(media_attachment)
     if media_attachment.file.attached?
       extract_frame_from_local_video(media_attachment)
-    elsif media_attachment.remote_url.present?
-      if media_attachment.remote_url.include?('bsky.network/xrpc/')
-        fetch_bluesky_thumbnail(media_attachment.remote_url)
-      else
-        extract_frame_from_remote_video(media_attachment.remote_url)
-      end
+    elsif MediaAttachment.bluesky_video_url?(media_attachment.remote_url)
+      fetch_bluesky_thumbnail(media_attachment.remote_url)
     end
   end
 
@@ -54,12 +51,6 @@ class GenerateVideoThumbnailJob < ApplicationJob
     extract_frame_with_ffmpeg(input_file.path)
   ensure
     input_file&.unlink
-  end
-
-  def extract_frame_from_remote_video(url)
-    return nil unless validate_url_for_ssrf!(url)
-
-    extract_frame_with_ffmpeg(url)
   end
 
   def extract_frame_with_ffmpeg(input_path)
@@ -83,7 +74,7 @@ class GenerateVideoThumbnailJob < ApplicationJob
     cid = params['cid']
     return nil unless did.present? && cid.present?
 
-    thumbnail_url = "https://video.bsky.app/watch/#{CGI.escape(did)}/#{cid}/thumbnail.jpg"
+    thumbnail_url = "https://video.bsky.app/watch/#{CGI.escape(did)}/#{CGI.escape(cid)}/thumbnail.jpg"
     response = HTTParty.get(thumbnail_url, timeout: 10, follow_redirects: true)
 
     return nil unless response.success? && response.body.present?

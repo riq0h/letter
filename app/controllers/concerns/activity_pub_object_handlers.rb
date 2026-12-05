@@ -147,7 +147,9 @@ module ActivityPubObjectHandlers
       blurhash: attachment_data['blurhash']
     }
 
-    MediaAttachment.create!(media_attrs)
+    media = MediaAttachment.create!(media_attrs)
+    # 新しく受け取った投稿と同じく、取り込みのジョブを積む(動画のサムネイルも取り込んだファイルから作る)
+    RemoteMediaDownloadJob.perform_later(media.id) if media.supported_format?
     Rails.logger.info "📎 Created remote media attachment: #{url}"
   rescue ActiveRecord::RecordInvalid => e
     Rails.logger.warn "⚠️ Failed to create media attachment: #{e.message}"

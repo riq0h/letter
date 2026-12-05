@@ -71,6 +71,11 @@ class MediaAttachment < ApplicationRecord
 
   # === 判定メソッド ===
 
+  # Blueskyの動画(ブリッジ経由)。サムネイルを決まったホスト(video.bsky.app)から取れる
+  def self.bluesky_video_url?(url)
+    url.to_s.include?('bsky.network/xrpc/')
+  end
+
   def image?
     media_type == 'image'
   end
@@ -227,8 +232,11 @@ class MediaAttachment < ApplicationRecord
     end
   end
 
+  # 他サーバの動画のサムネイルは、ファイルを取り込んでから作る(RemoteMediaDownloadJobが積み直す)。
+  # Blueskyの動画は、取り込む前でもサムネイルを取れる
   def enqueue_thumbnail_generation
     return unless video? && !thumbnail.attached?
+    return unless file.attached? || self.class.bluesky_video_url?(remote_url)
 
     GenerateVideoThumbnailJob.perform_later(id)
   end

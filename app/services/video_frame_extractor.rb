@@ -10,7 +10,7 @@ module VideoFrameExtractor
 
   module_function
 
-  # 切り出せたらtrue。inputはファイルパスまたはURL。durationが無ければffprobeで調べる
+  # 切り出せたらtrue。inputはファイルパス。durationが無ければffprobeで調べる
   def extract(input, output_path, duration: nil)
     duration ||= probe_duration(input)
     offset = frame_offset(duration)
