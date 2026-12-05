@@ -182,6 +182,11 @@ class HttpSignatureVerifier
     response = http.request(request)
 
     data = if response.code == '200'
+             # 鍵を取り込むアクターの文書は、ActivityPubのContent-Typeで返されたものに限る(Mastodonと同じ)
+             unless ActivityPubContentType.acceptable?(response['content-type'])
+               raise ActivityPub::SignatureError, "Actor document has an unexpected content type: #{response['content-type'].inspect}"
+             end
+
              JSON.parse(response.body)
            elsif %w[401 403].include?(response.code)
              # Mastodon 5.0以降、アカウント取得に署名を必須にするサーバがある(無署名だと401)。

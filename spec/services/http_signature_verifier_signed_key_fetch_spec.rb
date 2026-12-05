@@ -12,8 +12,10 @@ RSpec.describe HttpSignatureVerifier do
     allow(verifier).to receive_messages(validate_url_for_ssrf!: true, configure_http_client: http)
   end
 
-  def response(code, body = {})
-    instance_double(Net::HTTPResponse, code: code.to_s, body: body.to_json)
+  def response(code, body = {}, content_type = 'application/activity+json')
+    instance_double(Net::HTTPResponse, code: code.to_s, body: body.to_json).tap do |response|
+      allow(response).to receive(:[]).with('content-type').and_return(content_type)
+    end
   end
 
   it 'retries with a signed request when the server requires signed account fetches (401)' do
@@ -29,6 +31,12 @@ RSpec.describe HttpSignatureVerifier do
     allow(http).to receive(:request).and_return(response(200, 'id' => 'https://attacker.example/users/a'))
 
     expect { verifier.send(:fetch_actor_data, actor_uri) }.to raise_error(ActivityPub::SignatureError)
+  end
+
+  it 'rejects an actor document that is not served as ActivityPub' do
+    allow(http).to receive(:request).and_return(response(200, { 'id' => actor_uri }, 'application/json'))
+
+    expect { verifier.send(:fetch_actor_data, actor_uri) }.to raise_error(ActivityPub::SignatureError, /content type/)
   end
 
   it 'still reports the HTTP status when the actor is gone' do

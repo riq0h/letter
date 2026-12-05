@@ -61,6 +61,7 @@ class ActivityPubHttpClient
     return handle_signature_requirement(uri, domain, response, timeout) if requires_signature?(response)
 
     return nil unless response.success?
+    return nil unless activitypub_document?(uri, response)
 
     JSON.parse(response.body)
   rescue JSON::ParserError => e
@@ -229,12 +230,21 @@ class ActivityPubHttpClient
       Rails.logger.info "ℹ️ Not an ActivityPub document (got a web page): #{uri}"
       return nil
     end
+    return nil unless activitypub_document?(uri, response)
 
     @final_uri = uri
     JSON.parse(response.body)
   rescue StandardError => e
     Rails.logger.error "❌ Failed to fetch signed ActivityPub object #{uri}: #{e.message}"
     nil
+  end
+
+  # ActivityPubの文書として受け入れてよいContent-Typeか(Mastodonと同じ判定)
+  def activitypub_document?(uri, response)
+    return true if ActivityPubContentType.acceptable?(response.headers['content-type'])
+
+    Rails.logger.warn "🛡️ Rejected #{uri}: not an ActivityPub content type (#{response.headers['content-type'].inspect})"
+    false
   end
 
   def signed_get_headers(uri, signing_actor)
