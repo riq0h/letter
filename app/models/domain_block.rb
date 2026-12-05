@@ -8,8 +8,9 @@ class DomainBlock < ApplicationRecord
   validate :cannot_block_local_domain
 
   before_validation :normalize_domain
-  after_create :remove_followers_from_domain
-  after_create :unfollow_accounts_from_domain
+  # そのドメインのアカウントとのフォロー関係は、ブロックを保存した後でジョブが外す
+  # (相手のサーバへの送信を伴うので、Mastodonと同じく非同期に行う)
+  after_create_commit -> { AfterDomainBlockJob.perform_later(actor_id, domain) }
 
   scope :for_domain, ->(domain) { where(domain: domain) }
 
@@ -24,17 +25,5 @@ class DomainBlock < ApplicationRecord
     return unless domain == local_domain
 
     errors.add(:domain, 'cannot block your own domain')
-  end
-
-  def remove_followers_from_domain
-    # ブロックされたドメインからのフォロワーを削除
-    follower_ids = actor.followers.where(domain: domain).pluck(:id)
-    Follow.where(actor_id: follower_ids, target_actor: actor).destroy_all
-  end
-
-  def unfollow_accounts_from_domain
-    # ブロックされたドメインのアカウントをすべてアンフォロー
-    following_ids = actor.following.where(domain: domain).pluck(:id)
-    Follow.where(actor: actor, target_actor_id: following_ids).destroy_all
   end
 end
