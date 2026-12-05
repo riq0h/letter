@@ -28,7 +28,11 @@ module Streaming
         item = timeline_query.home_feed_item(sort_id)
         next unless item
 
-        preload_all_status_data([item.is_a?(Reblog) ? item.object : item])
+        if item.is_a?(Reblog)
+          preload_event([item.object], accounts: [item.actor])
+        else
+          preload_event([item])
+        end
         serialize_timeline_item(item).to_json
       end
     end
@@ -52,7 +56,7 @@ module Streaming
         status = ActivityPubObject.includes(STATUS_INCLUDES).find_by(id: status_id)
         next unless status&.visible_to?(current_user)
 
-        preload_all_status_data([status])
+        preload_event([status])
         serialized_status(status).to_json
       end
     end
@@ -63,7 +67,7 @@ module Streaming
         next unless notification
 
         objects = preload_activity_pub_objects([notification])
-        preload_all_status_data(objects.values) if objects.any?
+        preload_event(objects.values, accounts: [notification.from_account].compact)
         notification_json_with_preloaded(notification, objects).to_json
       end
     end
@@ -74,12 +78,20 @@ module Streaming
                                    .find_by(id: conversation_id)
         next unless conversation
 
-        preload_all_status_data([conversation.last_status]) if conversation.last_status
+        preload_event([conversation.last_status].compact, accounts: conversation.participants.to_a)
         serialized_conversation(conversation).to_json
       end
     end
 
     private
+
+    # 出来事ごとに先読みをやり直す(前の出来事の先読みを使い回すと、それに無い絵文字などが欠ける)。
+    # 投稿の外に出すアカウント(ブーストした人・通知の送り主・会話の相手)も先読みする
+    def preload_event(statuses, accounts: [])
+      clear_preloaded_status_data
+      preload_all_status_data(statuses)
+      preload_account_data(accounts)
+    end
 
     # シリアライザの一部はリクエストの引数を見る。リクエストの外なので空
     def params

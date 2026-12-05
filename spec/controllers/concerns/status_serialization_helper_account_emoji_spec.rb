@@ -31,6 +31,20 @@ RSpec.describe StatusSerializationHelper do
     expect(harness.send(:account_emojis, account).first[:url]).to eq(own.url)
   end
 
+  # ホームのタイムラインは、投稿の作者を先読みした後で、ブーストした人を先読みする
+  it "keeps each account's own-domain emoji when another account is preloaded later" do
+    booster = create(:actor, :remote, domain: 'booster.example', display_name: 'bob :blobcat:')
+    own = create(:custom_emoji, :remote, shortcode: 'blobcat', domain: own_domain, image_url: 'https://own.example/blobcat.png')
+    boosters = create(:custom_emoji, :remote, shortcode: 'blobcat', domain: 'booster.example',
+                                              image_url: 'https://booster.example/blobcat.png')
+
+    harness.send(:preload_account_emojis, [account])
+    harness.send(:preload_account_emojis, [booster])
+
+    expect(harness.send(:account_emojis, account).pluck(:url)).to eq([own.url])
+    expect(harness.send(:account_emojis, booster).pluck(:url)).to eq([boosters.url])
+  end
+
   it 'falls back to another server when neither the account domain nor local has it' do
     create(:custom_emoji, :remote, shortcode: 'blobcat', domain: 'other.example')
 

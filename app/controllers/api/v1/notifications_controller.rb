@@ -45,6 +45,8 @@ module Api
       def show
         activity_pub_objects = preload_activity_pub_objects([@notification])
         preload_all_status_data(activity_pub_objects.values) if activity_pub_objects.any?
+        # 通知の送り主は投稿の先読みに含まれないので、別に先読みする
+        preload_account_data([@notification.from_account].compact)
         render json: notification_json_with_preloaded(@notification, activity_pub_objects)
       end
 

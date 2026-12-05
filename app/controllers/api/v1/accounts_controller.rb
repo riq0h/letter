@@ -72,8 +72,9 @@ module Api
         end
 
         # preload用にActivityPubObjectのみ抽出（Reblogの場合はobjectを取得）
-        preload_objects = statuses.map { |s| s.is_a?(Reblog) ? s.object : s }
-        preload_all_status_data(preload_objects)
+        preload_all_status_data(statuses.map { |s| s.is_a?(Reblog) ? s.object : s })
+        # ブーストを包むアカウントも先読みする(ページに本人の投稿が無いと、投稿の先読みに含まれない)
+        preload_account_data(statuses.filter_map { |s| s.actor if s.is_a?(Reblog) }.uniq(&:id))
 
         @paginated_items = statuses
         render json: statuses.map { |status|

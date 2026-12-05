@@ -90,7 +90,7 @@ module AccountSerializer
     # 大文字小文字を区別して照合するため、downcaseすると絵文字化されない。
     if defined?(@account_emoji_cache) && @account_emoji_cache
       # 同名絵文字は多数のサーバに存在するため、アカウントのドメインの版を最優先する
-      # (以前は先頭一致で別サーバの版を掴み、その画像が死んでいると表示名の絵文字が壊れていた)
+      # (先頭一致で選ぶと別サーバの版になり、その画像が消えていると表示名の絵文字が壊れる)
       emojis_for_tokens(text_content) do |key|
         candidates = @account_emoji_cache[:remote][key] || []
         (account.domain.present? && candidates.find { |e| e.domain == account.domain }) ||

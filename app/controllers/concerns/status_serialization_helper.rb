@@ -13,16 +13,31 @@ module StatusSerializationHelper
   API_LINK_ATTRIBUTES = 'rel="nofollow noopener" target="_blank"'
   API_TAG_LINK_ATTRIBUTES = 'rel="tag nofollow noopener" target="_blank"'
 
+  # 引用元の投稿も完全なStatusとして出すので、タイムラインの投稿と同じ関連を読む
+  QUOTED_STATUS_INCLUDES = {
+    actor: { avatar_attachment: :blob, header_attachment: :blob },
+    media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
+    poll: [], tags: [], mentions: :actor
+  }.freeze
+
+  # 先読みしたものを置くインスタンス変数。1つのインスタンスで別々の出来事を直列化するときは、出来事ごとに捨てる
+  PRELOADED_STATUS_DATA = %i[
+    @reply_to_cache @reply_to_fallback_cache @favourited_ids @reblogged_ids @bookmarked_ids @pinned_ids @quoted_ids
+    @muted_account_ids @quote_cache @quotes_count_cache @link_preview_cache @mentions_cache @emoji_cache
+    @account_emoji_cache @last_status_at_cache
+  ].freeze
+
   private
 
-  def serialized_status(status)
+  # shallow_quote: 引用元として出す投稿か。その中の引用は状態と引用元のidだけにして、入れ子を1段で止める
+  def serialized_status(status, shallow_quote: false)
     # moshidonクライアント互換性のための堅牢なStatus serialization
     return default_status_structure unless status
 
     begin
       base_status_data(status)
         .merge(interaction_data(status))
-        .merge(content_data(status))
+        .merge(content_data(status, shallow_quote: shallow_quote))
         .merge(metadata_data(status))
         .merge(ensure_required_arrays)
     rescue StandardError => e
@@ -65,7 +80,7 @@ module StatusSerializationHelper
     }
   end
 
-  def content_data(status)
+  def content_data(status, shallow_quote: false)
     # API用: メンション・URLリンク化、絵文字はショートコード形式で保持
     linked_content = parse_content_for_api_with_mentions(status)
 
@@ -74,7 +89,7 @@ module StatusSerializationHelper
       content: linked_content,
       account: serialized_account(status.actor),
       reblog: nil,
-      quote: build_quote_data(status)
+      quote: build_quote_data(status, shallow: shallow_quote)
     }
   end
 
@@ -182,42 +197,33 @@ module StatusSerializationHelper
     { automatic: policy.automatic, manual: policy.manual, current_user: policy.for(current_user) }
   end
 
-  # Mastodon 4.5公式のQuoteエンティティ形({state:, quoted_status:})で出力する。
+  # Mastodon 4.5公式のQuoteエンティティ形({state:, quoted_status:})で出力する。引用元は完全なStatusにする。
+  # 引用元の中の引用(shallow)はShallowQuote({state:, quoted_status_id:})にして、入れ子を1段で止める(Mastodonと同じ)。
   # 作者のサーバの承認待ちはpending、見る権限のない引用元はunauthorizedで、どちらも中身を出さない
-  def build_quote_data(status)
+  def build_quote_data(status, shallow: false)
     # キャッシュがあればそれを使用
     quote_post = if defined?(@quote_cache) && @quote_cache
                    @quote_cache[status.id]
                  else
                    status.quote_posts.first
                  end
-    return nil unless quote_post
+    quoted_object = quote_post&.quoted_object
+    return nil unless quoted_object&.actor
 
-    quoted_object = quote_post.quoted_object
-    return nil unless quoted_object
+    state = quote_state(quote_post, quoted_object)
+    accepted = state == 'accepted'
+    if shallow
+      { state: state, quoted_status_id: (quoted_object.id.to_s if accepted) }
+    else
+      { state: state, quoted_status: (serialized_status(quoted_object, shallow_quote: true) if accepted) }
+    end
+  end
 
-    quoted_actor = quoted_object.actor
-    return nil unless quoted_actor
-    return { state: 'pending', quoted_status: nil } if quote_post.awaiting_approval?
-    return { state: 'unauthorized', quoted_status: nil } unless quoted_object.visible_to?(current_user)
+  def quote_state(quote_post, quoted_object)
+    return 'pending' if quote_post.awaiting_approval?
+    return 'unauthorized' unless quoted_object.visible_to?(current_user)
 
-    {
-      state: 'accepted',
-      quoted_status: {
-        id: quoted_object.id.to_s,
-        created_at: quoted_object.published_at&.iso8601,
-        uri: quoted_object.ap_id,
-        url: quoted_object.public_url || quoted_object.ap_id,
-        visibility: quoted_object.visibility || 'public',
-        spoiler_text: quoted_object.summary || '',
-        content: parse_content_for_api_with_mentions(quoted_object),
-        account: serialized_account(quoted_actor),
-        mentions: [],
-        tags: [],
-        emojis: ensure_array(serialized_emojis(quoted_object)),
-        media_attachments: ensure_array(serialized_media_attachments(quoted_object))
-      }
-    }
+    'accepted'
   end
 
   # 引用された数。タイムラインではpreload_quote_dataの一括カウントを使いN+1を避ける
@@ -297,42 +303,41 @@ module StatusSerializationHelper
     end
   end
 
-  # quote_posts情報をバルクで取得してキャッシュ
+  # quote_posts情報をバルクで取得してキャッシュ。引用元の投稿の引用(入れ子)も、状態を出すために読む
   def preload_quote_data(statuses)
     status_ids = statuses.map(&:id)
-    quote_posts = QuotePost.where(object_id: status_ids)
-                           .includes(:actor, quoted_object: [
-                                       { actor: { avatar_attachment: :blob, header_attachment: :blob } },
-                                       { media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } }
-                                     ])
-                           .to_a
+    quote_posts = QuotePost.where(object_id: status_ids).includes(:actor, quoted_object: QUOTED_STATUS_INCLUDES).to_a
+    quoted_ids = quote_posts.map(&:quoted_object_id).uniq - status_ids
+    # 入れ子の引用は状態と引用元のidだけを出すので、承認待ちかを決める作者まで読めばよい
+    nested_quote_posts = quoted_ids.empty? ? [] : QuotePost.where(object_id: quoted_ids).includes(:actor, quoted_object: :actor).to_a
 
     @quote_cache = {}
-    quote_posts.each do |qp|
+    (quote_posts + nested_quote_posts).each do |qp|
       @quote_cache[qp[:object_id]] ||= qp
     end
 
-    # quotes_count用の一括カウント(被引用数)
-    @quotes_count_cache = QuotePost.where(quoted_object_id: status_ids).group(:quoted_object_id).count
+    # quotes_count用の一括カウント(被引用数)。引用元の投稿の分も数える
+    @quotes_count_cache = QuotePost.where(quoted_object_id: status_ids + quoted_ids).group(:quoted_object_id).count
   end
 
-  # link_preview情報をバルクで取得してキャッシュ
+  # preload_quote_dataで読んだ、statusesの引用元の投稿
+  def preloaded_quoted_statuses(statuses)
+    statuses.filter_map { |status| @quote_cache[status.id]&.quoted_object }
+  end
+
+  # link_preview情報をバルクで取得してキャッシュ。先頭のURLが同じ投稿が複数あっても、どれにもカードを付ける
   def preload_link_previews(statuses)
-    all_urls = {}
-    statuses.each do |status|
+    first_urls = statuses.each_with_object({}) do |status, urls|
       next if status.content.blank?
 
-      urls = extract_urls_from_content(status.content)
-      all_urls[urls.first] = status.id if urls.any?
+      url = extract_urls_from_content(status.content).first
+      urls[status.id] = url if url
     end
 
-    return if all_urls.empty?
+    return if first_urls.empty?
 
-    previews = LinkPreview.where(url: all_urls.keys).index_by(&:url)
-    @link_preview_cache = {}
-    all_urls.each do |url, status_id|
-      @link_preview_cache[status_id] = previews[url] if previews[url]
-    end
+    previews = LinkPreview.where(url: first_urls.values.uniq).index_by(&:url)
+    @link_preview_cache = first_urls.transform_values { |url| previews[url] }.compact
   end
 
   # mentionsをキャッシュ用ハッシュに整理（base queryで既にプリロード済みのデータを使用）
@@ -423,8 +428,7 @@ module StatusSerializationHelper
 
     codes = all_shortcodes.to_a
     domains = actors.filter_map(&:domain).uniq
-    # 画像(R2キャッシュ)の添付も先読みする(以前は絵文字ごとに添付・blobを個別に引き、
-    # 200件のタイムラインで約300クエリ増えていた)
+    # 画像(R2キャッシュ)の添付も先読みし、絵文字ごとに添付・blobを引かない
     local = CustomEmoji.enabled.visible.includes(image_attachment: :blob)
                        .where(shortcode: codes, domain: nil).index_by(&:shortcode)
     # 同名絵文字は多数のサーバにあるため、全ドメイン分ではなくアカウントのドメインの版を読み、
@@ -445,25 +449,41 @@ module StatusSerializationHelper
 
     if defined?(@account_emoji_cache) && @account_emoji_cache
       @account_emoji_cache[:local].merge!(local)
-      @account_emoji_cache[:remote].merge!(remote)
+      # 同じshortcodeの候補は足し合わせる(先に先読みしたアカウントのドメインの版を残す)
+      @account_emoji_cache[:remote].merge!(remote) { |_shortcode, known, found| (known + found).uniq(&:id) }
     else
       @account_emoji_cache = { local: local, remote: remote }
     end
   end
 
-  # ステータス表示に必要な全データを一括プリロード（N+1回避）
+  # ステータス表示に必要な全データを一括プリロード（N+1回避）。引用元の投稿も完全なStatusとして出すので、
+  # 引用元とその作者も同じ先読みに含める。絵文字などの先読みはキャッシュを作り直すので、それぞれ1回だけ呼ぶ
   def preload_all_status_data(statuses)
     return if statuses.blank?
 
-    preload_reply_to_data(statuses)
-    preload_interaction_data(statuses)
     preload_quote_data(statuses)
-    preload_link_previews(statuses)
-    preload_mentions_data(statuses)
-    preload_emojis_data(statuses)
-    actors = statuses.filter_map(&:actor).uniq(&:id)
+    all_statuses = (statuses.to_a + preloaded_quoted_statuses(statuses)).uniq(&:id)
+    preload_reply_to_data(all_statuses)
+    preload_interaction_data(all_statuses)
+    preload_link_previews(all_statuses)
+    preload_mentions_data(all_statuses)
+    preload_emojis_data(all_statuses)
+    actors = all_statuses.filter_map(&:actor).uniq(&:id)
     preload_last_status_at(actors.map(&:id))
     preload_account_emojis(actors)
+  end
+
+  # 投稿の外に出すアカウント(ブーストした人・通知の送り主など)の絵文字と最終投稿日を先読みする
+  def preload_account_data(actors)
+    return if actors.blank?
+
+    preload_account_emojis(actors)
+    preload_last_status_at(actors.map(&:id))
+  end
+
+  # 先読みしたものを捨てる。前の先読みが残っていると、それに無い投稿やアカウントの絵文字などを引かずに欠かす
+  def clear_preloaded_status_data
+    PRELOADED_STATUS_DATA.each { |name| instance_variable_set(name, nil) }
   end
 
   # moshidon互換性のためのヘルパーメソッド
