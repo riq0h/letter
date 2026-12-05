@@ -55,11 +55,42 @@ RSpec.describe CacheCleanupJob do
 
       expect(ActiveStorage::Blob.exists?(blob.id)).to be true
     end
+
+    it 'purges an old orphaned blob whose key has no folder (an upload that was never attached)' do
+      blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new('x'), filename: 'x.html', content_type: 'text/html')
+      blob.update_column(:created_at, 8.days.ago)
+
+      described_class.new.send(:cleanup_orphaned_blobs)
+
+      expect(ActiveStorage::Blob.exists?(blob.id)).to be false
+    end
+
+    it 'keeps an old attached blob whose key has no folder' do
+      emoji = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.png')
+      blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new('x'), filename: 'e.png', content_type: 'image/png')
+      emoji.image.attach(blob)
+      blob.update_column(:created_at, 8.days.ago)
+
+      described_class.new.send(:cleanup_orphaned_blobs)
+
+      expect(ActiveStorage::Blob.exists?(blob.id)).to be true
+    end
+
+    it 'purges at most MAX_MEDIA_PURGE_PER_RUN orphaned blobs per run and logs how many it purged' do
+      stub_const("#{described_class}::MAX_MEDIA_PURGE_PER_RUN", 2)
+      blobs = Array.new(3) { |i| blob_with_key("cache/orphan-#{i}").tap { |b| b.update_column(:created_at, 8.days.ago) } }
+      allow(Rails.logger).to receive(:info)
+
+      described_class.new.send(:cleanup_orphaned_blobs)
+
+      expect(ActiveStorage::Blob.where(id: blobs.map(&:id)).count).to eq(1)
+      expect(Rails.logger).to have_received(:info).with('CacheCleanupJob: purged 2 orphaned blobs')
+    end
   end
 
   describe '#cleanup_cached_remote_media' do
-    def cached_media_aged(days)
-      media = create(:media_attachment, processing_status: 'cached')
+    def cached_media_aged(days, *traits)
+      media = create(:media_attachment, *traits, processing_status: 'cached')
       media.update_column(:updated_at, days.days.ago)
       media
     end
@@ -91,6 +122,39 @@ RSpec.describe CacheCleanupJob do
 
       expect(media.reload.processing_status).to eq('cached')
     end
+
+    it 'keeps the thumbnail of a remote video so that its preview still shows' do
+      media = cached_media_aged(15, :video)
+      media.file.attach(io: StringIO.new('video'), filename: 'v.mp4', content_type: 'video/mp4')
+      media.thumbnail.attach(io: StringIO.new('thumb'), filename: 't.jpg', content_type: 'image/jpeg')
+      media.update_column(:updated_at, 15.days.ago)
+
+      described_class.new.send(:cleanup_cached_remote_media)
+
+      media.reload
+      expect(media.file).not_to be_attached
+      expect(media.thumbnail).to be_attached
+    end
+
+    it 'keeps files that cannot be fetched again because the media has no remote URL' do
+      media = cached_media_aged(15)
+      media.update_column(:remote_url, nil)
+
+      described_class.new.send(:cleanup_cached_remote_media)
+
+      expect(media.reload.processing_status).to eq('cached')
+    end
+  end
+
+  it 'still removes orphaned blobs when cleaning up cached media fails' do
+    blob = blob_with_key('cache/orphan-after-failure')
+    blob.update_column(:created_at, 8.days.ago)
+    job = described_class.new
+    allow(job).to receive(:cleanup_cached_remote_media).and_raise(StandardError, 'storage unavailable')
+
+    job.perform
+
+    expect(ActiveStorage::Blob.exists?(blob.id)).to be false
   end
 
   it 'is scheduled hourly as a recurring task in production' do
