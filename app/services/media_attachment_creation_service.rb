@@ -19,12 +19,22 @@ class MediaAttachmentCreationService
   MAX_IMAGE_SIZE = MediaAttachment::MAX_IMAGE_SIZE
   MAX_VIDEO_SIZE = MediaAttachment::MAX_VIDEO_SIZE
 
+  # 画像と動画は、メタデータを取り除いて書き出し直したファイルを保存する。
+  # 幅・高さ・blurhashは、保存するファイル(回転を済ませたもの)から求める
   def create_from_file(file)
     validate_file!(file)
     file_info = extract_file_info(file)
-    metadata = extract_file_metadata(file, file_info[:media_type])
 
-    build_media_attachment_with_active_storage(file, file_info, metadata)
+    with_source_file(file) do |source_path|
+      sanitized = UploadedMediaSanitizer.sanitize(source_path, file_info[:content_type])
+      file_info = sanitized_file_info(file_info, sanitized) if sanitized
+      stored_path = sanitized ? sanitized.path : source_path
+      metadata = extract_file_metadata(stored_path, file_info[:media_type])
+
+      File.open(stored_path, 'rb') { |io| build_media_attachment_with_active_storage(io, file_info, metadata) }
+    ensure
+      sanitized&.tempfile&.unlink
+    end
   end
 
   private
@@ -93,7 +103,7 @@ class MediaAttachmentCreationService
     media_attachment = user.media_attachments.build(attrs)
 
     # S3が有効な場合はimg/フォルダに格納
-    blob = create_storage_blob(io: file, filename: file.original_filename, content_type: file.content_type, folder: 'img')
+    blob = create_storage_blob(io: file, filename: file_info[:filename], content_type: file_info[:content_type], folder: 'img')
     media_attachment.file.attach(blob)
 
     # 動画の場合はサムネイルもActive Storageに保存
@@ -126,29 +136,43 @@ class MediaAttachmentCreationService
     ContentType.from_filename(filename).to_s
   end
 
-  def extract_file_metadata(file, media_type)
+  # アップロードされたファイルのパスをブロックに渡す。パスを持たない入力は一時ファイルに写す
+  def with_source_file(file)
+    return yield(file.path) if file.respond_to?(:path) && file.path.present? && File.exist?(file.path)
+
+    temp_file = Tempfile.new(['upload', File.extname(file.original_filename.to_s)], binmode: true)
+    IO.copy_stream(file, temp_file)
+    temp_file.close
+    file.rewind
+    yield(temp_file.path)
+  ensure
+    temp_file&.close!
+  end
+
+  # 書き出し直した後の形式・大きさ・拡張子に合わせる
+  def sanitized_file_info(file_info, sanitized)
+    filename = file_info[:filename]
+    same_type = ContentType.from_filename(filename).to_s == sanitized.content_type
+    filename = "#{File.basename(filename, '.*')}#{sanitized.extension}" unless same_type
+
+    file_info.merge(filename: filename, content_type: sanitized.content_type, file_size: File.size(sanitized.path))
+  end
+
+  def extract_file_metadata(path, media_type)
     case media_type
     when 'image'
-      extract_image_metadata(file)
+      extract_image_metadata(path)
     when 'video'
-      extract_video_metadata(file)
+      extract_video_metadata(path)
     else
       {}
     end
   end
 
-  def extract_image_metadata(file)
+  def extract_image_metadata(path)
     require 'vips'
 
-    # ファイルの内容を一時的に保存
-    temp_file = Tempfile.new(['image', File.extname(file.original_filename)])
-    temp_file.binmode
-    temp_file.write(file.read)
-    temp_file.close
-    file.rewind
-
-    # libvipsで画像を読み込み
-    image = Vips::Image.new_from_file(temp_file.path)
+    image = Vips::Image.new_from_file(path.to_s)
 
     {
       width: image.width,
@@ -158,32 +182,15 @@ class MediaAttachmentCreationService
   rescue StandardError => e
     Rails.logger.warn "Failed to extract image metadata with libvips: #{e.message}"
     {}
-  ensure
-    temp_file&.unlink
   end
 
-  def extract_video_metadata(file)
-    require 'tempfile'
+  def extract_video_metadata(path)
     require 'open3'
 
-    with_temp_video_file(file) do |temp_file_path|
-      extract_video_info_with_ffprobe(temp_file_path)
-    end
+    extract_video_info_with_ffprobe(path.to_s)
   rescue StandardError => e
     Rails.logger.warn "Failed to extract video metadata: #{e.message}"
     { width: 0, height: 0, blurhash: nil }
-  end
-
-  def with_temp_video_file(file)
-    temp_file = Tempfile.new(['video', File.extname(file.original_filename)])
-    temp_file.binmode
-    temp_file.write(file.read)
-    temp_file.close
-    file.rewind
-
-    yield(temp_file.path)
-  ensure
-    temp_file&.unlink
   end
 
   def extract_video_info_with_ffprobe(file_path)

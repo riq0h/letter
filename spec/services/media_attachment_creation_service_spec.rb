@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/upload_media_helpers')
 
 RSpec.describe MediaAttachmentCreationService do
+  include UploadMediaHelpers
+
   let(:user) { create(:actor) }
   let(:service) { described_class.new(user: user, description: 'Test media') }
 
@@ -86,7 +89,7 @@ RSpec.describe MediaAttachmentCreationService do
       end
     end
 
-    context 'when libvips fails' do
+    context 'when the image cannot be read' do
       let(:invalid_file) do
         tempfile = Tempfile.new('invalid.jpg')
         tempfile.write('invalid image data')
@@ -98,16 +101,97 @@ RSpec.describe MediaAttachmentCreationService do
         )
       end
 
-      it 'handles libvips errors gracefully' do
+      it 'rejects the upload instead of storing the file as it is' do
         expect do
-          media_attachment = service.create_from_file(invalid_file)
+          expect { service.create_from_file(invalid_file) }.to raise_error(UploadedMediaSanitizer::Error)
+        end.not_to(change { [MediaAttachment.count, ActiveStorage::Blob.count] })
+      end
+    end
 
-          expect(media_attachment).to be_persisted
-          expect(media_attachment.media_type).to eq('image')
-          # libvipsが失敗した場合、メタデータは空のハッシュが返される
-          expect(media_attachment.width).to be_nil
-          expect(media_attachment.height).to be_nil
-        end.not_to raise_error
+    context 'with a photo that carries EXIF metadata' do
+      let(:dir) { Dir.mktmpdir }
+      let(:media_attachment) do
+        service.create_from_file(upload_of(write_tagged_image(File.join(dir, 'photo.jpg')), 'image/jpeg'))
+      end
+
+      after { FileUtils.remove_entry(dir) }
+
+      it 'stores the file without the camera name and the location' do
+        stored = media_attachment.file.download
+
+        expect(stored).not_to include(UploadMediaHelpers::CAMERA_NAME)
+        expect(Vips::Image.new_from_buffer(stored, '').get_fields.grep(/exif|xmp|orientation/)).to be_empty
+        expect(media_attachment.file_size).to eq(stored.bytesize)
+        expect(media_attachment.file.blob.byte_size).to eq(stored.bytesize)
+      end
+
+      it 'records the width and height of the picture as it is displayed' do
+        expect(media_attachment).to have_attributes(width: 30, height: 80)
+        expect(JSON.parse(media_attachment.metadata)).to include('width' => 30, 'height' => 80)
+        expect(media_attachment.blurhash).not_to eq(BlurhashGenerator::PLACEHOLDER)
+      end
+    end
+
+    context 'with an image in a format browsers do not show' do
+      let(:dir) { Dir.mktmpdir }
+
+      after { FileUtils.remove_entry(dir) }
+
+      it 'stores it as JPEG and names it accordingly' do
+        skip 'ffmpeg not available' unless ffmpeg_available?
+        source = File.join(dir, 'photo.avif')
+        skip 'AV1 encoder not available' unless run_ffmpeg('-f', 'lavfi', '-i', 'color=c=red:s=64x48', '-frames:v', '1',
+                                                           '-c:v', 'libaom-av1', '-still-picture', '1', '-y', source)
+
+        media_attachment = service.create_from_file(upload_of(source, 'image/avif'))
+
+        expect(media_attachment).to have_attributes(content_type: 'image/jpeg', file_name: 'photo.jpg',
+                                                    width: 64, height: 48)
+        expect(media_attachment.file.blob).to have_attributes(content_type: 'image/jpeg')
+        expect(media_attachment.file.blob.filename.to_s).to eq('photo.jpg')
+        expect(media_attachment.file.download.byteslice(0, 3).bytes).to eq([0xFF, 0xD8, 0xFF])
+      end
+    end
+
+    context 'with a video that carries its recording location' do
+      let(:dir) { Dir.mktmpdir }
+
+      before { skip 'ffmpeg not available' unless ffmpeg_available? }
+
+      after { FileUtils.remove_entry(dir) }
+
+      it 'stores the video without the location and with the size it plays at' do
+        source = File.join(dir, 'clip.mp4')
+        expect(write_tagged_video(source)).to be(true)
+        expect(probe_video(source).dig('format', 'tags').keys).to include('title', 'location')
+
+        media_attachment = service.create_from_file(upload_of(source, 'video/mp4'))
+        stored = media_attachment.file.download
+        File.binwrite(File.join(dir, 'stored.mp4'), stored)
+
+        expect(probe_video(File.join(dir, 'stored.mp4')).dig('format', 'tags').keys).not_to include('title', 'location')
+        expect(stored).not_to include('Secret Title')
+        expect(media_attachment).to have_attributes(content_type: 'video/mp4', width: 48, height: 64,
+                                                    file_size: stored.bytesize)
+        expect(media_attachment.thumbnail).to be_attached
+      end
+    end
+
+    context 'with an animated GIF' do
+      let(:dir) { Dir.mktmpdir }
+
+      before { skip 'ffmpeg not available' unless ffmpeg_available? }
+
+      after { FileUtils.remove_entry(dir) }
+
+      it 'stores the file as it is' do
+        source = File.join(dir, 'anim.gif')
+        expect(run_ffmpeg('-f', 'lavfi', '-i', 'testsrc=s=32x32:d=1:r=5', '-y', source)).to be(true)
+
+        media_attachment = service.create_from_file(upload_of(source, 'image/gif'))
+
+        expect(media_attachment.file.download).to eq(File.binread(source))
+        expect(media_attachment).to have_attributes(content_type: 'image/gif', width: 32, height: 32)
       end
     end
   end
@@ -160,7 +244,7 @@ RSpec.describe MediaAttachmentCreationService do
       end
 
       it 'returns image dimensions and blurhash' do
-        metadata = service.send(:extract_image_metadata, uploaded_file)
+        metadata = service.send(:extract_image_metadata, uploaded_file.path)
 
         expect(metadata).to include(:width, :height, :blurhash)
         expect(metadata[:width]).to be > 0
@@ -180,10 +264,8 @@ RSpec.describe MediaAttachmentCreationService do
         path = File.join(dir, 'short.mp4')
         system('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x48:d=0.5',
                '-pix_fmt', 'yuv420p', '-y', path, exception: true)
-        uploaded = ActionDispatch::Http::UploadedFile.new(filename: 'short.mp4', type: 'video/mp4',
-                                                          tempfile: File.open(path, 'rb'))
 
-        metadata = service.send(:extract_video_metadata, uploaded)
+        metadata = service.send(:extract_video_metadata, path)
 
         expect(metadata).to include(width: 64, height: 48)
         expect(metadata[:thumbnail_path]).to be_present
