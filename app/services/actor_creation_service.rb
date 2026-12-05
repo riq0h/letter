@@ -65,7 +65,7 @@ class ActorCreationService
 
   def actor_metadata(actor_data)
     {
-      actor_type: actor_data['type'] || 'Person',
+      actor_type: ActorFetcher.actor_type_of(actor_data['type']) || 'Person',
       discoverable: actor_data['discoverable'],
       manually_approves_followers: actor_data['manuallyApprovesFollowers'],
       raw_data: actor_data.to_json,

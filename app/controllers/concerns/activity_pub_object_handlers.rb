@@ -17,7 +17,8 @@ module ActivityPubObjectHandlers
 
     object_data = @activity['object']
 
-    if object_data['type'] == 'Person'
+    # プロフィールの更新は、Personに限らずアカウントの5種類すべて(botのServiceやGroupなど。Mastodonと同じ)
+    if ActorFetcher.actor_type?(object_data['type'])
       update_actor_profile(object_data)
     else
       update_object_content(object_data)
@@ -51,6 +52,10 @@ module ActivityPubObjectHandlers
       end
       update_attrs[:fields] = fields.to_json unless fields.empty?
     end
+
+    # アカウントの種類(botの切り替えで Person と Service が入れ替わる。Mastodonと同じく反映する)
+    actor_type = ActorFetcher.actor_type_of(object_data['type'])
+    update_attrs[:actor_type] = actor_type if actor_type
 
     # discoverable設定
     update_attrs[:discoverable] = object_data['discoverable'] if object_data.key?('discoverable')

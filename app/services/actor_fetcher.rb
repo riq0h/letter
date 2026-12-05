@@ -12,6 +12,19 @@ class ActorFetcher
   include ActorIdentityResolver
   include SsrfProtection
 
+  # アカウントとして受け入れるアクターの種類(Mastodonの ActivityPub::FetchRemoteActorService と同じ5種類)
+  ACTOR_TYPES = %w[Application Group Organization Person Service].freeze
+
+  # typeが配列で来ても、どれかが受け入れる種類ならアカウントとみなす
+  def self.actor_type?(type)
+    actor_type_of(type).present?
+  end
+
+  # 保存するアカウントの種類。typeが配列なら、受け入れる種類のうち最初のもの
+  def self.actor_type_of(type)
+    Array(type).find { |t| ACTOR_TYPES.include?(t) }
+  end
+
   def initialize
     @timeout = 15
   end
@@ -101,7 +114,7 @@ class ActorFetcher
   end
 
   def validate_actor_data(actor_data, expected_uri = nil)
-    unless actor_data['type']&.match?(/Person|Service|Organization|Group/)
+    unless self.class.actor_type?(actor_data['type'])
       raise ActivityPub::ActorFetchError,
             "Invalid actor type: #{actor_data['type']}"
     end
@@ -140,7 +153,7 @@ class ActorFetcher
       domain: domain,
       display_name: decode_actor_display_name(actor_data),
       note: decode_actor_note(actor_data),
-      actor_type: actor_data['type'],
+      actor_type: self.class.actor_type_of(actor_data['type']),
       inbox_url: actor_data['inbox'],
       outbox_url: actor_data['outbox'],
       followers_url: actor_data['followers'],

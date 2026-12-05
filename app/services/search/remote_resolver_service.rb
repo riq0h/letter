@@ -133,11 +133,9 @@ module Search
     end
 
     def create_actor_from_data(data)
-      allowed_types = %w[Person Service]
-      return nil unless allowed_types.include?(data['type'])
-
       existing_actor = Actor.find_by(ap_id: data['id'])
       return existing_actor if existing_actor
+      return nil unless ActorFetcher.actor_type?(data['type'])
 
       # ActorFetcherを使用してemoji処理も含めて作成
       actor_fetcher = ActorFetcher.new

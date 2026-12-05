@@ -40,7 +40,7 @@ module AccountSerializer
       # 自動のアカウント(Mastodonと同じくServiceとApplication)
       bot: %w[Service Application].include?(account.actor_type),
       discoverable: account.discoverable || false,
-      group: false,
+      group: account.actor_type == 'Group',
       created_at: account.created_at.iso8601,
       note: format_text_for_api(account.note || ''),
       url: account.public_url || account.ap_id || '',
