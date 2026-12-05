@@ -572,10 +572,11 @@ RSpec.describe WebPushDelivery do
       expect(WebPushSubscription.exists?(subscription.id)).to be false
     end
 
-    it 'keeps the subscription when the push service is only busy' do
+    it 'keeps the subscription and reports a temporary failure when the push service is only busy' do
       allow(OutboundHttp).to receive(:request).and_return(push_response(429, 'Too Many Requests'))
 
-      expect(described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')).to be false
+      expect { described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body') }
+        .to raise_error(WebPushDelivery::TemporaryFailure, /429/)
       expect(WebPushSubscription.exists?(subscription.id)).to be true
     end
   end

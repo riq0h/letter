@@ -11,6 +11,23 @@ class WebPushDelivery
   PUSH_OPEN_TIMEOUT = 10
   PUSH_READ_TIMEOUT = 20
   PUSH_RESPONSE_BODY_LIMIT = 4.kilobytes
+  # プッシュサービスに届かなかった、または応答を受け取れなかったとみなす失敗
+  NETWORK_ERRORS = [Timeout::Error, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError,
+                    Net::ProtocolError, Net::HTTPBadResponse].freeze
+  # Retry-After を付けて返されうる応答(RFC 9110)
+  RETRY_AFTER_CODES = [429, 503].freeze
+
+  # 時間を置けば送れる見込みのある失敗(5xx・408・429・接続の失敗)。
+  # 送り直すかどうかは呼び出し側(SendWebPushNotificationJob)が決める
+  class TemporaryFailure < StandardError
+    # プッシュサービスが Retry-After で指定した待ち時間(秒)。指定が無ければ nil
+    attr_reader :retry_after
+
+    def initialize(message, retry_after: nil)
+      super(message)
+      @retry_after = retry_after
+    end
+  end
 
   def self.deliver_to_actor(actor, notification_type, title, body, options = {})
     return unless actor&.web_push_subscriptions&.any?
@@ -41,6 +58,8 @@ class WebPushDelivery
     end
   end
 
+  # プッシュサービスの応答まで進めば true(4xxで購読を消したときを含む)、鍵が無効・暗号化の失敗などで
+  # 送れなければ false を返す。一時的な失敗は TemporaryFailure を上げる
   def self.deliver_to_subscription(subscription, notification_type, title, body, options = {})
     return false unless vapid_keys_configured?
 
@@ -203,6 +222,11 @@ class WebPushDelivery
     rescue ArgumentError, OpenSSL::PKey::ECError => e
       Rails.logger.error "🔐 Encryption error for #{subscription.actor.username}: #{e.message}"
       false
+    rescue TemporaryFailure
+      raise
+    rescue *NETWORK_ERRORS => e
+      Rails.logger.warn "📱 WebPush connection failed for #{subscription.actor.username}: #{e.class}: #{e.message}"
+      raise TemporaryFailure, "#{e.class}: #{e.message}"
     rescue StandardError => e
       handle_push_error(subscription, e)
     end
@@ -259,7 +283,8 @@ class WebPushDelivery
 
     def handle_push_response(subscription, response)
       if (200...300).cover?(response.code.to_i)
-        Rails.logger.info "✅ WebPush notification sent successfully (HTTP #{response.code}) for #{subscription.actor.username}"
+        # プッシュサービスが受け付けたというだけで、端末に届いたとは限らない
+        Rails.logger.info "✅ WebPush notification accepted by push service (HTTP #{response.code}) for #{subscription.actor.username}"
         return
       end
 
@@ -269,13 +294,26 @@ class WebPushDelivery
         return
       end
 
-      Rails.logger.error "❌ WebPush notification failed (HTTP #{response.code}): #{response.message} for #{subscription.actor.username}"
-      Rails.logger.error "Response body: #{response.body}" if response.body.present?
-      raise "HTTP #{response.code}: #{response.message}"
+      Rails.logger.warn "📱 WebPush notification failed temporarily (HTTP #{response.code}): #{response.message} for #{subscription.actor.username}"
+      Rails.logger.warn "Response body: #{response.body}" if response.body.present?
+      raise TemporaryFailure.new("HTTP #{response.code}: #{response.message}", retry_after: retry_after_seconds(response))
+    end
+
+    # Retry-After(秒数または日時)を、今からの秒数にする。読めなければ nil
+    def retry_after_seconds(response)
+      return nil unless RETRY_AFTER_CODES.include?(response.code.to_i)
+
+      value = response.headers['Retry-After'].to_s.strip
+      return nil if value.empty?
+      return value.to_i if value.match?(/\A\d+\z/)
+
+      [(Time.httpdate(value) - Time.current).ceil, 0].max
+    rescue ArgumentError
+      nil
     end
 
     # 送信先が4xxを返したら、その購読はもう使えないとみなす(Mastodonと同じ)。
-    # タイムアウト(408)と送りすぎ(429)は一時的なものなので残す
+    # タイムアウト(408)と送りすぎ(429)は一時的なものなので残し、5xxと同じく送り直しの対象にする
     def subscription_rejected?(code)
       (400..499).cover?(code) && [408, 429].exclude?(code)
     end
