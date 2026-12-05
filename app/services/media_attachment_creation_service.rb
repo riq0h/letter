@@ -83,6 +83,8 @@ class MediaAttachmentCreationService
     media_attachment
   end
 
+  # 解析の結果は、寸法とblurhashを列に、サムネイルを添付に入れる。metadata列には入れない
+  # (metadata列は注目点など、後から付ける値のためのもの)
   def create_media_attachment_record_with_active_storage(file, file_info, metadata)
     attrs = {
       file_name: file_info[:filename],
@@ -93,7 +95,6 @@ class MediaAttachmentCreationService
       height: metadata[:height],
       blurhash: metadata[:blurhash],
       description: description,
-      metadata: metadata.to_json,
       processed: true
     }
 
@@ -190,7 +191,7 @@ class MediaAttachmentCreationService
     extract_video_info_with_ffprobe(path.to_s)
   rescue StandardError => e
     Rails.logger.warn "Failed to extract video metadata: #{e.message}"
-    { width: 0, height: 0, blurhash: nil }
+    {}
   end
 
   def extract_video_info_with_ffprobe(file_path)
@@ -201,20 +202,21 @@ class MediaAttachmentCreationService
       parse_video_info(stdout, file_path)
     else
       Rails.logger.warn "Failed to extract video metadata with ffprobe: #{stderr}"
-      { width: 0, height: 0, blurhash: nil }
+      {}
     end
   end
 
+  # 寸法が分からないときは、幅・高さを空(nil)のままにする(0は寸法として保存しない)
   def parse_video_info(json_output, file_path)
     require 'json'
 
     info = JSON.parse(json_output)
     video_stream = info['streams'].find { |stream| stream['codec_type'] == 'video' }
 
-    return { width: 0, height: 0, blurhash: nil } unless video_stream
+    return {} unless video_stream
 
-    width = video_stream['width'].to_i
-    height = video_stream['height'].to_i
+    width = dimension(video_stream['width'])
+    height = dimension(video_stream['height'])
     # スマートフォンの縦動画は、横長の映像に回転の情報を付けて記録される。再生される向きの幅と高さにする
     # (Mastodonの VideoMetadataExtractor と同じ)。サムネイルはffmpegが回転させて切り出すので、向きがそろう
     width, height = height, width if rotated_sideways?(video_stream)
@@ -222,6 +224,11 @@ class MediaAttachmentCreationService
     blurhash, thumbnail_path = extract_blurhash_and_thumbnail(file_path, duration)
 
     { width: width, height: height, blurhash: blurhash, thumbnail_path: thumbnail_path }
+  end
+
+  def dimension(value)
+    number = value.to_i
+    number.positive? ? number : nil
   end
 
   # 回転が90度か270度なら、幅と高さが入れ替わって再生される。FFmpeg 7はside_data_listに、

@@ -35,6 +35,15 @@ RSpec.describe 'MediaAttachment meta.focus' do
       expect(result).not_to have_key(:focus)
     end
 
+    # 寸法の分からない添付(解析できなかった動画など)には、幅0・高さ0の寸法を出さない
+    it 'omits the size when the width and height are not known' do
+      [[0, 0], [nil, nil], [640, 0]].each do |width, height|
+        media = create(:media_attachment, :video, width: width, height: height, metadata: nil)
+
+        expect(controller_instance.send(:build_media_meta, media)).to be_nil
+      end
+    end
+
     it 'handles focusX/focusY key format' do
       media = create(:media_attachment, metadata: { focusX: 0.0, focusY: 1.0 }.to_json)
 

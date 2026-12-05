@@ -14,8 +14,9 @@ module ActivityBuilders
           'url' => attachment.url,
           # 代替テキストが無ければnameを付けない(ファイル名を代替テキストとして送らない。Mastodonと同じ)
           'name' => attachment.description.presence,
-          'width' => attachment.width,
-          'height' => attachment.height,
+          # 寸法が分からないときは載せない(値が無ければ載せないのはMastodonと同じ。0で保存された添付も分からないものとして扱う)
+          'width' => known_dimension(attachment.width),
+          'height' => known_dimension(attachment.height),
           'blurhash' => attachment.blurhash
         }
 
@@ -28,6 +29,10 @@ module ActivityBuilders
     end
 
     private
+
+    def known_dimension(value)
+      value if value.to_i.positive?
+    end
 
     def extract_focal_point(attachment)
       return nil if attachment.metadata.blank?

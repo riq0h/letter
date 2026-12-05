@@ -41,6 +41,19 @@ RSpec.describe ActivityBuilders::AttachmentBuilder do
       expect(result.first).not_to have_key('focalPoint')
     end
 
+    it 'sends the width and height when they are known' do
+      create(:media_attachment, actor: actor, object: status, width: 640, height: 480)
+
+      expect(described_class.new(status).build.first).to include('width' => 640, 'height' => 480)
+    end
+
+    # 0で保存された寸法は、分からないものとして載せない(幅0・高さ0は送らない)
+    it 'omits the width and height when they are not known' do
+      create(:media_attachment, :video, actor: actor, object: status, width: 0, height: 0)
+
+      expect(described_class.new(status).build.first.keys).not_to include('width', 'height')
+    end
+
     it 'sends the description as the alt text' do
       create(:media_attachment, actor: actor, object: status, description: 'A cat on a sofa',
                                 file_name: 'IMG_20261201_083015.jpg')
