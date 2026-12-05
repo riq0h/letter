@@ -43,13 +43,4 @@ RSpec.describe 'Job retry intervals' do # rubocop:disable RSpec/DescribeClass
 
     it_behaves_like 'a job retried after a temporary failure', Net::ReadTimeout
   end
-
-  describe RemoteImageCacheJob do
-    let(:job_class) { described_class }
-    let(:arguments) { [42] }
-
-    before { allow(MediaAttachment).to receive(:find_by).with(id: 42).and_raise(Errno::ECONNREFUSED) }
-
-    it_behaves_like 'a job retried after a temporary failure', Errno::ECONNREFUSED
-  end
 end

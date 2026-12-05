@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'vips'
-require 'net/http'
 require 'digest'
 
 class ActorImageProcessor
@@ -204,18 +203,10 @@ class ActorImageProcessor
     return false if url.blank?
     return false unless validate_url_for_ssrf!(url)
 
-    uri = URI(url)
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = true if uri.scheme == 'https'
-    http.open_timeout = 3
-    http.read_timeout = 5
-
-    request = Net::HTTP::Head.new(uri)
-    request['User-Agent'] = InstanceConfig.user_agent(:web)
-
-    response = http.request(request)
+    response = OutboundHttp.request(:head, url, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
+                                                open_timeout: 3, read_timeout: 5)
     # 2xx (成功) または 3xx (リダイレクト) を有効とみなす
-    (200..399).cover?(response.code.to_i)
+    (200..399).cover?(response.code)
   rescue StandardError => e
     Rails.logger.warn "Failed to check remote image accessibility for #{url}: #{e.message}"
     false

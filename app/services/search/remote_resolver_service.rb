@@ -250,18 +250,10 @@ module Search
         url = "https://#{domain}/api/v1/directory"
         return [] unless validate_url_for_ssrf!(url)
 
-        uri = URI(url)
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = true
-        http.read_timeout = 5
-        http.open_timeout = 3
-
-        request = Net::HTTP::Get.new(uri.path)
-        request['Accept'] = 'application/json'
-        request['User-Agent'] = InstanceConfig.user_agent(:activitypub)
-
-        response = http.request(request)
-        return [] unless response.code == '200'
+        response = OutboundHttp.get(url, headers: { 'Accept' => 'application/json',
+                                                    'User-Agent' => InstanceConfig.user_agent(:activitypub) },
+                                         open_timeout: 3, read_timeout: 5)
+        return [] unless response.code == 200
 
         directory_data = JSON.parse(response.body)
         return [] unless directory_data.is_a?(Array)

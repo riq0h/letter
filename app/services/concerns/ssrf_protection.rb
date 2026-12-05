@@ -108,13 +108,13 @@ module SsrfProtection
   # (Mastodonと同じ)。各段の接続は、確かめたアドレスそのものへ行う(OutboundHttp)。
   # 確かめられないURLに当たったとき、転送が多すぎるときはnilを返す。
   # 本文が max_body_size を超えると OutboundHttp::BodyTooLargeError(truncate: true なら読めた分を返す)
-  def ssrf_safe_get(url, headers: {}, timeout: OutboundHttp::READ_TIMEOUT, **)
+  def ssrf_safe_get(url, headers: {}, timeout: OutboundHttp::READ_TIMEOUT, open_timeout: timeout, **)
     current = url.to_s
 
     (SAFE_GET_MAX_REDIRECTS + 1).times do
       return nil unless validate_url_for_ssrf!(current)
 
-      response = OutboundHttp.get(current, headers: headers, open_timeout: timeout, read_timeout: timeout, **)
+      response = OutboundHttp.get(current, headers: headers, open_timeout: open_timeout, read_timeout: timeout, **)
       location = response.headers['location'] if REDIRECT_STATUSES.include?(response.code)
       return response if location.blank?
 

@@ -89,4 +89,68 @@ RSpec.describe RemoteMediaDownloadJob do
     expect(described_class.concurrency_limit).to eq(1)
     expect(described_class.new(42).concurrency_key).to end_with('42')
   end
+
+  describe 'downloading' do
+    let(:downloader) { described_class.new }
+    let(:url) { 'https://files.remote.example/media/clip.mp4' }
+
+    before { allow(downloader).to receive(:validate_url_for_ssrf!).and_return(true) }
+
+    it 'writes the file to a temporary file through the common client, with a size limit and no HEAD request' do
+      allow(OutboundHttp).to receive(:get) do |_url, **options|
+        options[:to].write('video bytes')
+        OutboundHttp::Response.new(code: 200)
+      end
+      allow(OutboundHttp).to receive(:request).and_call_original
+
+      tempfile = downloader.send(:download_to_tempfile, url, 300.megabytes)
+
+      expect(tempfile.read).to eq('video bytes')
+      expect(OutboundHttp).to have_received(:get).once
+                                                 .with(url, hash_including(headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
+                                                                           open_timeout: 10, read_timeout: 60, max_body_size: 300.megabytes))
+      expect(OutboundHttp).not_to have_received(:request)
+    ensure
+      tempfile&.close!
+    end
+
+    it 'follows a redirect, checking the address of every hop' do
+      moved = 'https://cdn.remote.example/clip.mp4'
+      allow(OutboundHttp).to receive(:get).with(url, anything)
+                                          .and_return(OutboundHttp::Response.new(code: 302, headers: { 'Location' => moved }))
+      allow(OutboundHttp).to receive(:get).with(moved, anything) do |_url, **options|
+        options[:to].write('moved bytes')
+        OutboundHttp::Response.new(code: 200)
+      end
+
+      tempfile = downloader.send(:download_to_tempfile, url, 300.megabytes)
+
+      expect(tempfile.read).to eq('moved bytes')
+      expect(downloader).to have_received(:validate_url_for_ssrf!).with(moved)
+    ensure
+      tempfile&.close!
+    end
+
+    it 'gives up on a file over the limit' do
+      allow(OutboundHttp).to receive(:get).and_raise(OutboundHttp::BodyTooLargeError, 'Body size exceeds limit')
+
+      expect(downloader.send(:download_to_tempfile, url, 30.megabytes)).to be_nil
+    end
+
+    it 'gives up when the server answers with an error' do
+      allow(OutboundHttp).to receive(:get).and_return(OutboundHttp::Response.new(code: 404, body: 'not found'))
+
+      expect(downloader.send(:download_to_tempfile, url, 30.megabytes)).to be_nil
+    end
+
+    it 'allows audio the same size as video' do
+      audio = create(:media_attachment, media_type: 'audio', content_type: 'audio/mpeg', file_name: 'talk.mp3',
+                                        remote_url: 'https://files.remote.example/media/talk.mp3')
+      allow(downloader).to receive(:download_to_tempfile).and_return(nil)
+
+      downloader.perform(audio.id)
+
+      expect(downloader).to have_received(:download_to_tempfile).with(audio.remote_url, described_class::MAX_VIDEO_SIZE)
+    end
+  end
 end

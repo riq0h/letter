@@ -23,7 +23,7 @@ RSpec.describe 'Profile updates that change the avatar and header', type: :reque
   before do
     allow(HttpSignatureVerifier).to receive(:new).and_return(verifier)
     allow_any_instance_of(ActorCreationService).to receive(:validate_url_for_ssrf!).and_return(true)
-    allow(Net::HTTP).to receive(:start).and_raise(Errno::ECONNREFUSED)
+    allow(OutboundHttp).to receive(:get).and_raise(Errno::ECONNREFUSED)
   end
 
   %w[/inbox personal].each do |inbox|
@@ -35,7 +35,7 @@ RSpec.describe 'Profile updates that change the avatar and header', type: :reque
 
       expect(response).to have_http_status(:accepted)
       expect(remote.reload.display_name).to eq('New name')
-      expect(Net::HTTP).not_to have_received(:start)
+      expect(OutboundHttp).not_to have_received(:get)
     end
   end
 end

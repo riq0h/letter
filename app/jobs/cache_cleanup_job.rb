@@ -8,6 +8,8 @@ class CacheCleanupJob < ApplicationJob
   # (R2削除は1件約0.5秒)、通常は1時間以内に終わる量にする。大量に溜まった場合も
   # 巨大な1回にならず、毎時の実行で1日程度かけて自動的に解消する
   MAX_MEDIA_PURGE_PER_RUN = 4_000
+  # どこにも添付されていないblobを、孤児とみなして消すまでの期間
+  ORPHANED_BLOB_AGE = 7.days
 
   # 長引いた回と次の回が並行して同じ行を削除しないよう、同時実行は1つまで
   # (後続は先行の完了まで待機。durationは1回の最長所要時間より長く)
@@ -53,7 +55,7 @@ class CacheCleanupJob < ApplicationJob
     # 添付なし かつ 7日超 の blob のみが対象なので、成功キャッシュ(添付あり)や作成中blobは安全。
     # 1回あたりの件数に上限を設け、溜まっていても毎時の実行で少しずつ消す
     orphaned_blobs = ActiveStorage::Blob
-                     .where(created_at: ...RemoteImageCacheService::CACHE_DURATION.ago)
+                     .where(created_at: ...ORPHANED_BLOB_AGE.ago)
                      .where('key LIKE ? OR key LIKE ? OR key NOT LIKE ?', 'img/%', 'cache/%', '%/%')
                      .left_joins(:attachments)
                      .where(active_storage_attachments: { id: nil })

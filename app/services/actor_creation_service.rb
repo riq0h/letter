@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'net/http'
 require 'stringio'
 
 # リモートアクターの作成を担当するサービス
@@ -11,8 +10,6 @@ class ActorCreationService
 
   # アバター・ヘッダーとして取り込む画像の大きさの上限(Mastodonの8MBの2倍)
   MAX_IMAGE_SIZE = 16.megabytes
-  # 画像の取得で送るリクエストの数(転送を2回まで追う)
-  MAX_IMAGE_REQUESTS = 3
   # 添付の名前と、アカウントの文書でそのURLを持つ項目
   IMAGE_FIELDS = { avatar: 'icon', header: 'image' }.freeze
 
@@ -125,52 +122,13 @@ class ActorCreationService
   end
 
   # 画像を取りに行き、[本文, Content-Type] を返す。転送は、各段のURLを確かめながら追う。
-  # 取れなかったときや、大きさが上限を超えるときはnil
+  # 取れなかったときはnil。大きさが上限を超えると OutboundHttp::BodyTooLargeError(時間では打ち切らない)
   def download_image(image_url)
-    url = image_url
-    MAX_IMAGE_REQUESTS.times do
-      return nil unless validate_url_for_ssrf!(url)
+    response = ssrf_safe_get(image_url, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
+                                        open_timeout: 5, timeout: 10, max_body_size: MAX_IMAGE_SIZE)
+    return nil unless response&.success?
 
-      result = request_image(url)
-      return nil unless result
-      return result[:image] if result[:image]
-
-      url = result[:redirect]
-    end
-    nil
-  end
-
-  # 転送や失敗の応答の本文は読まずに接続を閉じる
-  def request_image(url)
-    uri = URI(url)
-    Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 5, read_timeout: 10) do |http|
-      request = Net::HTTP::Get.new(uri)
-      request['User-Agent'] = InstanceConfig.user_agent(:web)
-      http.request(request) do |response|
-        case response
-        when Net::HTTPSuccess
-          body = read_image_body(response)
-          return body && { image: [body, response['content-type']] }
-        when Net::HTTPRedirection
-          location = response['location']
-          return location.present? ? { redirect: URI.join(uri, location).to_s } : nil
-        else
-          return nil
-        end
-      end
-    end
-  end
-
-  # 本文を上限まで読む。Content-Lengthか、読んだ量が上限を超えればnil(時間では打ち切らない)
-  def read_image_body(response)
-    return nil if response.content_length.to_i > MAX_IMAGE_SIZE
-
-    body = ''.b
-    response.read_body do |chunk|
-      body << chunk
-      return nil if body.bytesize > MAX_IMAGE_SIZE
-    end
-    body
+    [response.body, response.headers['content-type']]
   end
 
   def add_extension_if_needed(filename, content_type)

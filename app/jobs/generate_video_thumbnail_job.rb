@@ -2,6 +2,10 @@
 
 class GenerateVideoThumbnailJob < ApplicationJob
   include BlobStorage
+  include SsrfProtection
+
+  # 他サーバから取るサムネイルの大きさの上限(Mastodonの16MBの2倍)
+  MAX_THUMBNAIL_SIZE = 32.megabytes
 
   queue_as :default
 
@@ -43,14 +47,8 @@ class GenerateVideoThumbnailJob < ApplicationJob
   end
 
   def extract_frame_from_local_video(media_attachment)
-    input_file = Tempfile.new(['input_video', File.extname(media_attachment.file_name)])
-    input_file.binmode
-    input_file.write(media_attachment.file.download)
-    input_file.close
-
-    extract_frame_with_ffmpeg(input_file.path)
-  ensure
-    input_file&.unlink
+    # 動画をメモリに載せず、一時ファイルへ落としてから渡す
+    media_attachment.file.open { |input_file| extract_frame_with_ffmpeg(input_file.path) }
   end
 
   def extract_frame_with_ffmpeg(input_path)
@@ -75,9 +73,9 @@ class GenerateVideoThumbnailJob < ApplicationJob
     return nil unless did.present? && cid.present?
 
     thumbnail_url = "https://video.bsky.app/watch/#{CGI.escape(did)}/#{CGI.escape(cid)}/thumbnail.jpg"
-    response = HTTParty.get(thumbnail_url, timeout: 10, follow_redirects: true)
+    response = ssrf_safe_get(thumbnail_url, timeout: 10, max_body_size: MAX_THUMBNAIL_SIZE)
 
-    return nil unless response.success? && response.body.present?
+    return nil unless response&.success? && response.body.present?
 
     StringIO.new(response.body)
   rescue StandardError => e
