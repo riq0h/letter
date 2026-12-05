@@ -31,6 +31,17 @@ RSpec.describe ProcessAccountMoveJob do
     expect(Follow.exists?(actor: me, target_actor: old)).to be false
   end
 
+  it "keeps the old account's posts in the home timeline (as Mastodon does)" do
+    follow!(me, old)
+    target
+    post = create(:activity_pub_object, :note, actor: old)
+    HomeFeedManager.add_status(post)
+
+    described_class.perform_now(old.id, target_uri)
+
+    expect(HomeFeedEntry.where(object_id: post.id.to_s)).to exist
+  end
+
   it 'fetches a new account it has not seen before' do
     follow!(me, old)
     allow(fetcher).to receive(:fetch_and_create).with(target_uri) { target }

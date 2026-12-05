@@ -14,6 +14,7 @@ class Reblog < ApplicationRecord
   after_create :create_notification_for_reblog
   # ブーストを取り消したら、タイムラインからも消えるよう配る(Streaming::Hub)
   after_commit :publish_deletion_to_streaming, on: :destroy
+  after_commit :remove_from_home_feed, on: :destroy
 
   # created_atとidからSnowflake互換IDを導出する
   # タイムスタンプ部分はcreated_at、シーケンス部分はid % 65536
@@ -27,5 +28,9 @@ class Reblog < ApplicationRecord
 
   def publish_deletion_to_streaming
     StreamingEvent.publish_delete(timeline_id, public_visibility: false)
+  end
+
+  def remove_from_home_feed
+    HomeFeedManager.remove_reblog(id)
   end
 end

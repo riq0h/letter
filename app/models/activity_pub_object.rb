@@ -81,6 +81,8 @@ class ActivityPubObject < ApplicationRecord
   # ストリーミングで配る(Streaming::Hub)
   after_commit :publish_creation_to_streaming, on: :create, if: :timeline_status?
   after_commit :publish_deletion_to_streaming, on: :destroy, if: -> { %w[Note Question].include?(object_type) }
+  # 投稿を消したら、ホームのエントリ(ブーストされた分も)を消す
+  after_commit :remove_from_home_feed, on: :destroy
 
   # === URL生成メソッド ===
   def public_url
@@ -350,6 +352,10 @@ class ActivityPubObject < ApplicationRecord
 
   def publish_deletion_to_streaming
     StreamingEvent.publish_delete(id, public_visibility: visibility == 'public')
+  end
+
+  def remove_from_home_feed
+    HomeFeedManager.remove_by_object(id)
   end
 
   # === ActivityPub ヘルパーメソッド ===

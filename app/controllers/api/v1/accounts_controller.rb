@@ -64,6 +64,8 @@ module Api
                               .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }],
                                         actor: { avatar_attachment: :blob, header_attachment: :blob })
                               .order(created_at: :desc)
+            # 他人のプロフィールでは、ブロック・ミュート中の相手の投稿のブーストを出さない(Mastodonと同じ)
+            reblogs = UserTimelineQuery.new(current_user).exclude_hidden_reblogs(reblogs) if current_user && current_user != @account
             reblogs = apply_reblog_pagination_filters(reblogs, service_params).limit(limit_param)
             statuses = MergedTimeline.merge(statuses, reblogs, limit_param).to_a
           end

@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class HomeFeedManager
+  # フォローしたときにホームへ入れる、相手の最近の投稿とブーストを合わせた数(Mastodonは合わせて200件。方針どおり約2倍)
+  MERGE_LIMIT = 400
+
   class << self
     def add_status(object)
       return unless eligible_status?(object)
@@ -41,6 +44,22 @@ class HomeFeedManager
       HomeFeedEntry.where(reblog_id: reblog_id).delete_all
     rescue StandardError => e
       Rails.logger.warn "[HomeFeed] Failed to remove reblog #{reblog_id}: #{e.message}"
+    end
+
+    # フォローした相手の最近の投稿とブーストを、合わせて新しい順に MERGE_LIMIT 件まで入れる
+    # (Mastodonの merge_into_home と同じ)。ホームに MERGE_LIMIT 件以上あるときは、ホームにある最も古い
+    # エントリより新しいものだけを入れる。ホームを作っていない(空の)ときは何もしない
+    def merge_actor(actor_id)
+      return unless populated?
+      return unless followed_actor_ids.include?(actor_id)
+
+      oldest = HomeFeedEntry.count >= MERGE_LIMIT ? HomeFeedEntry.minimum(:sort_id).to_i : 0
+      entries = (recent_status_entries(actor_id) + recent_reblog_entries(actor_id))
+                .max_by(MERGE_LIMIT) { |entry| entry[:sort_id].to_i }
+                .select { |entry| entry[:sort_id].to_i >= oldest }
+      HomeFeedEntry.insert_all(entries, unique_by: :sort_id) if entries.any?
+    rescue StandardError => e
+      Rails.logger.warn "[HomeFeed] Failed to merge actor #{actor_id}: #{e.message}"
     end
 
     def remove_by_actor(actor_id)
@@ -145,6 +164,26 @@ class HomeFeedManager
                              actor_id: obj.actor_id, created_at: obj.created_at }
                          end
                          HomeFeedEntry.insert_all(entries, unique_by: :sort_id) if entries.any?
+      end
+    end
+
+    def recent_status_entries(actor_id)
+      ActivityPubObject.where(actor_id: actor_id, object_type: %w[Note Question], is_pinned_only: false,
+                              visibility: %w[public unlisted private])
+                       .order(id: :desc).limit(MERGE_LIMIT)
+                       .pluck(:id, :created_at)
+                       .map do |id, created_at|
+                         { sort_id: id.to_s, object_id: id.to_s, reblog_id: nil, actor_id: actor_id, created_at: created_at }
+      end
+    end
+
+    def recent_reblog_entries(actor_id)
+      Reblog.joins(:object)
+            .where(actor_id: actor_id, objects: { visibility: %w[public unlisted] })
+            .order(created_at: :desc).limit(MERGE_LIMIT)
+            .map do |reblog|
+              { sort_id: reblog.timeline_id, object_id: reblog.object_id.to_s, reblog_id: reblog.id,
+                actor_id: actor_id, created_at: reblog.created_at }
       end
     end
 

@@ -24,12 +24,18 @@ class Follow < ApplicationRecord
   scope :for_actor, ->(actor) { where(actor: actor) }
   scope :targeting_actor, ->(actor) { where(target_actor: actor) }
 
+  # 移行(Move)で旧アカウントのフォローを外すときは、ホームに旧アカウントの投稿を残す
+  # (Mastodonの UnfollowService の skip_unmerge と同じ)
+  attr_accessor :keep_home_feed
+
   # === コールバック ===
   before_validation :set_defaults, on: :create
   after_create :send_follow_activity, if: :should_send_follow_activity?
   after_create :update_follower_counts, if: :accepted?
   after_update :update_follower_counts, if: :saved_change_to_accepted?
   after_destroy :update_follower_counts_on_destroy
+  after_commit :merge_into_home_feed, on: %i[create update], if: :merge_into_home_feed?
+  after_commit :remove_from_home_feed, on: :destroy, if: :remove_from_home_feed?
 
   # === 状態管理メソッド ===
 
@@ -173,6 +179,25 @@ class Follow < ApplicationRecord
     target_actor_record.update_followers_count!
   rescue StandardError => e
     Rails.logger.error "Failed to sync follower counts: #{e.message}"
+  end
+
+  # フォローが成立したら、相手の最近の投稿とブーストをホームに入れる(Mastodonの MergeWorker と同じ)
+  def merge_into_home_feed
+    MergeHomeFeedJob.perform_later(target_actor_id)
+  end
+
+  def merge_into_home_feed?
+    accepted? && (previously_new_record? || saved_change_to_accepted?) && Actor.exists?(id: actor_id, local: true)
+  end
+
+  # フォローをやめた相手の投稿とブーストを、ホームから外す(Mastodonの unmerge_from_home と同じ)。
+  # 自分で外したときだけでなく、ブロックや相手のRejectで外れたときも同じ
+  def remove_from_home_feed
+    HomeFeedManager.remove_by_actor(target_actor_id)
+  end
+
+  def remove_from_home_feed?
+    accepted? && !keep_home_feed && Actor.exists?(id: actor_id, local: true)
   end
 
   # 相手のサーバにフォローを断ったことを伝える(相手側のフォローも外れる)

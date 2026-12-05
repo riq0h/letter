@@ -13,6 +13,23 @@ class UserTimelineQuery
     exclude_unwanted_replies(query)
   end
 
+  # ブーストのうち、元の投稿の作者をブロック・ミュート・ドメインブロックしているものを除く
+  # (MastodonのFeedManager#filter_from_homeとAccountStatusesFilterと同じ)。relationはobjectsを結合しておくこと
+  def exclude_hidden_reblogs(relation)
+    hidden_ids = blocked_actor_ids + muted_actor_ids
+    relation = relation.where.not(objects: { actor_id: hidden_ids }) if hidden_ids.any?
+    return relation unless blocked_domains.any?
+
+    relation.where.not(objects: { actor_id: Actor.where(domain: blocked_domains).select(:id) })
+  end
+
+  # 読み込み済みの投稿の作者を、ブロック・ミュート・ドメインブロックで隠すか
+  def hidden_author?(actor)
+    return false unless actor
+
+    blocked_actor_ids.include?(actor.id) || muted_actor_ids.include?(actor.id) || blocked_domains.include?(actor.domain)
+  end
+
   private
 
   attr_reader :user

@@ -124,7 +124,9 @@ class TimelineQuery
 
   # ストリーミング用: 投稿がホームに(ブーストされた形も含めて)出ているか
   def home_feed_includes?(status_id)
-    visible_feed_entries.exists?(object_id: status_id.to_s)
+    return false unless visible_feed_entries.exists?(object_id: status_id.to_s)
+
+    !timeline_filter.hidden_author?(ActivityPubObject.find_by(id: status_id)&.actor)
   end
 
   private
@@ -133,6 +135,10 @@ class TimelineQuery
 
   def limit
     params[:limit] || 20
+  end
+
+  def timeline_filter
+    @timeline_filter ||= UserTimelineQuery.new(user)
   end
 
   def local_only?
@@ -174,6 +180,7 @@ class TimelineQuery
                                        { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
                               actor: { avatar_attachment: :blob, header_attachment: :blob })
                     .order('reblogs.created_at DESC')
+    reblogs = timeline_filter.exclude_hidden_reblogs(reblogs)
     apply_reblog_pagination_filters(reblogs).limit(limit * 2)
   end
 
@@ -247,14 +254,16 @@ class TimelineQuery
     return [] if entries.empty?
 
     reblog_ids = entries.map(&:reblog_id)
-    Reblog.joins(:actor, :object)
-          .includes(object: [{ actor: { avatar_attachment: :blob, header_attachment: :blob } },
-                             { media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } },
-                             :poll, :tags,
-                             { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
-                    actor: { avatar_attachment: :blob, header_attachment: :blob })
-          .where(id: reblog_ids)
-          .to_a
+    reblogs = Reblog.joins(:actor, :object)
+                    .includes(object: [{ actor: { avatar_attachment: :blob, header_attachment: :blob } },
+                                       { media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } },
+                                       :poll, :tags,
+                                       { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
+                              actor: { avatar_attachment: :blob, header_attachment: :blob })
+                    .where(id: reblog_ids)
+                    .to_a
+    # エントリはブーストした人で絞り込んでいるので、元の投稿の作者はここで除く
+    reblogs.reject { |reblog| timeline_filter.hidden_author?(reblog.object.actor) }
   end
 
   def apply_ruby_filters(statuses, user)
