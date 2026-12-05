@@ -31,7 +31,7 @@ RSpec.describe 'Removing followers', type: :request do
     request = create(:follow, actor: follower, target_actor: user, accepted: false)
 
     expect do
-      post "/api/v1/follow_requests/#{request.id}/reject", headers: auth
+      post "/api/v1/follow_requests/#{follower.id}/reject", headers: auth
     end.to have_enqueued_job(SendRejectFollowJob).with(user.id, follower.id, request.follow_activity_ap_id)
 
     expect(Follow.exists?(request.id)).to be false
