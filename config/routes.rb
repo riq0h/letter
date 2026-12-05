@@ -47,8 +47,10 @@ Rails.application.routes.draw do
   # キャッチオールルート（最後に配置）
   # ================================
 
-  # 404エラー用のキャッチオールルート（Active Storageパスは除外）
+  # 404エラー用のキャッチオールルート。Active Storageは、ファイルの配信(GET/HEAD)だけを通す。
+  # 直接アップロード(POST direct_uploads)とディスクへの書き込み(PUT disk)はアプリが使っておらず、
+  # 開けておくと誰でも公開ストレージにファイルを置けるので、ここで404にする
   match '*path', to: 'errors#not_found', via: :all, constraints: lambda { |req|
-    !req.path.start_with?('/rails/active_storage')
+    !(req.path.start_with?('/rails/active_storage') && (req.get? || req.head?))
   }
 end
