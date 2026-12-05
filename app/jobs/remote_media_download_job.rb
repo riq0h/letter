@@ -6,6 +6,8 @@ class RemoteMediaDownloadJob < ApplicationJob
   include SsrfProtection
 
   queue_as :default
+  # 同じメディアのジョブが重なると、同じファイルを2回取り込んで添付が2つできるので、1本ずつ流す
+  limits_concurrency to: 1, key: ->(media_attachment_id) { media_attachment_id }, duration: 1.hour
 
   MAX_VIDEO_SIZE = 300.megabytes
   MAX_IMAGE_SIZE = 30.megabytes
@@ -42,6 +44,14 @@ class RemoteMediaDownloadJob < ApplicationJob
         content_type: content_type,
         folder: 'cache'
       )
+
+      # 取り込んでいるあいだに、ほかの処理が先に添付していたり、添付自体が消えていたりすれば、
+      # こちらで取り込んだ分は捨てる
+      current = MediaAttachment.find_by(id: media.id)
+      if current.nil? || current.file.attached?
+        blob.purge
+        return
+      end
 
       media.file.attach(blob)
       media.update_columns(

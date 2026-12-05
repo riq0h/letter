@@ -51,4 +51,42 @@ RSpec.describe RemoteMediaDownloadJob do
     expect(job).not_to have_received(:download_to_tempfile)
     expect(media.reload.file).not_to be_attached
   end
+
+  it 'keeps the file another process attached while it was downloading' do
+    media = create(:media_attachment)
+    allow(job).to receive(:download_to_tempfile) do
+      MediaAttachment.find(media.id).file.attach(io: StringIO.new(image_data), filename: 'first.png',
+                                                 content_type: 'image/png')
+      Tempfile.new(['remote_media', '.bin'], binmode: true).tap do |file|
+        file.write(image_data)
+        file.rewind
+      end
+    end
+
+    job.perform(media.id)
+
+    expect(media.reload.file.filename.to_s).to eq('first.png')
+    expect(ActiveStorage::Attachment.where(record: media).count).to eq(1)
+    expect(ActiveStorage::Blob.count).to eq(1)
+  end
+
+  it 'discards the downloaded file when the media is deleted while downloading' do
+    media = create(:media_attachment)
+    allow(job).to receive(:download_to_tempfile) do
+      MediaAttachment.where(id: media.id).delete_all
+      Tempfile.new(['remote_media', '.bin'], binmode: true).tap do |file|
+        file.write(image_data)
+        file.rewind
+      end
+    end
+
+    job.perform(media.id)
+
+    expect(ActiveStorage::Blob.count).to eq(0)
+  end
+
+  it 'runs one job at a time for the same media' do
+    expect(described_class.concurrency_limit).to eq(1)
+    expect(described_class.new(42).concurrency_key).to end_with('42')
+  end
 end
