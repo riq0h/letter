@@ -21,7 +21,11 @@ module Api
         choices = parse_vote_choices
 
         if @poll.vote_for!(current_user, choices)
-          send_vote_activities(choices) if @poll.remote_poll?
+          if @poll.remote_poll?
+            send_vote_activities(choices)
+          else
+            @poll.distribute_tallies_later
+          end
           render json: serialize_poll_with_actor(@poll, current_user)
         else
           render_invalid_action('Invalid vote or poll expired')

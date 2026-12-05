@@ -355,16 +355,12 @@ RSpec.describe CreateActivityOrganizer do
           'id' => 'https://example.com/posts/reply',
           'type' => 'Note',
           'content' => 'This is a reply',
-          'inReplyTo' => 'https://example.com/posts/parent'
+          'inReplyTo' => 'https://example.com/posts/parent',
+          'to' => ['https://www.w3.org/ns/activitystreams#Public']
         }
       }
 
-      organizer = described_class.new(reply_activity, sender)
-      result = nil
-      # リプライ数の更新はUpdateReplyCountJob経由なので、ジョブを実行して検証する
-      perform_enqueued_jobs(only: UpdateReplyCountJob) do
-        result = organizer.call
-      end
+      result = described_class.new(reply_activity, sender).call
 
       expect(result).to be_success
       parent_object.reload

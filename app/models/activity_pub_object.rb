@@ -80,11 +80,14 @@ class ActivityPubObject < ApplicationRecord
   # 本文からメンション・タグを探してリンクにするのは、自分の投稿だけ。他サーバの投稿は本文を書き換えず、
   # メンション・タグは tag から記録する(RemoteMentionRecorder・RemoteHashtagRecorder)
   after_create :process_text_content, if: -> { local? && content.present? }
+  # 返信先の返信数(Mastodonの Status#increment_counter_caches / decrement_counter_caches と同じ)
+  after_create :increment_parent_replies_count, if: :counted_as_reply?
   after_update :process_text_content, if: -> { local? && saved_change_to_content? }
   # 削除を伝える宛先は、メンションが消える前に決める。has_manyのdependent: :destroyは宣言した時点で
   # before_destroyに登録されるので、prependでそれより先に走らせる
   before_destroy :capture_delete_inboxes, prepend: true, if: :deliver_deletion?
   after_destroy :create_delete_activity, if: :deliver_deletion?
+  after_destroy :decrement_parent_replies_count, if: :counted_as_reply?
   after_save :create_activity_if_needed, if: :local?
   # トランザクション完了後に実行するコールバック（DBロック保持時間を最小化）
   after_commit :enqueue_pending_activity_delivery, on: :create, if: :local?
@@ -239,6 +242,15 @@ class ActivityPubObject < ApplicationRecord
   # 内容は変えずに最新の状態をUpdateとして配送し直す(引用の承認が届いたときなど)
   def redistribute!
     create_update_activity if local?
+  end
+
+  # 投票の今の集計を、投稿を届けた相手と、投票した人のサーバへUpdateで配る
+  # (Mastodonの ActivityPub::DistributePollUpdateWorker と同じ)
+  def distribute_poll_update!
+    return unless local? && poll
+
+    inboxes = distribution_inboxes.concat(Actor.delivery_inboxes(poll.voters)).uniq
+    transaction { enqueue_send_activity(build_update_activity, inboxes) }
   end
 
   def root_conversation
@@ -641,6 +653,21 @@ class ActivityPubObject < ApplicationRecord
   end
 
   alias update_actor_posts_count_on_destroy update_actor_posts_count
+
+  # 返信数に数えるのは、公開・未収載の返信だけ(Mastodonの Status#distributable? と同じ)。
+  # フォロワー限定やDMの返信は、返信先の返信数から存在が分かってしまうので数えない
+  def counted_as_reply?
+    reply? && publicly_accessible?
+  end
+
+  def increment_parent_replies_count
+    ActivityPubObject.where(ap_id: in_reply_to_ap_id).update_counters(replies_count: 1)
+  end
+
+  def decrement_parent_replies_count
+    ActivityPubObject.where(ap_id: in_reply_to_ap_id).where('replies_count > 0')
+                     .update_all('replies_count = replies_count - 1')
+  end
 
   # Updateの記録を作って配送する
   def create_update_activity

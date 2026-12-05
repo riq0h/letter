@@ -112,7 +112,7 @@ RSpec.describe RemoteStatusImporter do
 
       object = nil
       expect { object = described_class.new(data, author).import! }
-        .to have_enqueued_job(UpdateReplyCountJob).with(parent.ap_id)
+        .to change { parent.reload.replies_count }.by(1)
 
       expect(object.tags.pluck(:name)).to eq(['letterpress'])
       expect(QuotePost.find_by(object: object, quoted_object: quoted)).to be_present

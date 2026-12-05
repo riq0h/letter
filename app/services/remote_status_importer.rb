@@ -103,8 +103,6 @@ class RemoteStatusImporter
 
   # 確定した後の処理
   def finish_import(object)
-    # 返信なら、返信先の返信数を増やす(MastodonのStatusも、取り込んだ経路によらず増やす)
-    UpdateReplyCountJob.perform_later(object.in_reply_to_ap_id) if object.in_reply_to_ap_id.present?
     HomeFeedManager.add_status(object) if realtime?(object.published_at)
     # 添付と引用を記録した後に予約する(添付か引用のある投稿では取りに行かない)
     LinkPreviewScheduler.schedule(object, @data)

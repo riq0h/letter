@@ -149,6 +149,7 @@ class CreateActivityOrganizer
       poll.poll_votes.create!(actor: voter, choice: choice_index)
       poll.save!
     end
+    poll.distribute_tallies_later
 
     Rails.logger.info "🗳️ Vote processed for poll #{poll.id}: #{choice_name}"
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e

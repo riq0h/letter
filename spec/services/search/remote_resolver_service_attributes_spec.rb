@@ -37,7 +37,7 @@ RSpec.describe Search::RemoteResolverService do
 
   it 'creates a poll the same way as a received one, closing time included' do
     ends_at = 3.hours.from_now.change(usec: 0)
-    question = note('type' => 'Question', 'endTime' => ends_at.iso8601, 'closed' => true,
+    question = note('type' => 'Question', 'endTime' => ends_at.iso8601, 'closed' => false,
                     'oneOf' => [{ 'type' => 'Note', 'name' => 'Yes', 'replies' => { 'totalItems' => 2 } },
                                 { 'type' => 'Note', 'name' => 'No', 'replies' => { 'totalItems' => 1 } }])
 
@@ -46,5 +46,25 @@ RSpec.describe Search::RemoteResolverService do
 
     expect(object.poll.expires_at).to eq(ends_at)
     expect(object.poll.option_titles).to eq(%w[Yes No])
+  end
+
+  it 'treats a poll marked closed without a time as closed now, like Mastodon' do
+    question = note('type' => 'Question', 'endTime' => 3.hours.from_now.iso8601, 'closed' => true,
+                    'oneOf' => [{ 'type' => 'Note', 'name' => 'Yes' }, { 'type' => 'Note', 'name' => 'No' }])
+
+    object = service.send(:create_remote_object, question)
+
+    expect(object.poll.expires_at).to be_within(5.seconds).of(Time.current)
+  end
+
+  it 'creates a poll without an end time when the document has none' do
+    question = note('type' => 'Question',
+                    'oneOf' => [{ 'type' => 'Note', 'name' => 'Yes' }, { 'type' => 'Note', 'name' => 'No' }])
+
+    object = nil
+    expect { object = service.send(:create_remote_object, question) }.not_to have_enqueued_job(PollExpirationNotifyJob)
+
+    expect(object.poll.expires_at).to be_nil
+    expect(object.poll).not_to be_expired
   end
 end

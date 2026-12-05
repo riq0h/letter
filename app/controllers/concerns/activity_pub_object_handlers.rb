@@ -180,11 +180,21 @@ module ActivityPubObjectHandlers
       option.merge('votes_count' => vote_counts[index] || 0)
     end
 
-    object.poll.update_columns(
+    # 締切も届いた文書に合わせる(締切のない投票が締め切られたときや、締切が変わったとき。
+    # Mastodonの ProcessStatusUpdateService#update_poll! と同じ)
+    poll = object.poll
+    previous_expires_at = poll.expires_at
+    poll.update_columns(
       options: updated_options,
       votes_count: vote_counts.sum,
-      voters_count: object_data['votersCount'] || vote_counts.sum
+      voters_count: object_data['votersCount'] || vote_counts.sum,
+      expires_at: Poll.expiry_from_activitypub(object_data)
     )
+    # すでに締め切った投票は、締切の値が変わっても通知のジョブを積み直さない
+    # (Mastodonの ProcessStatusUpdateService#queue_poll_notifications! と同じ)
+    if poll.expires_at.present? && poll.expires_at != previous_expires_at && !previous_expires_at&.past?
+      PollExpirationNotifyJob.set(wait_until: poll.expires_at).perform_later(poll.id)
+    end
 
     Rails.logger.info "📊 Poll updated with remote vote counts for object #{object.id}"
   end

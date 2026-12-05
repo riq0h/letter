@@ -5,19 +5,37 @@ class Poll < ApplicationRecord
   has_many :poll_votes, dependent: :destroy
   has_many :voters, through: :poll_votes, source: :actor
 
-  validates :expires_at, presence: true
+  # 締切が要るのは自分の投票だけ。他サーバの投票は、締切のないものも受け取る(Mastodonと同じ)
+  validates :expires_at, presence: true, unless: :remote_poll?
   validates :options, presence: true
   validate :validate_options_format
   validate :validate_expiry_time, on: :create
   validate :validate_not_expired_on_create, on: :create
 
   scope :expired, -> { where(expires_at: ...Time.current) }
-  scope :active, -> { where(expires_at: Time.current..) }
+  scope :active, -> { where(expires_at: nil).or(where(expires_at: Time.current..)) }
 
   before_save :calculate_vote_counts
 
+  # 他サーバの Question から締切を読む(Mastodonの ActivityPub::Parser::PollParser#expires_at と同じ)。
+  # closed が日時ならその日時、日時でない closed(true など)なら今、どちらも無ければ endTime。
+  # どれも無い(または日時として読めない)ときは nil で、締切のない投票になる
+  def self.expiry_from_activitypub(object_data)
+    closed = object_data['closed']
+    if closed.is_a?(String)
+      Time.zone.parse(closed)
+    elsif !closed.nil? && closed != false
+      Time.current
+    elsif object_data['endTime'].is_a?(String)
+      Time.zone.parse(object_data['endTime'])
+    end
+  rescue ArgumentError
+    nil
+  end
+
+  # 締切のない投票(expires_at が nil)は、締め切られない
   def expired?
-    expires_at < Time.current
+    expires_at.present? && expires_at < Time.current
   end
 
   def active?
@@ -87,7 +105,7 @@ class Poll < ApplicationRecord
   def to_mastodon_api
     {
       id: id.to_s,
-      expires_at: expires_at.iso8601,
+      expires_at: expires_at&.iso8601,
       expired: expired?,
       multiple: multiple,
       votes_count: total_votes_count,
@@ -97,6 +115,14 @@ class Poll < ApplicationRecord
       voted: false, # 現在のユーザに基づいてコントローラーで設定される
       own_votes: [] # 現在のユーザに基づいてコントローラーで設定される
     }
+  end
+
+  # 自分の投票に票が入ったら、新しい集計を少し後にまとめて配る。集計を隠す投票は、締め切るまで配らない
+  # (Mastodonの VoteService#distribute_poll! と同じ)
+  def distribute_tallies_later
+    return if remote_poll? || hide_totals
+
+    DistributePollUpdateJob.perform_debounced(object_id)
   end
 
   def total_votes_count

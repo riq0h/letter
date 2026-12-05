@@ -24,7 +24,12 @@ class PollExpirationNotifyJob < ApplicationJob
 
     # 通知を送信
     notify_local_voters!
-    notify_poll_owner! if @poll.object.actor.local?
+    return unless @poll.object.actor.local?
+
+    notify_poll_owner!
+    # 締め切った結果を、投稿を届けた相手と投票した人のサーバへ配る
+    # (Mastodonの PollExpirationNotifyWorker#notify_remote_voters_and_owner! と同じ)
+    DistributePollUpdateJob.perform_later(@poll.object_id)
   rescue ActiveRecord::RecordNotFound
     Rails.logger.warn "🗳️  Poll #{poll_id} not found, skipping expiration notification"
     true

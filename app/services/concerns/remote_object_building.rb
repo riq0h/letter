@@ -31,8 +31,8 @@ module RemoteObjectBuilding
     }
   end
 
-  # 投票を保存する。選択肢や締切が保存できない形の投票(選択肢が1つ、締切が日時として読めないなど)は、
-  # 投票だけを付けない(投稿は保存する)
+  # 投票を保存する。選択肢が保存できない形の投票(選択肢が1つなど)は、投票だけを付けない(投稿は保存する)。
+  # 締切が無いか、日時として読めないときは、締切のない投票として保存する(Poll.expiry_from_activitypub)
   def handle_poll(object, object_data)
     poll_options = object_data['oneOf'] || object_data['anyOf']
     return if poll_options.blank?
@@ -46,7 +46,7 @@ module RemoteObjectBuilding
     poll = Poll.create!(
       object: object,
       options: options,
-      expires_at: parse_poll_expiry(object_data),
+      expires_at: Poll.expiry_from_activitypub(object_data),
       multiple: object_data['anyOf'].present?,
       hide_totals: false,
       votes_count: total_votes,
@@ -60,17 +60,6 @@ module RemoteObjectBuilding
   rescue ActiveRecord::RecordInvalid, ArgumentError => e
     Rails.logger.warn "⚠️ Ignored an invalid poll on #{object.ap_id}: #{e.message}"
     nil
-  end
-
-  def parse_poll_expiry(object_data)
-    closed = object_data['closed']
-    if closed.is_a?(String)
-      Time.zone.parse(closed)
-    elsif object_data['endTime'].present?
-      Time.zone.parse(object_data['endTime'])
-    else
-      1.day.from_now
-    end
   end
 
   def schedule_poll_expiration_job(poll)
