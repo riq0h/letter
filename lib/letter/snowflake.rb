@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 module Letter
-  # Mastodon互換のSnowflake ID生成
-  # 48ビットタイムスタンプ + 16ビットシーケンス = 64ビット整数（文字列として処理）
+  # Snowflake ID生成。ビットの構成はMastodonと同じ(48ビットのタイムスタンプ + 16ビットのシーケンス)。
+  # 時刻の起点はMastodon(Unix epoch)と違うので、同じ時刻でもMastodonのIDとは値が違う。
+  # 64ビット整数を文字列として扱う
   class Snowflake
     # エポック（2016年3月16日 00:00:00 UTC）
     EPOCH = Time.new(2016, 3, 16, 0, 0, 0, '+00:00').to_i * 1000
@@ -13,6 +14,13 @@ module Letter
 
     # マスク
     SEQUENCE_MASK = (1 << SEQUENCE_BITS) - 1
+
+    # IDは文字列の列に入れ、文字列として大小を比べる。桁数の違うIDは時刻の順に並ばないので、
+    # 過去の時刻から作るIDは、今のIDと同じ17桁になる時刻(2021年1月15日ごろ)より前には遡らせない
+    MIN_SORTABLE_ID = 10**16
+    MIN_SORTABLE_TIMESTAMP_MS = (MIN_SORTABLE_ID >> SEQUENCE_BITS) + 1
+    # MIN_SORTABLE_TIMESTAMP_MS より古い時刻のIDを散らす幅(1日)。同じミリ秒に集めると、IDが重なりやすくなる
+    OLDEST_SPREAD_MS = 86_400_000
 
     class << self
       # Snowflake IDを生成
@@ -25,7 +33,17 @@ module Letter
         id.to_s
       end
 
-      # 指定した時刻のSnowflake IDを生成（テスト用）
+      # 過去の時刻(他サーバの投稿の投稿日時など)からIDを作る。IDの順が時刻の順になるので、後から取り込んだ
+      # 古い投稿が、新しい投稿より上に並ばない(Mastodonの Snowflake.id_at と同じ考え方)。
+      # 17桁にならないほど古い時刻は、17桁になる最も古い1日のどこかに置く(その中での順は時刻の順にならない)
+      def generate_backdated(time)
+        timestamp_ms = (time.to_f * 1000).to_i - EPOCH
+        timestamp_ms = MIN_SORTABLE_TIMESTAMP_MS + SecureRandom.random_number(OLDEST_SPREAD_MS) if timestamp_ms < MIN_SORTABLE_TIMESTAMP_MS
+
+        ((timestamp_ms << SEQUENCE_BITS) | generate_sequence).to_s
+      end
+
+      # 指定した時刻のSnowflake IDを生成
       def generate_at(timestamp, sequence: nil)
         timestamp_ms = timestamp_to_ms(timestamp)
         sequence ||= generate_sequence

@@ -12,6 +12,10 @@ module SnowflakeIdGeneration
   def generate_snowflake_id
     return if id.present?
 
-    self.id = Letter::Snowflake.generate
+    self.id = new_snowflake_id
+  end
+
+  def new_snowflake_id
+    Letter::Snowflake.generate
   end
 end

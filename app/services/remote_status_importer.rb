@@ -22,8 +22,9 @@ class RemoteStatusImporter
 
   # 取得した投稿を、届いたばかりの投稿と同じに扱う(ホームに入れ、メンションや引用を通知する)のは、
   # この時間内に投稿されたものだけ。古い投稿を取得したときに、ホームの先頭に出たり通知が出たりしないようにする
-  # (Mastodonは Status::REAL_TIME_WINDOW の6時間。その2倍)
-  REALTIME_WINDOW = 12.hours
+  # (Mastodonは Status::REAL_TIME_WINDOW の6時間。その2倍)。ストリーミングで配るかどうか
+  # (ActivityPubObject#within_realtime_window?)と同じ長さ
+  REALTIME_WINDOW = ActivityPubObject::REALTIME_WINDOW
 
   # pushed: 相手から届いた投稿(Create)なら true。投稿の時刻によらず、届いたばかりの投稿として扱う
   # (Mastodonの override_timestamps と同じ)
@@ -58,7 +59,8 @@ class RemoteStatusImporter
     realtime = realtime?(attributes[:published_at])
     attributes[:relay_id] = @relay.id if @relay
 
-    object = ActivityPubObject.create!(attributes.merge(is_pinned_only: @pinned_only))
+    # 取得した投稿(fetched)は、IDを投稿日時から作り、古いものはストリーミングで配らない
+    object = ActivityPubObject.create!(attributes.merge(is_pinned_only: @pinned_only, fetched: !@pushed))
 
     step(object, 'media attachments') { handle_media_attachments(object, @data) }
     step(object, 'mentions') { RemoteMentionRecorder.new(object).record(@data, notify: realtime) }

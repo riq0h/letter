@@ -14,9 +14,17 @@ class ActivityPubObject < ApplicationRecord
   VISIBILITY_LEVELS = %w[public unlisted private direct].freeze
   # 編集のトランザクションがデータベースのロックで失敗したときにやり直す回数
   EDIT_LOCK_RETRIES = 3
+  # 取得して取り込んだ投稿を新着として配るのは、この時間内に投稿されたものだけ(Mastodonの REAL_TIME_WINDOW は6時間。その2倍)
+  REALTIME_WINDOW = 12.hours
+  # 投稿日時から作ったIDが既にあるIDと重なったときに、作り直す回数
+  ID_COLLISION_RETRIES = 5
 
   # 保存の前に取りに行った、本文のメンションのアカウント(MentionAccountResolver#resolve の結果)
   attr_accessor :resolved_mention_actors
+  # 他サーバから取得して取り込むとき true(検索・ブーストの対象・返信の親・引用元・ピン留め)。IDを投稿日時から
+  # 作り、古い投稿は新着として配らない。相手のサーバから届いた投稿(Create)は、届いた時刻のIDのまま新着として扱う
+  # (Mastodonが、届いた投稿にだけ override_timestamps を付けるのと同じ)
+  attr_accessor :fetched
   # アカウントごと消すとき true(LocalAccountDeletionService)。投稿ごとの削除(Delete)は送らない
   attr_accessor :deleted_with_account
 
@@ -79,6 +87,7 @@ class ActivityPubObject < ApplicationRecord
   before_validation :generate_snowflake_id, on: :create
   before_save :extract_plaintext
   before_save :set_conversation_id
+  around_create :retry_on_id_collision, if: :backdated_id?
   # 本文からメンション・タグを探してリンクにするのは、自分の投稿だけ。他サーバの投稿は本文を書き換えず、
   # メンション・タグは tag から記録する(RemoteMentionRecorder・RemoteHashtagRecorder)
   after_create :process_text_content, if: -> { local? && content.present? }
@@ -100,7 +109,7 @@ class ActivityPubObject < ApplicationRecord
   after_commit -> { adjust_remote_actor_posts_count(1) }, on: :create, if: :counted_remote_post?
   after_commit -> { adjust_remote_actor_posts_count(-1) }, on: :destroy, if: :counted_remote_post?
   # ストリーミングで配る(Streaming::Hub)
-  after_commit :publish_creation_to_streaming, on: :create, if: :timeline_status?
+  after_commit :publish_creation_to_streaming, on: :create, if: -> { timeline_status? && within_realtime_window? }
   after_commit :publish_deletion_to_streaming, on: :destroy, if: -> { %w[Note Question].include?(object_type) }
   # 投稿を消したら、ホームのエントリ(ブーストされた分も)を消す
   after_commit :remove_from_home_feed, on: :destroy
@@ -465,6 +474,35 @@ class ActivityPubObject < ApplicationRecord
   # 公開・ハッシュタグ・リストのタイムラインに載りうる投稿か
   def timeline_status?
     %w[Note Question].include?(object_type) && !is_pinned_only && visibility != 'direct'
+  end
+
+  # 取得して取り込んだ古い投稿は、新着として配らない(Mastodonの within_realtime_window? と同じ)
+  def within_realtime_window?
+    !fetched || published_at.nil? || published_at >= REALTIME_WINDOW.ago
+  end
+
+  # 取得して取り込む他サーバの投稿で、投稿日時が過去のものは、IDを投稿日時から作る
+  # (Mastodonの Snowflake::Callbacks と同じ)
+  def backdated_id?
+    fetched && !local? && published_at.present? && published_at < Time.current
+  end
+
+  def new_snowflake_id
+    backdated_id? ? Letter::Snowflake.generate_backdated(published_at) : super
+  end
+
+  # 同じ時刻の投稿とIDが重なったら、IDを作り直して保存し直す(Mastodonの Snowflake::Callbacks と同じ)
+  def retry_on_id_collision
+    tries = 0
+    begin
+      yield
+    rescue ActiveRecord::RecordNotUnique => e
+      raise if tries >= ID_COLLISION_RETRIES || e.message.exclude?('objects.id')
+
+      tries += 1
+      self.id = new_snowflake_id
+      retry
+    end
   end
 
   def publish_creation_to_streaming
