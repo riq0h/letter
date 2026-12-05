@@ -8,21 +8,6 @@ class PostsController < ApplicationController
   before_action :set_post, only: %i[show_html embed]
   skip_after_action :set_x_frame_options, only: :embed
 
-  # GET /users/{username}/posts/{id}
-  # ActivityPubリクエストかフロントエンドリダイレクトかを判定
-  def redirect_to_frontend
-    username = params[:username]
-    id = params[:id]
-
-    # ActivityPubクライアントの場合はJSONレスポンスを返す
-    if activitypub_request?
-      render_activitypub_object(username, id)
-    else
-      # ブラウザアクセスの場合はフロントエンドにリダイレクト
-      redirect_to post_html_path(username: username, id: id), status: :moved_permanently
-    end
-  end
-
   # GET /@{username}/{id}
   # HTML表示用。ActivityPubの取得(Acceptがactivity+json・ld+json)には、投稿のJSONを返す。
   # ブラウザのアドレスバーにある投稿のURLを、他サーバの検索欄に貼っても見つかるように(Mastodonと同じ)
@@ -57,27 +42,6 @@ class PostsController < ApplicationController
     return render json: { error: 'Object not found' }, status: :not_found unless @post.publicly_accessible?
 
     render json: ActivityPubObjectSerializer.new(@post).to_activitypub, content_type: 'application/activity+json'
-  end
-
-  def render_activitypub_object(username, id)
-    actor = Actor.local.find_by(username: username)
-    unless actor
-      render json: { error: 'Actor not found' }, status: :not_found
-      return
-    end
-
-    object = ActivityPubObject.where(actor: actor)
-                              .where(local: true)
-                              .find_by(id: id)
-    # 非公開投稿は存在を明かさず404(認証なしの取得は公開・未収載のみ)
-    unless object&.publicly_accessible?
-      render json: { error: 'Object not found' }, status: :not_found
-      return
-    end
-
-    # ActivityPubObjectSerializerを使用してシリアライズ
-    serialized = ActivityPubObjectSerializer.new(object).to_activitypub
-    render json: serialized, content_type: 'application/activity+json'
   end
 
   def setup_meta_tags

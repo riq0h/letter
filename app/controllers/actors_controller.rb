@@ -8,7 +8,7 @@ class ActorsController < ApplicationController
   skip_before_action :verify_authenticity_token
   before_action :set_actor
   before_action :ensure_activitypub_request
-  before_action :check_if_blocked_by_target, if: -> { activitypub_request? }
+  before_action :check_if_blocked_by_target
 
   # GET /users/:username
   # ActivityPubアクターエンドポイント

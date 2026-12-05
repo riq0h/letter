@@ -17,10 +17,6 @@ Rails.application.routes.draw do
   # 投稿埋め込み
   get '/@:username/:id/embed', to: 'posts#embed', as: :embed_post
 
-  # API形式URLからフロントエンド形式URLへのリダイレクト
-  get '/users/:username/posts/:id', to: 'posts#redirect_to_frontend', as: :post_redirect
-  get '/users/:username', to: 'profiles#redirect_to_frontend', as: :profile_redirect
-
   # 認証
   get '/login', to: 'sessions#new'
   post '/login', to: 'sessions#create'

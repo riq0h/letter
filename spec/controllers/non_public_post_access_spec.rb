@@ -47,7 +47,7 @@ RSpec.describe 'Non-public post access' do # rubocop:disable RSpec/DescribeClass
     it 'returns 404 for the ActivityPub representation of a DM' do
       request.headers['Accept'] = 'application/activity+json'
 
-      get :redirect_to_frontend, params: { username: owner.username, id: direct_post.id }
+      get :show_html, params: { username: owner.username, id: direct_post.id }
 
       expect(response).to have_http_status(:not_found)
     end

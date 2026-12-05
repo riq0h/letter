@@ -6,22 +6,22 @@ module ActivityPubRequestHandling
   private
 
   def ensure_activitypub_request(fallback_url: nil, status: :found)
-    return if activitypub_request?
+    return if lenient_activitypub_request?
 
     redirect_url = fallback_url || determine_fallback_url
     redirect_to redirect_url, status: status
   end
 
-  # 寛容な判定: 不明な場合はActivityPubとして扱う（リダイレクト判定用）
-  def activitypub_request?
+  # 寛容な判定(ActivityPub用のURLで、HTMLのページへ転送するかどうかを決める)。HTMLを求めていると分かる
+  # リクエスト(Acceptにtext/htmlがあり、ActivityPubやJSONの指定が無い)だけを転送し、ほかはActivityPubとして扱う。
+  # User-Agentは見ない(他サーバがリンクのプレビューを作るための取得は、AcceptでHTMLを求めてくる)。
+  # ApplicationController#activitypub_request? は、ActivityPubの指定があるときだけ真になる厳格な判定
+  def lenient_activitypub_request?
     return true if activitypub_content_type?
     return true if activitypub_accept_header?
-    return true if activitypub_user_agent?
     return true if activitypub_format?
-    return false if html_request?
 
-    # デフォルトではActivityPubとして扱う
-    true
+    !html_request?
   end
 
   # 厳格な判定: 明示的なAP Content-Type/Acceptヘッダーのみ（ハイブリッドページ用）
@@ -42,12 +42,6 @@ module ActivityPubRequestHandling
     accept_header.include?('application/activity+json') ||
       accept_header.include?('application/ld+json') ||
       accept_header.include?('application/json')
-  end
-
-  def activitypub_user_agent?
-    user_agent = request.headers['User-Agent'] || ''
-    # Mastodon や Pleroma などのActivityPubクライアント
-    user_agent.match?(/mastodon|pleroma|misskey|gotosocial|pixelfed|lemmy|kbin|activitypub/i)
   end
 
   def activitypub_strict_accept_header?
