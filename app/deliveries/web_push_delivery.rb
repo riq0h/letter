@@ -5,6 +5,9 @@
 class WebPushDelivery
   include SsrfProtection
 
+  # 通知の本文の長さ(Mastodonと同じ)
+  BODY_LENGTH = 140
+
   def self.deliver_to_actor(actor, notification_type, title, body, options = {})
     return unless actor&.web_push_subscriptions&.any?
 
@@ -61,7 +64,7 @@ class WebPushDelivery
       mentioned_actor,
       'mention',
       "#{status.actor.display_name_or_username}さんからメンション",
-      strip_tags(status.content || ''),
+      status_text(status),
       build_notification_options(notification_id, status.ap_id, status.actor)
     )
   end
@@ -73,7 +76,7 @@ class WebPushDelivery
       favourite.object.actor,
       'favourite',
       "#{favourite.actor.display_name_or_username}さんがいいねしました",
-      strip_tags(favourite.object.content || ''),
+      status_text(favourite.object),
       build_notification_options(notification_id, favourite.object.ap_id, favourite.actor)
     )
   end
@@ -85,7 +88,7 @@ class WebPushDelivery
       reblog.object.actor,
       'reblog',
       "#{reblog.actor.display_name_or_username}さんがリブログしました",
-      strip_tags(reblog.object.content || ''),
+      status_text(reblog.object),
       build_notification_options(notification_id, reblog.object.ap_id, reblog.actor)
     )
   end
@@ -109,7 +112,7 @@ class WebPushDelivery
       account,
       'poll',
       '投票が終了しました',
-      strip_tags(status.content || ''),
+      status_text(status),
       build_notification_options(notification_id, status.ap_id, status.actor)
     )
   end
@@ -121,7 +124,7 @@ class WebPushDelivery
       account,
       'status',
       "#{status.actor.display_name_or_username}さんが投稿しました",
-      strip_tags(status.content || ''),
+      status_text(status),
       build_notification_options(notification_id, status.ap_id, status.actor)
     )
   end
@@ -133,7 +136,7 @@ class WebPushDelivery
       account,
       'update',
       "#{status.actor.display_name_or_username}さんが投稿を編集しました",
-      strip_tags(status.content || ''),
+      status_text(status),
       build_notification_options(notification_id, status.ap_id, status.actor)
     )
   end
@@ -145,7 +148,7 @@ class WebPushDelivery
       quote_post.quoted_object.actor,
       'quote',
       "#{quote_post.actor.display_name_or_username}さんがあなたの投稿を引用しました",
-      strip_tags(quote_post.object.content || ''),
+      status_text(quote_post.object),
       build_notification_options(notification_id, quote_post.object.ap_id, quote_post.actor)
     )
   end
@@ -297,11 +300,17 @@ class WebPushDelivery
       false
     end
 
-    # HTMLタグの除去
+    # 投稿を元にする通知の本文。注意書き(CW)があれば、隠した本文ではなく注意書きを出す(Mastodonと同じ)
+    def status_text(status)
+      strip_tags(status.summary.presence || status.content)
+    end
+
+    # 通知の本文にする文字列。タグを除いて実体参照を文字に戻してから、Mastodonと同じ長さで切る
+    # (切ってから戻すと「&am…」のように実体参照の途中で切れる)
     def strip_tags(html)
       return '' if html.blank?
 
-      ActionView::Base.full_sanitizer.sanitize(html).strip.truncate(100)
+      Nokogiri::HTML5.fragment(html).text.strip.truncate(BODY_LENGTH)
     end
 
     # VAPID公開キー

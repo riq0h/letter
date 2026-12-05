@@ -343,17 +343,53 @@ RSpec.describe WebPushDelivery do
       expect(result).to eq('Hello world!')
     end
 
-    it 'truncates long content' do
+    it 'truncates long content to the same length as Mastodon' do
       long_text = 'a' * 200
 
       result = described_class.send(:strip_tags, long_text)
 
-      expect(result.length).to eq(100)
+      expect(result.length).to eq(140)
     end
 
     it 'handles blank content' do
       expect(described_class.send(:strip_tags, '')).to eq('')
       expect(described_class.send(:strip_tags, nil)).to eq('')
+    end
+
+    it 'turns character references back into characters' do
+      html = '<p>Tom &amp; Jerry &lt;3&nbsp;&#39;cats&#39;</p>'
+
+      expect(described_class.send(:strip_tags, html)).to eq("Tom & Jerry <3\u00A0'cats'")
+    end
+
+    it 'cuts after turning references back, so that no reference is cut in the middle' do
+      html = "<p>#{'a' * 135}&amp;&amp;&amp;&amp;&amp;&amp;&amp;&amp;</p>"
+
+      result = described_class.send(:strip_tags, html)
+
+      expect(result).to eq("#{'a' * 135}&&...")
+    end
+  end
+
+  describe 'the body of notifications about a post with a content warning' do
+    let(:status) do
+      create(:activity_pub_object, actor: remote_actor, summary: 'Spoilers &amp; more', content: '<p>The ending</p>')
+    end
+
+    it 'shows the content warning instead of the hidden text, as Mastodon does' do
+      expect(described_class).to receive(:deliver_to_actor)
+        .with(actor, 'mention', String, 'Spoilers & more', hash_including(url: status.ap_id))
+
+      described_class.deliver_mention_notification(status, actor, 1)
+    end
+
+    it 'does the same for favourites of an own post' do
+      own = create(:activity_pub_object, actor: actor, summary: 'Food', content: 'Lunch photo')
+      favourite = instance_double(Favourite, object: own, actor: remote_actor)
+
+      expect(described_class).to receive(:deliver_to_actor).with(actor, 'favourite', String, 'Food', Hash)
+
+      described_class.deliver_favourite_notification(favourite, 1)
     end
   end
 
