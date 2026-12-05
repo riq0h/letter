@@ -247,14 +247,21 @@ Doorkeeper.configure do
   # 詳細については以下を参照
   # https://doorkeeper.gitbook.io/guides/ruby-on-rails/scopes
   #
-  # Mastodon API互換スコープ
+  # Mastodon API互換スコープ(Mastodonの一覧と同じ。admin はMastodonに無いが、登録済みのアプリのために残す)
   default_scopes :read
-  optional_scopes :read, :write, :follow, :push, :admin,
-                 'read:accounts', 'read:blocks', 'read:bookmarks', 'read:favourites', 'read:filters',
-                 'read:follows', 'read:lists', 'read:mutes', 'read:notifications', 'read:search',
-                 'read:statuses', 'write:accounts', 'write:blocks', 'write:bookmarks', 'write:favourites',
-                 'write:filters', 'write:follows', 'write:lists', 'write:media', 'write:mutes',
-                 'write:notifications', 'write:reports', 'write:statuses', 'admin:read', 'admin:write'
+  optional_scopes :profile, :read, :write, :follow, :push, :admin,
+                  'read:accounts', 'read:blocks', 'read:bookmarks', 'read:collections', 'read:favourites',
+                  'read:filters', 'read:follows', 'read:lists', 'read:mutes', 'read:notifications',
+                  'read:search', 'read:statuses',
+                  'write:accounts', 'write:blocks', 'write:bookmarks', 'write:collections',
+                  'write:conversations', 'write:favourites', 'write:filters', 'write:follows', 'write:lists',
+                  'write:media', 'write:mutes', 'write:notifications', 'write:reports', 'write:statuses',
+                  'admin:read', 'admin:read:accounts', 'admin:read:reports', 'admin:read:domain_allows',
+                  'admin:read:domain_blocks', 'admin:read:ip_blocks', 'admin:read:email_domain_blocks',
+                  'admin:read:canonical_email_blocks',
+                  'admin:write', 'admin:write:accounts', 'admin:write:reports', 'admin:write:domain_allows',
+                  'admin:write:domain_blocks', 'admin:write:ip_blocks', 'admin:write:email_domain_blocks',
+                  'admin:write:canonical_email_blocks'
 
   # Allows to restrict only certain scopes for grant_type.
   # By default, all the scopes will be available for all the grant types.
@@ -269,7 +276,8 @@ Doorkeeper.configure do
   # not in configuration, i.e. +default_scopes+ or +optional_scopes+.
   # (disabled by default)
   #
-  # enforce_configured_scopes
+  # 設定に無いスコープを持つアプリは登録させない(Mastodonと同じ)
+  enforce_configured_scopes
 
   # Change the way client credentials are retrieved from the request object.
   # By default it retrieves first from the `HTTP_AUTHORIZATION` header, then
@@ -298,6 +306,9 @@ Doorkeeper.configure do
   # force_ssl_in_redirect_uri !Rails.env.development?
   #
   # force_ssl_in_redirect_uri { |uri| uri.host != 'localhost' }
+  #
+  # 端末の中で待ち受けるアプリ(http://127.0.0.1:ポート/ など)も登録できるようにする(Mastodonと同じ)
+  force_ssl_in_redirect_uri false
 
   # Specify what redirect URI's you want to block during Application creation.
   # Any redirect URI is allowed by default.

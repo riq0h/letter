@@ -19,3 +19,9 @@ production:
     class: CacheCleanupJob
     queue: low_priority
     schedule: every hour
+
+  # 失効させたアクセストークンと、使用済み・期限切れの認可コードの削除。Doorkeeperは自動では消さない
+  oauth_token_cleanup:
+    class: OauthTokenCleanupJob
+    queue: low_priority
+    schedule: at 5:10am every day
