@@ -1,16 +1,14 @@
 # frozen_string_literal: true
 
-require 'net/http'
-require 'uri'
-
 class ActivitySender
-  include HTTParty
   include SsrfProtection
 
   # Mastodon(接続5秒/読み取り10秒)の2倍。遅いサーバへの配送を取りこぼさない余裕を残しつつ、
-  # 応答しないサーバで長く待たない(以前は30秒/60秒で、停止中のサーバ1件ごとに配送が直列で止まっていた)
+  # 応答しないサーバで長く待たない
   OPEN_TIMEOUT = 10
   READ_TIMEOUT = 20
+  # 配送先の応答の本文は、失敗をログに残すときの先頭にしか使わない
+  RESPONSE_BODY_LIMIT = 4.kilobytes
 
   def initialize
     @timeout = READ_TIMEOUT
@@ -49,7 +47,7 @@ class ActivitySender
       'Content-Type' => 'application/activity+json',
       'User-Agent' => InstanceConfig.user_agent(:activitypub),
       'Date' => date,
-      'Host' => URI(target_inbox).host,
+      'Host' => OutboundHttp.host_header(target_inbox),
       'Digest' => digest,
       'Signature' => generate_http_signature(
         method: 'POST',
@@ -61,53 +59,11 @@ class ActivitySender
     }
   end
 
+  # 確かめたアドレスへ接続して送る。署名の (request-target) と同じく、クエリも付けて送る
   def perform_request(target_inbox, body, headers)
-    # Net::HTTPを使用してヘッダーを正確に制御
-    uri = URI(target_inbox)
-
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = uri.scheme == 'https'
-    http.open_timeout = OPEN_TIMEOUT
-    http.read_timeout = @timeout
-
-    # 署名の (request-target) と同じく、クエリも付けて送る
-    request = Net::HTTP::Post.new(uri.request_uri)
-    request.body = body
-
-    headers.each do |key, value|
-      request[key] = value
-    end
-
-    Rails.logger.debug '🔍 Net::HTTP request headers:'
-    request.each_header { |key, value| Rails.logger.debug "   #{key}: #{value}" }
-
-    response = http.request(request)
-
-    # HTTParty風のレスポンスオブジェクトを模倣
-    MockResponse.new(response)
-  end
-
-  # HTTParty互換のレスポンスオブジェクト
-  class MockResponse
-    def initialize(net_http_response)
-      @response = net_http_response
-    end
-
-    def success?
-      @response.code.to_i.between?(200, 299)
-    end
-
-    def code
-      @response.code.to_i
-    end
-
-    delegate :body, to: :@response
-
-    def headers
-      @response.to_hash
-    end
-
-    delegate :message, to: :@response
+    OutboundHttp.request(:post, target_inbox, headers: headers, body: body,
+                                              open_timeout: OPEN_TIMEOUT, read_timeout: @timeout,
+                                              max_body_size: RESPONSE_BODY_LIMIT, truncate: true)
   end
 
   def handle_response(response, activity_type, target_inbox = nil)
@@ -123,7 +79,7 @@ class ActivitySender
   end
 
   # レスポンスボディの先頭をログ用に安全に切り出す。
-  # response.bodyはASCII-8BIT（バイナリ）の場合があり、そのままUTF-8文字列に
+  # response.bodyはASCII-8BIT（バイナリ）なので、そのままUTF-8文字列に
   # 補間するとEncoding::UndefinedConversionErrorになり、後続処理まで飛ばされてしまう
   def body_snippet(response)
     response.body.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?')[0, 200]
@@ -139,7 +95,7 @@ class ActivitySender
     # 署名対象文字列構築
     signing_string = [
       "(request-target): #{method.downcase} #{request_target_path}",
-      "host: #{uri.host}",
+      "host: #{OutboundHttp.host_header(uri)}",
       "date: #{date}",
       "digest: #{digest}",
       'content-type: application/activity+json'

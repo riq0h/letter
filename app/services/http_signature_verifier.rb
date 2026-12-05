@@ -206,28 +206,14 @@ class HttpSignatureVerifier
     nil
   end
 
-  # アクターデータ取得
+  # アクターの文書を取りに行く。転送は各段のURLを確かめながら追い、文書のidと応答したURLが一致することを
+  # 確かめる(ActivityPubHttpClient#fetch_verified)。署名を求めるサーバ(401・403)には署名付きで取り直す
   def fetch_actor_data(actor_uri)
     raise ActivityPub::SignatureError, 'SSRF protection: blocked' unless validate_url_for_ssrf!(actor_uri)
 
-    uri = URI(actor_uri)
-    http = configure_http_client(uri)
-    request = build_actor_request(uri)
-    response = http.request(request)
-
-    data = if response.code == '200'
-             # 鍵を取り込むアクターの文書は、ActivityPubのContent-Typeで返されたものに限る(Mastodonと同じ)
-             unless ActivityPubContentType.acceptable?(response['content-type'])
-               raise ActivityPub::SignatureError, "Actor document has an unexpected content type: #{response['content-type'].inspect}"
-             end
-
-             JSON.parse(response.body)
-           elsif %w[401 403].include?(response.code)
-             # Mastodon 5.0以降、アカウント取得に署名を必須にするサーバがある(無署名だと401)。
-             # 署名付きで取り直す(idと取得元の一致も検証される)
-             fetch_actor_data_signed(actor_uri)
-           end
-    validate_response(response) unless data
+    client = ActivityPubHttpClient.new
+    data = client.fetch_verified(actor_uri)
+    raise ActivityPub::SignatureError, "Failed to fetch actor: HTTP #{client.last_status || 'no response'}" unless data
 
     # 鍵の出所の確認: 文書が名乗るidは、要求したアクターと同じホストのものに限る
     unless ActivityPubOrigin.same_host?(data['id'], actor_uri)
@@ -235,17 +221,6 @@ class HttpSignatureVerifier
     end
 
     data
-  rescue JSON::ParserError => e
-    raise ActivityPub::SignatureError, "Invalid JSON in actor response: #{e.message}"
-  rescue StandardError => e
-    raise ActivityPub::SignatureError, "Network error fetching actor: #{e.message}"
-  end
-
-  def fetch_actor_data_signed(actor_uri)
-    signer = Actor.find_by(local: true)
-    return nil unless signer
-
-    ActivityPubHttpClient.fetch_verified(actor_uri, signing_actor: signer)
   end
 
   # リモートアクター作成
@@ -298,26 +273,6 @@ class HttpSignatureVerifier
     header_names = headers_list.split
     signature_parts = build_signature_parts(header_names)
     signature_parts.join("\n")
-  end
-
-  def configure_http_client(uri)
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = (uri.scheme == 'https')
-    http.read_timeout = 10
-    http.open_timeout = 5
-    http
-  end
-
-  def build_actor_request(uri)
-    # アクターのidにはクエリ付きのもの(WordPressの ?author=1 など)もあるので、クエリも付けて取りに行く
-    request = Net::HTTP::Get.new(uri.request_uri)
-    request['Accept'] = ActivityPubHttpClient::ACCEPT_HEADERS
-    request['User-Agent'] = InstanceConfig.user_agent(:activitypub)
-    request
-  end
-
-  def validate_response(response)
-    raise ActivityPub::SignatureError, "Failed to fetch actor: HTTP #{response.code}" unless response.code == '200'
   end
 
   def build_signature_parts(header_names)

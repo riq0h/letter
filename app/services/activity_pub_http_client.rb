@@ -80,6 +80,9 @@ class ActivityPubHttpClient
     @last_status_uri == uri && [404, 410].include?(@last_status)
   end
 
+  # 直前の取得で、最後に受け取った応答のステータス(応答が無ければnil)
+  attr_reader :last_status
+
   private
 
   def record_status(uri, response)
@@ -96,7 +99,7 @@ class ActivityPubHttpClient
 
   # 署名なしリクエスト試行
   def attempt_unsigned_request(uri, timeout, redirect_depth: 0)
-    return nil if redirect_depth >= MAX_REDIRECT_DEPTH
+    return nil if redirect_depth > SAFE_GET_MAX_REDIRECTS
 
     response = get_document(uri, { 'Accept' => ACCEPT_HEADERS, 'User-Agent' => USER_AGENT, 'Date' => Time.current.httpdate },
                             timeout)
@@ -200,7 +203,7 @@ class ActivityPubHttpClient
 
   def fetch_with_signature(uri, signing_actor, timeout, redirect_depth: 0)
     return nil unless validate_url_for_ssrf!(uri)
-    return nil if redirect_depth >= MAX_REDIRECT_DEPTH
+    return nil if redirect_depth > SAFE_GET_MAX_REDIRECTS
 
     # 署名付きリクエストではリダイレクトを無効にする（署名が無効になるため）
     response = get_document(uri, signed_get_headers(uri, signing_actor), timeout)

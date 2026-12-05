@@ -45,9 +45,7 @@ module SsrfProtection
     IPAddr.new('ff00::/8')         # マルチキャスト
   ].freeze
 
-  MAX_REDIRECT_DEPTH = 5
-
-  # ssrf_safe_get が追う転送の回数(Mastodonの3回の2倍)
+  # 転送を追う回数(Mastodonの3回の2倍)
   SAFE_GET_MAX_REDIRECTS = 6
   REDIRECT_STATUSES = [301, 302, 303, 307, 308].freeze
 

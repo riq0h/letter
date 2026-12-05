@@ -28,28 +28,68 @@ RSpec.describe ActivitySender do
     expect(signed_by_actor?(signing_string, signature_params(headers['Signature'])['signature'])).to be(true)
   end
 
-  it 'posts to the inbox with its query, the same request target it signs' do
+  def deliver_to(inbox)
     sender = described_class.new
     sent = nil
     allow(sender).to receive(:validate_url_for_ssrf!).and_return(true)
-    allow_any_instance_of(Net::HTTP).to receive(:request) do |_http, request|
-      sent = request
-      Net::HTTPAccepted.new('1.1', '202', 'Accepted')
+    allow(OutboundHttp).to receive(:request) do |method, url, **options|
+      sent = { method: method, url: url, **options }
+      OutboundHttp::Response.new(code: 202, message: 'Accepted')
     end
 
-    sender.send_activity(activity: { 'type' => 'Create', 'id' => 'https://test.example/activities/1' },
-                         target_inbox: 'https://blog.example/?rest_route=/activitypub/1.0/actors/1/inbox',
-                         signing_actor: actor)
-
-    expect(sent.path).to eq('/?rest_route=/activitypub/1.0/actors/1/inbox')
-    expect(sent['Signature']).to be_present
+    result = sender.send_activity(activity: { 'type' => 'Create', 'id' => 'https://test.example/activities/1' },
+                                  target_inbox: inbox, signing_actor: actor)
+    [result, sent]
   end
 
-  it 'fetches an actor whose id has a query string with that query' do
-    verifier = HttpSignatureVerifier.new(method: 'POST', path: '/inbox', headers: {}, body: '')
+  it 'posts to the inbox with its query, the same request target it signs' do
+    result, sent = deliver_to('https://blog.example/?rest_route=/activitypub/1.0/actors/1/inbox')
 
-    request = verifier.send(:build_actor_request, URI('https://blog.example/?author=1'))
+    expect(result).to include(success: true, code: 202)
+    expect(sent).to include(method: :post, url: 'https://blog.example/?rest_route=/activitypub/1.0/actors/1/inbox')
+    expect(sent[:headers]['Host']).to eq('blog.example')
+    signing_string = ['(request-target): post /?rest_route=/activitypub/1.0/actors/1/inbox', 'host: blog.example',
+                      "date: #{sent[:headers]['Date']}", "digest: #{sent[:headers]['Digest']}",
+                      'content-type: application/activity+json'].join("\n")
+    expect(signed_by_actor?(signing_string, signature_params(sent[:headers]['Signature'])['signature'])).to be(true)
+  end
 
-    expect(request.path).to eq('/?author=1')
+  it 'sends and signs the Host header with the port of an inbox on a non-default port' do
+    _result, sent = deliver_to('https://remote.example:8443/inbox')
+
+    expect(sent[:headers]['Host']).to eq('remote.example:8443')
+    signing_string = ['(request-target): post /inbox', 'host: remote.example:8443',
+                      "date: #{sent[:headers]['Date']}", "digest: #{sent[:headers]['Digest']}",
+                      'content-type: application/activity+json'].join("\n")
+    expect(signed_by_actor?(signing_string, signature_params(sent[:headers]['Signature'])['signature'])).to be(true)
+  end
+
+  it 'reads only the beginning of the answer of the inbox' do
+    _result, sent = deliver_to('https://remote.example/inbox')
+
+    expect(sent).to include(max_body_size: 4.kilobytes, truncate: true)
+  end
+
+  it 'reports a failed delivery with the beginning of a binary answer' do
+    sender = described_class.new
+    allow(sender).to receive(:validate_url_for_ssrf!).and_return(true)
+    allow(OutboundHttp).to receive(:request)
+      .and_return(OutboundHttp::Response.new(code: 500, body: "\xFF\xFEerror".b, headers: { 'Content-Type' => 'text/plain' }))
+
+    result = sender.send_activity(activity: { 'type' => 'Create' }, target_inbox: 'https://remote.example/inbox', signing_actor: actor)
+
+    expect(result).to include(success: false, code: 500, error: '500 - ??error')
+  end
+
+  it 'does not deliver to an inbox whose name resolves to an internal address at connection time' do
+    sender = described_class.new
+    allow(sender).to receive(:validate_url_for_ssrf!).and_return(true)
+    allow(Resolv).to receive(:getaddresses).and_return(['10.0.0.5'])
+    allow(Net::HTTP).to receive(:new)
+
+    result = sender.send_activity(activity: { 'type' => 'Create' }, target_inbox: 'https://rebind.example/inbox', signing_actor: actor)
+
+    expect(result).to include(success: false)
+    expect(Net::HTTP).not_to have_received(:new)
   end
 end

@@ -496,36 +496,76 @@ RSpec.describe WebPushDelivery do
                                                    p256dh_key: Base64.urlsafe_encode64(client_key.public_key.to_bn.to_s(2)),
                                                    auth_key: Base64.urlsafe_encode64(SecureRandom.random_bytes(16)))
     end
-    let(:http) { instance_double(Net::HTTP, :use_ssl= => nil) }
 
     def push_response(code, message = '')
-      instance_double(Net::HTTPResponse, code: code.to_s, message: message, body: '')
+      OutboundHttp::Response.new(code: code, message: message, body: '')
     end
 
     before do
       allow(ENV).to receive(:[]).with('VAPID_PUBLIC_KEY').and_return(Base64.encode64(vapid_pem))
       allow(ENV).to receive(:[]).with('VAPID_PRIVATE_KEY').and_return(Base64.encode64(vapid_pem))
-      allow(Net::HTTP).to receive(:new).and_return(http)
       allow(described_class).to receive(:ssrf_safe_url?).and_return(true)
     end
 
-    it 'tells the push service where to unsubscribe' do
-      sent = nil
-      allow(http).to receive(:request) do |request|
-        sent = request
-        push_response(201)
+    def capture_push(code = 201)
+      sent = {}
+      allow(OutboundHttp).to receive(:request) do |method, url, **options|
+        sent.merge!(method: method, url: url, **options)
+        push_response(code)
       end
+      sent
+    end
+
+    it 'tells the push service where to unsubscribe' do
+      sent = capture_push
 
       described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
 
       prefix = "#{Rails.application.config.activitypub.base_url}/api/web/push_subscriptions/"
-      expect(sent['Unsubscribe-URL']).to start_with(prefix)
-      token = CGI.unescape(sent['Unsubscribe-URL'].delete_prefix(prefix))
+      expect(sent).to include(method: :post, url: subscription.endpoint)
+      expect(sent[:headers]['Unsubscribe-URL']).to start_with(prefix)
+      token = CGI.unescape(sent[:headers]['Unsubscribe-URL'].delete_prefix(prefix))
       expect(WebPushSubscription.find_by_token_for(:unsubscribe, token)).to eq(subscription)
     end
 
+    it 'waits for the push service only for a limited time and reads only the beginning of its answer' do
+      sent = capture_push
+
+      described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
+
+      expect(sent).to include(open_timeout: 10, read_timeout: 20, max_body_size: 4.kilobytes, truncate: true)
+    end
+
+    it 'names the origin of the push service, with a non-default port, as the audience' do
+      subscription.update_columns(endpoint: 'https://push.example:8443/send/abc')
+      sent = capture_push
+
+      described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
+
+      token = sent[:headers]['Authorization'].delete_prefix('WebPush ')
+      expect(JWT.decode(token, nil, false).first['aud']).to eq('https://push.example:8443')
+    end
+
+    it 'leaves the default port out of the audience' do
+      subscription.update_columns(endpoint: 'https://push.example:443/send/abc')
+      sent = capture_push
+
+      described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
+
+      token = sent[:headers]['Authorization'].delete_prefix('WebPush ')
+      expect(JWT.decode(token, nil, false).first['aud']).to eq('https://push.example')
+    end
+
+    it 'does not connect when the name of the push service resolves to an internal address at connection time' do
+      allow(Resolv).to receive(:getaddresses).and_return(['10.0.0.5'])
+      allow(Net::HTTP).to receive(:new)
+
+      expect(described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')).to be false
+      expect(Net::HTTP).not_to have_received(:new)
+    end
+
     it 'removes the subscription when the push service rejects it' do
-      allow(http).to receive(:request).and_return(push_response(404, 'Not Found'))
+      allow(OutboundHttp).to receive(:request).and_return(push_response(404, 'Not Found'))
 
       described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
 
@@ -533,7 +573,7 @@ RSpec.describe WebPushDelivery do
     end
 
     it 'keeps the subscription when the push service is only busy' do
-      allow(http).to receive(:request).and_return(push_response(429, 'Too Many Requests'))
+      allow(OutboundHttp).to receive(:request).and_return(push_response(429, 'Too Many Requests'))
 
       expect(described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')).to be false
       expect(WebPushSubscription.exists?(subscription.id)).to be true

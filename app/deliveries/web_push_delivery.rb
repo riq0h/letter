@@ -7,6 +7,10 @@ class WebPushDelivery
 
   # 通知の本文の長さ(Mastodonと同じ)
   BODY_LENGTH = 140
+  # プッシュサービスへの接続・応答を待つ時間(Mastodonの接続5秒/読み取り10秒の2倍)
+  PUSH_OPEN_TIMEOUT = 10
+  PUSH_READ_TIMEOUT = 20
+  PUSH_RESPONSE_BODY_LIMIT = 4.kilobytes
 
   def self.deliver_to_actor(actor, notification_type, title, body, options = {})
     return unless actor&.web_push_subscriptions&.any?
@@ -231,29 +235,26 @@ class WebPushDelivery
       handle_push_response(subscription, response)
     end
 
+    # 確かめたアドレスへ接続して送る。応答の本文は、失敗をログに残すときにしか使わない
     def send_push_request(subscription, encrypted)
-      uri = URI.parse(subscription.endpoint)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == 'https'
-
-      request = Net::HTTP::Post.new(uri.request_uri)
-      request['Content-Type'] = 'application/octet-stream'
-      request['Content-Encoding'] = 'aesgcm'
-      request['TTL'] = WebPushSubscription::PUSH_TTL.to_i.to_s
-      request['Urgency'] = 'normal'
-
       salt_base64 = Base64.urlsafe_encode64(encrypted[:salt]).tr('=', '')
       server_pub_base64 = Base64.urlsafe_encode64(encrypted[:server_public_key]).tr('=', '')
-
-      request['Encryption'] = "salt=#{salt_base64}"
-
       vapid_headers = build_vapid_headers(subscription.endpoint)
-      request['Authorization'] = vapid_headers[:authorization]
-      request['Crypto-Key'] = "dh=#{server_pub_base64};#{vapid_headers[:crypto_key]}"
-      request['Unsubscribe-URL'] = subscription.unsubscribe_url
 
-      request.body = encrypted[:ciphertext]
-      http.request(request)
+      headers = {
+        'Content-Type' => 'application/octet-stream',
+        'Content-Encoding' => 'aesgcm',
+        'TTL' => WebPushSubscription::PUSH_TTL.to_i.to_s,
+        'Urgency' => 'normal',
+        'Encryption' => "salt=#{salt_base64}",
+        'Authorization' => vapid_headers[:authorization],
+        'Crypto-Key' => "dh=#{server_pub_base64};#{vapid_headers[:crypto_key]}",
+        'Unsubscribe-URL' => subscription.unsubscribe_url
+      }
+
+      OutboundHttp.request(:post, subscription.endpoint, headers: headers, body: encrypted[:ciphertext],
+                                                         open_timeout: PUSH_OPEN_TIMEOUT, read_timeout: PUSH_READ_TIMEOUT,
+                                                         max_body_size: PUSH_RESPONSE_BODY_LIMIT, truncate: true)
     end
 
     def handle_push_response(subscription, response)
@@ -353,7 +354,8 @@ class WebPushDelivery
 
     # VAPID認証ヘッダーの構築
     def build_vapid_headers(endpoint)
-      audience = URI.parse(endpoint).then { |uri| "#{uri.scheme}://#{uri.host}" }
+      # audは送信先のオリジン。既定でないポートは付ける(RFC 8292。Mastodonと同じ)
+      audience = Addressable::URI.parse(endpoint).normalized_site
 
       # OpenSSLでECキーを直接処理
       private_key = OpenSSL::PKey::EC.new(vapid_private_key)
