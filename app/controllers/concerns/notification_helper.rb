@@ -39,7 +39,7 @@ module NotificationHelper
   end
 
   def notification_limit_param
-    [params.fetch(:limit, 40).to_i, 80].min
+    params.fetch(:limit, 40).to_i.clamp(1, 80)
   end
 
   def apply_notification_pagination(notifications)
@@ -60,18 +60,21 @@ module NotificationHelper
     newest_id = notifications.first.id
     oldest_id = notifications.last.id
 
-    if notifications.count >= notification_limit_param
-      next_url = send(url_method, max_id: oldest_id, limit: notification_limit_param)
-      next_url += "&exclude_types[]=#{params[:exclude_types].join('&exclude_types[]=')}" if params[:exclude_types].present?
-      links << "<#{next_url}>; rel=\"next\""
-    end
+    links << "<#{send(url_method, **notification_filter_params, max_id: oldest_id)}>; rel=\"next\"" if notifications.count >= notification_limit_param
 
-    if params[:max_id].present?
-      prev_url = send(url_method, min_id: newest_id, limit: notification_limit_param)
-      prev_url += "&exclude_types[]=#{params[:exclude_types].join('&exclude_types[]=')}" if params[:exclude_types].present?
-      links << "<#{prev_url}>; rel=\"prev\""
-    end
+    links << "<#{send(url_method, **notification_filter_params, min_id: newest_id)}>; rel=\"prev\"" if params[:max_id].present?
 
     response.headers['Link'] = links.join(', ') if links.any?
+  end
+
+  # 次・前のページのURLに引き継ぐ絞り込み(Mastodonの pagination_params と同じ)。クライアントはLinkの
+  # URLをそのまま使うので、落とすとメンションだけの一覧の2ページ目から全種類の通知が混ざる
+  def notification_filter_params
+    {
+      limit: notification_limit_param,
+      types: Array(params[:types]).map(&:to_s).presence,
+      exclude_types: Array(params[:exclude_types] || params[:excludeTypes]).map(&:to_s).presence,
+      account_id: (params[:account_id] || params[:accountId]).presence
+    }.compact
   end
 end

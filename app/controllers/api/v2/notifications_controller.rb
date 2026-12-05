@@ -32,13 +32,14 @@ module Api
         preload_account_emojis(from_accounts)
         preload_last_status_at(from_accounts.map(&:id))
 
-        # グループ化してlimitで制限
-        groups = build_notification_groups(notifications, activity_pub_objects)
-        has_more = groups[:groups].size > group_limit
-        groups[:groups] = groups[:groups].first(group_limit)
+        # 次のページとの境を決めてから、境より新しい通知だけでグループを作る。切り詰めるときは、境より古い通知を
+        # 次のページで数えるので、件数とサンプルが二重にならない
+        next_max_id, cut = page_boundary(notifications, activity_pub_objects, group_limit)
+        page_notifications = cut ? notifications.select { |n| n.id >= next_max_id.to_i } : notifications
+        groups = build_notification_groups(page_notifications, activity_pub_objects)
 
         # Linkヘッダーを設定（グループのIDに基づく）
-        add_v2_pagination_headers(groups[:groups], group_limit, has_more)
+        add_v2_pagination_headers(groups[:groups], group_limit, next_max_id)
 
         render json: {
           accounts: groups[:accounts].values,
@@ -107,26 +108,52 @@ module Api
 
       private
 
-      def add_v2_pagination_headers(groups, limit, has_more)
+      # 次のページの境と、グループを切り詰めるか。グループがlimitを超えるなら、残す最後のグループの最新の通知が
+      # 境になる(Mastodonと同じ)。超えなくても、読んだ通知が窓いっぱい(limit×5件)なら続きがあるので、読んだ中で
+      # 最も古い通知を境にする。直列化する前に、グループのキーだけで決める
+      def page_boundary(notifications, activity_pub_objects, limit)
+        first_ids = {}
+        notifications.each do |notification|
+          status = resolve_notification_status(notification, activity_pub_objects)
+          next if deleted_status_notification?(notification, status)
+
+          key = build_group_key(notification, status)
+          next if first_ids.key?(key)
+          return [first_ids.values.last, true] if first_ids.size == limit
+
+          first_ids[key] = notification.id.to_s
+        end
+        return [notifications.last.id.to_s, false] if notifications.any? && notifications.size >= limit * 5
+
+        [nil, false]
+      end
+
+      # 投稿についての通知で、その投稿が消えているもの(一覧に出さない)
+      def deleted_status_notification?(notification, status)
+        status_notification?(notification) && notification.activity_type == 'ActivityPubObject' && status.nil?
+      end
+
+      def add_v2_pagination_headers(groups, limit, next_max_id)
         return if groups.empty?
 
         links = []
-        newest_id = groups.first[:page_max_id]
-        oldest_id = groups.last[:page_min_id]
+        filters = v2_notification_filter_params(limit)
 
-        if has_more
-          next_url = api_v2_notifications_url(max_id: oldest_id, limit: limit)
-          next_url += "&exclude_types[]=#{params[:exclude_types].join('&exclude_types[]=')}" if params[:exclude_types].present?
-          links << "<#{next_url}>; rel=\"next\""
-        end
+        links << "<#{api_v2_notifications_url(**filters, max_id: next_max_id)}>; rel=\"next\"" if next_max_id
 
-        if params[:max_id].present?
-          prev_url = api_v2_notifications_url(min_id: newest_id, limit: limit)
-          prev_url += "&exclude_types[]=#{params[:exclude_types].join('&exclude_types[]=')}" if params[:exclude_types].present?
-          links << "<#{prev_url}>; rel=\"prev\""
-        end
+        links << "<#{api_v2_notifications_url(**filters, min_id: groups.first[:page_max_id])}>; rel=\"prev\"" if params[:max_id].present?
 
         response.headers['Link'] = links.join(', ') if links.any?
+      end
+
+      # 次・前のページのURLに引き継ぐ絞り込み(Mastodonの v2 の pagination_params と同じ)
+      def v2_notification_filter_params(limit)
+        {
+          limit: limit,
+          types: Array(params[:types]).map(&:to_s).presence,
+          exclude_types: Array(params[:exclude_types] || params[:excludeTypes]).map(&:to_s).presence,
+          grouped_types: Array(params[:grouped_types]).map(&:to_s).presence
+        }.compact
       end
 
       def filtered_notifications
@@ -149,7 +176,7 @@ module Api
           status = resolve_notification_status(notification, activity_pub_objects)
 
           # ステータス通知で対象ステータスが削除済みの場合はスキップ
-          next if status_notification?(notification) && notification.activity_type == 'ActivityPubObject' && status.nil?
+          next if deleted_status_notification?(notification, status)
 
           accounts[from_account.id.to_s] = serialized_account(from_account) unless accounts.key?(from_account.id.to_s)
           statuses[status.id.to_s] = serialized_status(status) if status && !statuses.key?(status.id.to_s)
@@ -181,8 +208,9 @@ module Api
         account_id = from_account.id.to_s
         group[:sample_account_ids] << account_id unless group[:sample_account_ids].include?(account_id)
         group[:notifications_count] += 1
+        # 通知は新しい順に来るので、時刻は最初(最新)の通知のものを保ち、page_min_idを下げていく
         group[:page_max_id] = notification.id.to_s if notification.id > group[:page_max_id].to_i
-        group[:latest_page_notification_at] = notification.created_at.iso8601
+        group[:page_min_id] = notification.id.to_s if notification.id < group[:page_min_id].to_i
       end
 
       def create_new_group(group_key, notification, from_account, status)
