@@ -1,7 +1,18 @@
 # frozen_string_literal: true
 
 class SessionsController < ApplicationController
+  # ログインの試行回数の上限(Mastodonの rack-attack の throttle_login_attempts の2倍)。
+  # 接続元ごとに5分で50回、ユーザ名ごとに1時間で50回。成功した試行も数える(Mastodonと同じ)。
+  # ユーザ名が空の試行は、ユーザ名ごとには数えない(Mastodonと同じ)
+  LOGIN_ATTEMPTS_PER_IP = 50
+  LOGIN_ATTEMPTS_PER_USERNAME = 50
+
   before_action :redirect_if_signed_in, only: %i[new create]
+  rate_limit to: LOGIN_ATTEMPTS_PER_IP, within: 5.minutes, by: -> { throttleable_remote_ip },
+             with: -> { too_many_attempts }, store: RateLimitStore, name: 'ip', only: :create
+  rate_limit to: LOGIN_ATTEMPTS_PER_USERNAME, within: 1.hour, by: -> { params[:username].to_s.strip.downcase },
+             with: -> { too_many_attempts }, store: RateLimitStore, name: 'username', only: :create,
+             if: -> { params[:username].to_s.strip.present? }
 
   # GET /login
   def new
@@ -49,6 +60,20 @@ class SessionsController < ApplicationController
     Rails.logger.warn "⚠️ Login failure: username=#{params[:username]&.strip.inspect} ip=#{request.remote_ip}"
     flash.now[:alert] = I18n.t('auth.invalid_credentials')
     render :new, status: :unprocessable_content
+  end
+
+  def too_many_attempts
+    Rails.logger.warn "⚠️ Login rate limited: username=#{params[:username]&.strip.inspect} ip=#{request.remote_ip}"
+    flash.now[:alert] = I18n.t('auth.too_many_attempts')
+    render :new, status: :too_many_requests
+  end
+
+  # IPv6は /64 ごとに数える(Mastodonの throttleable_remote_ip と同じ)
+  def throttleable_remote_ip
+    ip = IPAddr.new(request.remote_ip)
+    (ip.ipv6? ? ip.mask(64) : ip).to_s
+  rescue IPAddr::Error
+    request.remote_ip.to_s
   end
 
   def login_user(actor)

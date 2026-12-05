@@ -1,5 +1,6 @@
 require "active_support/core_ext/integer/time"
 require_relative "../../lib/persistent_logger"
+require_relative "../../lib/trusted_proxy_list"
 
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
@@ -92,6 +93,9 @@ Rails.application.configure do
 
   # Only use :id for inspections in production.
   config.active_record.attributes_for_inspect = [ :id ]
+
+  # 手前のプロキシ(Cloudflare など)の範囲を TRUSTED_PROXY_IP で足す(lib/trusted_proxy_list.rb)
+  config.action_dispatch.trusted_proxies = TrustedProxyList.build(ENV['TRUSTED_PROXY_IP']) if ENV['TRUSTED_PROXY_IP'].present?
 
   # カスタムデフォルトヘッダー（X-Frame-Optionsは個別に設定）
   config.action_dispatch.default_headers = {

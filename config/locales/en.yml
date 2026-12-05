@@ -35,6 +35,7 @@ en:
     logged_in: "Logged in successfully"
     logged_in_as: "Logged in as %{username}"
     invalid_credentials: "Invalid username or password"
+    too_many_attempts: "Too many login attempts. Please wait a while and try again"
   settings:
     updated: "Settings updated successfully"
     update_failed: "Failed to update settings"

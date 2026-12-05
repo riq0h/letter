@@ -38,6 +38,7 @@ ja:
     logged_in: "ログインしました"
     logged_in_as: "%{username} としてログイン中"
     invalid_credentials: "ユーザ名またはパスワードが正しくありません"
+    too_many_attempts: "ログインの試行が多すぎます。しばらく待ってから、もう一度お試しください"
   config:
     updated: "設定を更新しました"
     update_failed: "設定の更新に失敗しました"
