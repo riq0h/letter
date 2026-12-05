@@ -22,7 +22,8 @@ class Tag < ApplicationRecord
   has_many :objects, through: :object_tags, class_name: 'ActivityPubObject'
   has_many :usage_histories, class_name: 'TagUsageHistory', dependent: :destroy
 
-  validates :name, presence: true, uniqueness: { case_sensitive: false }, length: { maximum: 100 }
+  # 名前は検証の前に小文字にそろえる(normalize_name)ので、そのまま比べる。一意索引(name)を使って探せる
+  validates :name, presence: true, uniqueness: true, length: { maximum: 100 }
   validates :name, format: { with: HASHTAG_NAME_RE }
 
   before_validation :normalize_name

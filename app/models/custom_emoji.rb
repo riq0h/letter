@@ -22,7 +22,9 @@ class CustomEmoji < ApplicationRecord
 
   # バリデーション
   validates :shortcode, presence: true, format: { with: /\A[a-zA-Z0-9_-]+\z/ }
-  validates :shortcode, uniqueness: { scope: :domain, case_sensitive: false }
+  # ショートコードは検証の前に小文字にそろえる(normalize_shortcode)ので、そのまま比べる。
+  # 比べ方をデータベースの一意索引(shortcode, domain)と同じにし、索引を使って探す
+  validates :shortcode, uniqueness: { scope: :domain }
   validates :image_url, presence: true, if: -> { remote? }
   validate :remote_image_url_format, if: -> { remote? && self[:image_url].present? && will_save_change_to_image_url? }
 

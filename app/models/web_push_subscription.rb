@@ -6,7 +6,9 @@ class WebPushSubscription < ApplicationRecord
   belongs_to :actor
   belongs_to :access_token, class_name: 'Doorkeeper::AccessToken', optional: true
 
-  validates :endpoint, presence: true, uniqueness: true
+  # 同じ送信先(ブラウザなど)を、このサーバの別のアカウントも購読できる。一意なのはアカウントごと
+  # (データベースの一意索引 actor_id, endpoint と同じ)
+  validates :endpoint, presence: true, uniqueness: { scope: :actor_id }
   validates :p256dh_key, presence: true
   validates :auth_key, presence: true
 

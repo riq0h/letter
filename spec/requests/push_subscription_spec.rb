@@ -43,6 +43,22 @@ RSpec.describe 'Push subscriptions', type: :request do
       expect(alerts).to include('mention' => true, 'favourite' => false, 'admin.sign_up' => true)
       expect(alerts).not_to have_key('admin')
     end
+
+    # 1つのクライアントでこのサーバの2つのアカウントを使うと、送信先(endpoint)が同じになる。
+    # 一意なのはアカウントごと(データベースの一意索引と同じ)
+    it 'lets another account on this server subscribe the same push endpoint' do
+      other = create(:actor)
+      other_token = Doorkeeper::AccessToken.create!(resource_owner_id: other.id, application: application,
+                                                    scopes: 'read write follow push')
+
+      post '/api/v1/push/subscription', params: subscription_body(mention: true), headers: auth
+      post '/api/v1/push/subscription', params: subscription_body(mention: true),
+                                        headers: { 'Authorization' => "Bearer #{other_token.token}" }
+
+      expect(response).to have_http_status(:created)
+      expect(WebPushSubscription.where(endpoint: 'https://push.example/relay-to/fcm/device/account').pluck(:actor_id))
+        .to contain_exactly(user.id, other.id)
+    end
   end
 
   describe 'unsubscribing from the push service' do

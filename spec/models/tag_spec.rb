@@ -17,6 +17,28 @@ RSpec.describe Tag do
     end
   end
 
+  # 名前は検証の前に小文字にそろえるので、重複は一意索引(name)と同じ比べ方で確かめる。
+  # LOWER()で比べると索引を使えず、タグを保存するたびに全件を読む
+  describe 'name uniqueness' do
+    def tag_queries(&)
+      queries = []
+      subscriber = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "tags"') }
+      ActiveSupport::Notifications.subscribed(subscriber, 'sql.active_record', &)
+      queries
+    end
+
+    it 'rejects a name that differs only in case, by comparing the stored lowercase names' do
+      create(:tag, name: 'ruby')
+      tag = described_class.new(name: 'Ruby')
+
+      queries = tag_queries { tag.valid? }
+
+      expect(tag.errors[:name]).to be_present
+      expect(queries).not_to be_empty
+      expect(queries.grep(/LOWER\(/i)).to be_empty
+    end
+  end
+
   describe '.normalize' do
     it 'folds width and case, and drops characters that a name cannot have' do
       expect(described_class.normalize('ＲＵＢＹ')).to eq('ruby')
