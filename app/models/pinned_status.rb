@@ -13,13 +13,18 @@ class PinnedStatus < ApplicationRecord
   after_create :send_add_activity, if: -> { actor.local? }
   after_destroy :send_remove_activity, if: -> { actor.local? }
 
+  # 次に加えるピン留めの position。表示は position の大きい順なので、後から加わったピン留めほど前に出る
+  # (Mastodon と同じ)。件数ではなく最大値から数えるので、途中の記録が消えていても重ならない
+  def self.next_position_for(actor)
+    (actor.pinned_statuses.maximum(:position) || -1) + 1
+  end
+
   private
 
   def set_position
     return if position.present?
 
-    max_position = actor.pinned_statuses.maximum(:position) || -1
-    self.position = max_position + 1
+    self.position = self.class.next_position_for(actor)
   end
 
   def send_add_activity

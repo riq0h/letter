@@ -1,98 +1,128 @@
 # frozen_string_literal: true
 
+# 他サーバのアカウントのピン留め(featured コレクション)を取得し、こちらの記録をその内容に合わせる。
+# Mastodon の FetchFeaturedCollectionService と同じく、アカウントと同じホストにある本人の投稿だけを
+# ピン留めとして受け入れる。他人の投稿まで受け入れると、その作者のアクターを作り、そのアクターの
+# ピン留めをまた取りに行く、という取り込みが際限なく続くため
 class FeaturedCollectionFetcher
+  # プロフィールを開いたときに取り直す間隔。ピン留めが無いときも、この間は取り直さない
+  # (開くたびに相手のサーバへ取りに行かないため)
+  REFRESH_INTERVAL = 1.day
+  # コレクションを取得できなかったときは、この間をおいて取り直す
+  RETRY_INTERVAL = 1.hour
+  # 1つのアカウントについて取り込むピン留めの数(項目ごとに投稿を取りに行くことがあるので、数を抑える)
+  MAX_ITEMS = 5
+  COLLECTION_TYPES = %w[Collection OrderedCollection CollectionPage OrderedCollectionPage].freeze
+
   def initialize
     @resolver = Search::RemoteResolverService.new
   end
 
-  def fetch_for_actor(actor)
-    return [] if actor.featured_url.blank?
+  # 前回の取得から間が空いていれば、その場で取り直す
+  def sync_if_stale(actor)
+    return nil unless claim_refresh(actor)
 
-    # 既存のPinnedStatusがある場合は、それらのオブジェクトを返す
-    existing_pinned_objects = actor.pinned_statuses
-                                   .includes(object: %i[actor media_attachments mentions tags poll])
-                                   .ordered
-                                   .map(&:object)
-
-    return existing_pinned_objects if existing_pinned_objects.any?
-
-    fetch_and_create_pinned(actor)
+    sync(actor)
   end
 
-  # 既存データを無視して最新のピン留めをフェッチ（stale refresh用）
-  def fetch_for_actor_fresh(actor)
-    return [] if actor.featured_url.blank?
+  # 前回の取得から間が空いていれば、ジョブで取り直す
+  def sync_later_if_stale(actor)
+    return nil unless claim_refresh(actor)
 
-    fetch_and_create_pinned(actor)
+    UpdatePinPostsJob.perform_later(actor.id)
+  end
+
+  # featured コレクションを取得し、ピン留めの記録をその内容に合わせて、ピン留めの投稿を返す。
+  # コレクションを取得できなければ nil を返し、記録は変えない(一時的な失敗で、続いているピン留めを消さないため)。
+  # 取得できれば、外れた投稿の記録を消して新しい投稿の記録を作り、続いている投稿の記録はそのまま残す。
+  # 有効な項目が無ければ [] を返し、記録はすべて消える
+  def sync(actor)
+    return nil if actor.local? || actor.featured_url.blank?
+
+    # 取得を始める前に記録し、同じアカウントを同時に開いたときに重ねて取りに行かないようにする
+    record_fetch(actor, expires_in: REFRESH_INTERVAL)
+    objects = fetch_and_replace(actor)
+    # 取得できなかったときは、間を短くして取り直せるようにする
+    record_fetch(actor, expires_in: RETRY_INTERVAL) if objects.nil?
+    objects
+  end
+
+  # uri の投稿が actor のピン留めとして受け入れられるなら、その投稿を返す(受信した Add でも使う)。
+  # アクターと別ホストの URI は取りに行かない。まだ無い投稿は、作者が actor 本人だと確かめてから保存する
+  def resolve_pinned_status(actor, uri)
+    return nil unless ActivityPubOrigin.same_host?(uri, actor.ap_id)
+
+    object = ActivityPubObject.find_by(ap_id: uri) ||
+             @resolver.resolve_remote_status_for_pinned(uri, expected_actor_uri: actor.ap_id)
+    # Mastodon と同じく、本人の投稿で、DM でないものだけ
+    object if object && object.actor_id == actor.id && !object.direct?
   end
 
   private
 
-  def fetch_and_create_pinned(actor)
-    Rails.logger.info "📌 Fetching featured collection for #{actor.username}@#{actor.domain}"
+  def fetched_cache_key(actor)
+    "featured_collection:fetched:#{actor.id}"
+  end
 
-    collection_data = ActivityPubHttpClient.fetch_object(actor.featured_url)
-    return [] unless collection_data
+  # 前回の取得から間が空いていれば、取り直す番を取る。記録が無い(期限切れの)ときだけ書けるので、
+  # 同じアカウントを同時に開いても、取りに行くのは1つだけになる
+  def claim_refresh(actor)
+    return false if actor.local? || actor.featured_url.blank?
 
-    featured_items = extract_featured_items(collection_data)
-    Rails.logger.info "📌 Featured items found: #{featured_items.size}"
+    Rails.cache.write(fetched_cache_key(actor), Time.current, expires_in: REFRESH_INTERVAL, unless_exist: true)
+  end
 
-    pinned_objects = []
-    featured_items.take(5).each do |item_uri|
-      object = resolve_pinned_status(item_uri)
-      next unless object
+  def record_fetch(actor, expires_in:)
+    Rails.cache.write(fetched_cache_key(actor), Time.current, expires_in: expires_in)
+  end
 
-      pinned_objects << object
-      create_pinned_status_record(actor, object)
-    end
+  def fetch_and_replace(actor)
+    item_uris = fetch_item_uris(actor)
+    return nil if item_uris.nil?
 
-    Rails.logger.info "📌 Fetched #{pinned_objects.size} featured items for #{actor.username}@#{actor.domain}"
-    pinned_objects
+    objects = item_uris.filter_map { |uri| resolve_pinned_status(actor, uri) }.uniq
+    replace_pins(actor, objects)
+    Rails.logger.info "📌 Synced #{objects.size} featured items for #{actor.username}@#{actor.domain}"
+    objects
   rescue StandardError => e
-    Rails.logger.error "❌ Failed to fetch featured collection: #{e.message}"
-    []
+    Rails.logger.error "❌ Failed to sync featured collection for #{actor.username}@#{actor.domain}: #{e.message}"
+    nil
   end
 
-  def extract_featured_items(collection_data)
-    items = []
+  # 項目の URI のうち、アクターと同じホストのものを先頭から MAX_ITEMS 件。コレクションを取得できなければ nil
+  def fetch_item_uris(actor)
+    collection = fetch_collection(actor, actor.featured_url)
+    # ページに分かれていれば、Mastodon と同じく最初のページだけを見る(next はたどらない)
+    collection = fetch_collection(actor, collection['first']) if collection && collection['first'].present?
+    return nil unless collection && COLLECTION_TYPES.include?(collection['type'])
 
-    # OrderedCollectionまたはOrderedCollectionPageの場合
-    if collection_data['orderedItems']
-      items = collection_data['orderedItems']
-    # Collectionの場合
-    elsif collection_data['items']
-      items = collection_data['items']
+    Array.wrap(collection['orderedItems'] || collection['items'])
+         .filter_map { |item| ActivityPubOrigin.value_or_id(item) }
+         .select { |uri| ActivityPubOrigin.same_host?(uri, actor.ap_id) }
+         .uniq
+         .first(MAX_ITEMS)
+  end
+
+  # 埋め込まれたコレクションはそのまま使い、URL ならアクターと同じホストのものだけを取得する
+  def fetch_collection(actor, collection_or_uri)
+    return collection_or_uri if collection_or_uri.is_a?(Hash)
+    return nil unless ActivityPubOrigin.same_host?(collection_or_uri, actor.ap_id)
+
+    data = ActivityPubHttpClient.fetch_object(collection_or_uri)
+    data if data.is_a?(Hash)
+  end
+
+  def replace_pins(actor, objects)
+    actor.pinned_statuses.where.not(object_id: objects.map(&:id)).delete_all
+
+    pinned_object_ids = actor.pinned_statuses.pluck(:object_id)
+    objects.each do |object|
+      next if pinned_object_ids.include?(object.id)
+
+      PinnedStatus.create!(actor: actor, object: object, position: PinnedStatus.next_position_for(actor))
+    rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+      # 同じアカウントを同時に取り直し、先に記録が作られていた
+      nil
     end
-
-    # itemsの内容を正規化：URIの文字列に変換
-    items.filter_map do |item|
-      case item
-      when String
-        item # すでにURIの文字列
-      when Hash
-        item['id'] || item['url'] # オブジェクトの場合はidまたはurlを抽出
-      end
-    end
-  end
-
-  def resolve_pinned_status(item_uri)
-    # まず既存のオブジェクトがあるかチェック
-    existing_object = ActivityPubObject.find_by(ap_id: item_uri)
-    return existing_object if existing_object
-
-    # リモートから取得する場合は、ピン留めフラグを付けて取得
-    @resolver.resolve_remote_status_for_pinned(item_uri)
-  end
-
-  def create_pinned_status_record(actor, object)
-    return if PinnedStatus.exists?(actor: actor, object: object)
-
-    PinnedStatus.create!(
-      actor: actor,
-      object: object,
-      position: actor.pinned_statuses.count
-    )
-  rescue StandardError => e
-    Rails.logger.error "❌ Failed to create pinned status record: #{e.message}"
   end
 end

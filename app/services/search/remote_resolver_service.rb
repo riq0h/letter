@@ -91,7 +91,10 @@ module Search
       end
     end
 
-    def resolve_remote_status_for_pinned(url)
+    # ピン留めの投稿を取得して保存する。作者(attributedTo)が expected_actor_uri の投稿だけを保存する。
+    # 作者のアクターを取りに行く前に確かめるので、他人の投稿を載せたコレクションからアクターは作られない
+    # (Mastodon の expected_actor_uri と同じ)
+    def resolve_remote_status_for_pinned(url, expected_actor_uri:)
       return nil unless url_query?(url)
 
       begin
@@ -103,6 +106,7 @@ module Search
 
         existing_object = ActivityPubObject.find_by(ap_id: activitypub_id)
         return existing_object if existing_object
+        return nil unless pinnable_document?(response, expected_actor_uri)
 
         create_remote_object(response, is_pinned_only: true)
       rescue StandardError => e
@@ -112,6 +116,17 @@ module Search
     end
 
     private
+
+    # 作者が expected_actor_uri で、DM でない文書か(DM はピン留めにしないので、保存もしない)
+    def pinnable_document?(data, expected_actor_uri)
+      author = ActivityPubOrigin.value_or_id(data['attributedTo'])
+      unless author == expected_actor_uri
+        Rails.logger.warn "🛡️ Ignored pinned post not by #{expected_actor_uri}: #{data['id']} (attributedTo #{author.inspect})"
+        return false
+      end
+
+      determine_visibility(data) != 'direct'
+    end
 
     def create_actor_from_data(data)
       allowed_types = %w[Person Service]

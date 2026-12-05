@@ -6,13 +6,14 @@ module ActivityPubCollectionHandlers
   private
 
   # Add Activity処理（ピン留め）
+  # 送り主本人の投稿だけをピン留めにする(Mastodonと同じ)。他人の投稿の作者のアクターは作らない
   def handle_add_activity
     return head(:accepted) unless featured_collection_target?
 
     object_ap_id = extract_activity_object_id(@activity['object'])
     return head(:accepted) unless object_ap_id
 
-    object = find_or_fetch_object(object_ap_id)
+    object = FeaturedCollectionFetcher.new.resolve_pinned_status(@sender, object_ap_id)
     return head(:accepted) unless object
 
     create_pinned_status(@sender, object)
@@ -26,29 +27,18 @@ module ActivityPubCollectionHandlers
     object_ap_id = extract_activity_object_id(@activity['object'])
     return head(:accepted) unless object_ap_id
 
-    object = ActivityPubObject.find_by(ap_id: object_ap_id)
+    # ピン留めにできるのは送り主本人の投稿だけなので、本人の投稿だけを探す
+    object = ActivityPubObject.find_by(ap_id: object_ap_id, actor: @sender)
     return head(:accepted) unless object
 
     destroy_pinned_status(@sender, object)
     head :accepted
   end
 
+  # 送り主自身の featured コレクションへの追加・削除か(Mastodonと同じく、URLの一致で見る)
   def featured_collection_target?
-    target = @activity['target']
-    return false unless target.is_a?(String)
-
-    target.include?('featured')
-  end
-
-  def find_or_fetch_object(ap_id)
-    object = ActivityPubObject.find_by(ap_id: ap_id)
-    return object if object
-
-    resolver = Search::RemoteResolverService.new
-    resolver.resolve_remote_status_for_pinned(ap_id)
-  rescue StandardError => e
-    Rails.logger.error "Failed to fetch pinned object #{ap_id}: #{e.message}"
-    nil
+    target = ActivityPubOrigin.value_or_id(@activity['target'])
+    target.present? && target == @sender.featured_url
   end
 
   def create_pinned_status(actor, object)
@@ -57,7 +47,7 @@ module ActivityPubCollectionHandlers
     PinnedStatus.create!(
       actor: actor,
       object: object,
-      position: actor.pinned_statuses.count
+      position: PinnedStatus.next_position_for(actor)
     )
 
     Rails.logger.info "📌 Pinned status added: #{actor.username}@#{actor.domain} pinned #{object.ap_id}"
