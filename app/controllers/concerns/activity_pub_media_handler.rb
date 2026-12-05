@@ -3,6 +3,9 @@
 module ActivityPubMediaHandler
   extend ActiveSupport::Concern
 
+  # 添付として取り込む種類。Mastodon標準の Document と、bsky.brid.gy の Image・Video
+  MEDIA_ATTACHMENT_TYPES = %w[Document Image Video].freeze
+
   private
 
   def handle_media_attachments(object, object_data)
@@ -10,17 +13,24 @@ module ActivityPubMediaHandler
     return unless attachments.is_a?(Array) && attachments.any?
 
     attachments.each do |attachment|
-      next unless attachment.is_a?(Hash)
-
-      # Mastodon標準の'Document'と、bsky.brid.gyの'Image'/'Video'をサポート
-      attachment_type = attachment['type']
-      next unless %w[Document Image Video].include?(attachment_type)
-
-      create_media_attachment(object, attachment)
+      create_media_attachment(object, attachment) if media_attachment_data?(attachment)
     end
   end
 
+  def media_attachment_data?(attachment)
+    attachment.is_a?(Hash) && MEDIA_ATTACHMENT_TYPES.include?(attachment['type'])
+  end
+
+  # 添付を作り、取り込みのジョブを積む
   def create_media_attachment(object, attachment_data)
+    media = save_media_attachment(object, attachment_data)
+    # リモートメディアを非同期でダウンロード・キャッシュ
+    RemoteMediaDownloadJob.perform_later(media.id) if media&.supported_format?
+    media
+  end
+
+  # 添付の記録だけを作って返す(取り込みのジョブは積まない)。作れなければnil
+  def save_media_attachment(object, attachment_data)
     # 添付のURLは http(s) のものだけを使う(Mastodonと同じ)。Linkオブジェクトや配列なら href を取り出す
     url = ActivityPubOrigin.http_url(attachment_data['url'])
     if url.nil?
@@ -34,12 +44,11 @@ module ActivityPubMediaHandler
     media_attrs = build_media_attachment_attributes(object, attachment_data, url, media_type, file_name)
     media = MediaAttachment.create!(media_attrs)
 
-    # リモートメディアを非同期でダウンロード・キャッシュ
-    RemoteMediaDownloadJob.perform_later(media.id) if media.supported_format?
-
     Rails.logger.info "📎 Media attachment created for object #{object.id}: #{url}"
+    media
   rescue ActiveRecord::RecordInvalid => e
     Rails.logger.warn "⚠️ Failed to create media attachment: #{e.message}"
+    nil
   end
 
   def build_media_attachment_attributes(object, attachment_data, url, media_type, file_name)

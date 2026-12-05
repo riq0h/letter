@@ -32,14 +32,22 @@ class ActivityPubContentProcessor
     extract_hashtags
     process_links
 
-    linked_content = if html_content?
-                       link_html(normalized_html_content)
-                     else
-                       link_plain_text(strip_tags_to_plain_text(content))
-                     end
-    # ActivityPub標準に従ってpタグで囲む
-    wrapped_content = wrap_content_in_p(linked_content)
+    wrapped_content = linked_content
     object.update_column(:content, wrapped_content) if wrapped_content != content
+  end
+
+  # 保存する形の本文。URL・メンション・ハッシュタグをリンクにして、段落で包む。
+  # 受け取った投稿の作成でも編集でも、この形で保存する
+  def linked_content
+    return content if content.blank?
+
+    linked = if html_content?
+               link_html(normalized_html_content)
+             else
+               link_plain_text(strip_tags_to_plain_text(content))
+             end
+    # ActivityPub標準に従ってpタグで囲む
+    wrap_content_in_p(linked)
   end
 
   def public_url

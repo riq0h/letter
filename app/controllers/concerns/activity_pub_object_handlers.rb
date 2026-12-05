@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'stringio'
-
 module ActivityPubObjectHandlers
   extend ActiveSupport::Concern
   include ActivityPubVisibilityHelper
@@ -43,26 +41,31 @@ module ActivityPubObjectHandlers
     Rails.logger.warn "⚠️ Could not apply profile Update: #{e.message}"
   end
 
+  # 送り主自身の投稿の更新(MastodonのProcessStatusUpdateServiceと同じ分け方。RemoteStatusUpdater)。
+  # 遅れて届いた古い更新は反映しない。編集(updated が新しい)なら本文・添付・ハッシュタグを反映し、
+  # そうでなければ投票の票数などだけを反映する
   def update_object_content(object_data)
     object = ActivityPubObject.find_by(ap_id: object_data['id'])
 
     return unless object&.actor == @sender
 
-    unless object.update(build_update_attributes(object_data))
-      # 保存できない編集は記録して受け取りを終える(500を返すと、相手が同じ編集を送り直し続ける)
-      Rails.logger.warn "⚠️ Could not apply Update to #{object.ap_id}: #{object.errors.full_messages.join(', ')}"
+    updater = RemoteStatusUpdater.new(object, object_data)
+    if updater.stale?
+      Rails.logger.info "📝 Ignored an Update older than the known edit: #{object.ap_id}"
       return
     end
-    edited = object.saved_change_to_edited_at? && object.edited_at.present?
 
-    # メディア添付の更新処理
-    update_object_attachments(object, object_data)
+    is_edit = updater.edit?
+    if is_edit
+      edited = updater.apply_edit!
+      return if edited.nil?
+    end
 
     # Poll投票数の更新処理
     update_poll_from_remote(object, object_data)
 
     # メンションも編集後の tag に合わせる(Mastodonの update_mentions! と同じ)
-    RemoteMentionRecorder.new(object).record(object_data, prune: true)
+    RemoteMentionRecorder.new(object).record(object_data, prune: true) if is_edit
 
     # 編集で追加/変更されたカスタム絵文字を取り込む（domainはシリアライズ照合キーと揃える）
     process_emoji_tags(object_data['tag'], domain: object.actor&.domain)
@@ -71,73 +74,6 @@ module ActivityPubObjectHandlers
     StreamingEvent.publish_status_update(object) if edited
 
     Rails.logger.info "📝 Object updated: #{object.id}"
-  end
-
-  def build_update_attributes(object_data)
-    update_attrs = {
-      content: object_data['content'],
-      content_plaintext: ActivityPub::HtmlStripper.strip(object_data['content']),
-      summary: object_data['summary'],
-      sensitive: object_data['sensitive'] || false,
-      # 編集後の文書に書かれた言語にする。書かれていなければ nil(Mastodonと同じ)
-      language: ActivityPubLanguage.of(object_data),
-      raw_data: object_data.to_json
-    }
-
-    # updated フィールドがある場合は edited_at を設定
-    if object_data['updated'].present?
-      update_attrs[:edited_at] = Time.zone.parse(object_data['updated'])
-      Rails.logger.info "📝 Setting edited_at to #{object_data['updated']}"
-    end
-
-    update_attrs
-  end
-
-  def update_object_attachments(object, object_data)
-    attachments = object_data['attachment']
-    return unless attachments.is_a?(Array)
-
-    Rails.logger.info "📎 Updating #{attachments.length} attachments for object #{object.id}"
-
-    # 既存のメディア添付を削除
-    object.media_attachments.destroy_all
-
-    # 新しいメディア添付を作成
-    attachments.each do |attachment|
-      next unless attachment.is_a?(Hash) && attachment['type'] == 'Document'
-
-      create_remote_media_attachment(object, attachment)
-    end
-  end
-
-  def create_remote_media_attachment(object, attachment_data)
-    # 添付のURLは http(s) のものだけを使う(Mastodonと同じ)
-    url = ActivityPubOrigin.http_url(attachment_data['url'])
-    return if url.nil?
-
-    file_name = extract_filename_from_url(url)
-    media_type = determine_media_type_from_content_type(attachment_data['mediaType'])
-
-    media_attrs = {
-      actor: object.actor,
-      object: object,
-      remote_url: url,
-      content_type: attachment_data['mediaType'],
-      media_type: media_type,
-      file_name: file_name,
-      file_size: 1,
-      description: attachment_data['name'],
-      width: attachment_data['width'],
-      height: attachment_data['height'],
-      blurhash: attachment_data['blurhash']
-    }
-
-    media = MediaAttachment.create!(media_attrs)
-    # 新しく受け取った投稿と同じく、取り込みのジョブを積む(動画のサムネイルも取り込んだファイルから作る)
-    RemoteMediaDownloadJob.perform_later(media.id) if media.supported_format?
-    Rails.logger.info "📎 Created remote media attachment: #{url}"
-  rescue ActiveRecord::RecordInvalid => e
-    Rails.logger.warn "⚠️ Failed to create media attachment: #{e.message}"
   end
 
   # 投稿の本文を含まず、URLだけを示すCreate(fedibirdの限定公開の投稿など)

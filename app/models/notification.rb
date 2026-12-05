@@ -123,6 +123,14 @@ class Notification < ApplicationRecord
     )
   end
 
+  # ブーストした投稿が編集されたことの通知。同じ投稿の前の編集の通知は、新しい通知に置き換える
+  def self.create_update_notification(status, recipient)
+    attrs = { account: recipient, from_account: status.actor, activity_type: 'ActivityPubObject',
+              activity_id: status.id.to_s, notification_type: 'update' }
+    where(attrs).destroy_all
+    safe_create!(attrs)
+  end
+
   # 重複時にRecordNotUniqueを安全に処理する共通メソッド
   def self.safe_create!(attrs)
     # 受信者がローカルユーザでない通知は作成しない（全作成パス共通の防衛線）。

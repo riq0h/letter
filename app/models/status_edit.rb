@@ -18,8 +18,8 @@ class StatusEdit < ApplicationRecord
   before_validation :set_defaults, on: :create
   before_validation :generate_snowflake_id, on: :create
 
-  # 編集履歴エントリを作成
-  def self.create_snapshot(object)
+  # 編集履歴エントリを作成。at は、その編集が行われた時刻(省けば今)
+  def self.create_snapshot(object, at: nil)
     # 投票情報を保存
     poll_options_data = []
     poll_options_data = object.poll.options.pluck('title') if object.poll.present?
@@ -34,7 +34,8 @@ class StatusEdit < ApplicationRecord
       language: object.language,
       media_ids: media.map(&:id),
       media_descriptions: media.map(&:description),
-      poll_options: poll_options_data
+      poll_options: poll_options_data,
+      created_at: at
     )
   end
 
