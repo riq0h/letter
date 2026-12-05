@@ -18,7 +18,7 @@ RSpec.describe 'Job retry intervals' do # rubocop:disable RSpec/DescribeClass
     let(:arguments) { [42] }
 
     before do
-      scheduled_status = instance_double(ScheduledStatus)
+      scheduled_status = instance_double(ScheduledStatus, due?: true)
       allow(ScheduledStatus).to receive(:find_by).with(id: 42).and_return(scheduled_status)
       allow(scheduled_status).to receive(:publish!).and_raise(StandardError, 'database is locked')
     end

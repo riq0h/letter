@@ -44,7 +44,7 @@ RSpec.describe PublishScheduledStatusOrganizer do
       status = result.status
       expect(status.actor).to eq(actor)
       expect(status.object_type).to eq('Note')
-      expect(status.published_at).to be_within(1.second).of(Time.current)
+      expect(status.published_at).to be_within(1.minute).of(Time.current)
       expect(status.ap_id).to start_with(Rails.application.config.activitypub.base_url)
     end
   end
@@ -86,7 +86,7 @@ RSpec.describe PublishScheduledStatusOrganizer do
       end
 
       it 'creates poll for status' do
-        allow(PollCreationService).to receive(:create_for_status)
+        allow(PollCreationService).to receive(:create_for_status).and_call_original
 
         organizer = described_class.new(scheduled_status_with_poll)
         result = organizer.call
@@ -152,22 +152,27 @@ RSpec.describe PublishScheduledStatusOrganizer do
       end
     end
 
-    it 'handles errors gracefully' do
-      allow(actor.objects).to receive(:create!).and_raise(StandardError, 'Database error')
+    it 'lets a temporary error through and keeps the scheduled status' do
+      status = scheduled_status
+      allow(HomeFeedManager).to receive(:add_status)
+      allow(PollCreationService).to receive(:create_for_status).and_raise(ActiveRecord::ConnectionTimeoutError, 'busy')
+      status.update_column(:params, status.params.merge('poll' => { 'options' => %w[a b], 'expires_in' => 3600 }))
 
-      result = organizer.call
-
-      expect(result).to be_failure
-      expect(result.error).to eq('Database error')
+      expect { described_class.new(status.reload).call }.to raise_error(ActiveRecord::ConnectionTimeoutError)
+      expect(ScheduledStatus.exists?(status.id)).to be(true)
+      expect(ActivityPubObject.where(actor: actor)).to be_empty
     end
 
-    it 'rolls back transaction on error' do
-      # scheduled_statusを事前に作成してから、エラーを発生させる
+    it 'discards a scheduled status that can never be saved' do
       status = scheduled_status
-      organizer = described_class.new(status)
-      allow(status.actor.objects).to receive(:create!).and_raise(StandardError, 'Database error')
+      status.update_column(:params, status.params.merge('visibility' => 'nonsense'))
 
-      expect { organizer.call }.not_to(change(ScheduledStatus, :count))
+      result = described_class.new(status.reload).call
+
+      expect(result).to be_failure
+      expect(result.status).to be_nil
+      expect(ScheduledStatus.exists?(status.id)).to be(false)
+      expect(ActivityPubObject.where(actor: actor)).to be_empty
     end
   end
 

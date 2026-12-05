@@ -15,6 +15,23 @@ class ObjectsController < ApplicationController
            content_type: 'application/activity+json; charset=utf-8'
   end
 
+  # GET /:id
+  # ap_id が https://<ドメイン>/<数字> の形になっている自分の投稿を、そのURLで返す。
+  # ブラウザなどActivityPubでない取得は、投稿のページへ送る。
+  # 投稿が無いときの応答は、ActivityPubでない取得ではErrorsController#not_foundと同じにする
+  def show_by_root_id
+    object = ActivityPubObject.find_by(ap_id: "#{Rails.application.config.activitypub.base_url}/#{params[:id]}", local: true)
+    unless object&.publicly_accessible?
+      return render json: { error: 'Object not found' }, status: :not_found if activitypub_request?
+
+      return render plain: 'Not Found', status: :not_found
+    end
+    return redirect_to post_html_path(username: object.actor.username, id: object.id), status: :moved_permanently unless activitypub_request?
+
+    render json: ActivityPubObjectSerializer.new(object).to_activitypub,
+           content_type: 'application/activity+json; charset=utf-8'
+  end
+
   # GET /users/:username/posts/:id/likes, /shares
   # 投稿が名乗るlikes/sharesコレクション。Mastodonと同じく件数だけを返し、誰がしたかは載せない
   def likes

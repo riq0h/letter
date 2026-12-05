@@ -5,19 +5,9 @@ namespace :scheduled_statuses do
   task process: :environment do
     puts 'Processing scheduled statuses...'
 
-    processed_count = 0
-    failed_count = 0
+    published, failed = ScheduledStatus.publish_due!
 
-    ScheduledStatus.due.find_each do |scheduled_status|
-      status = scheduled_status.publish!
-      puts "Published scheduled status #{scheduled_status.id} as status #{status.id}"
-      processed_count += 1
-    rescue StandardError => e
-      puts "Failed to publish scheduled status #{scheduled_status.id}: #{e.message}"
-      failed_count += 1
-    end
-
-    puts "Processed #{processed_count} scheduled statuses"
-    puts "Failed #{failed_count} scheduled statuses" if failed_count.positive?
+    puts "Processed #{published} scheduled statuses"
+    puts "Failed #{failed} scheduled statuses" if failed.positive?
   end
 end

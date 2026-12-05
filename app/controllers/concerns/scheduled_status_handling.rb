@@ -12,10 +12,7 @@ module ScheduledStatusHandling
 
     scheduled_params = prepare_scheduled_params
 
-    # statusパラメータの存在を確認
-    return render_validation_failed('Status text is required') if scheduled_params['status'].blank?
-
-    media_attachment_ids = params[:media_ids] || []
+    media_attachment_ids = Array(params[:media_ids])
 
     scheduled_status = current_user.scheduled_statuses.build(
       scheduled_at: scheduled_at,

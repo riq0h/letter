@@ -4,32 +4,38 @@ class ScheduledStatus < ApplicationRecord
   belongs_to :actor
   has_many_attached :media_attachments
 
+  # 予約できるのは、これより先の時刻(Mastodonと同じ)。定期の確認(ScheduledStatusesSchedulerJob)は、
+  # ここまでに公開の時刻が来る予約を拾う
+  MINIMUM_OFFSET = 5.minutes
+
   validates :scheduled_at, presence: true
   validates :params, presence: true
   validate :validate_scheduled_time
   validate :validate_params_format
 
-  after_create :schedule_publish_job
-
   scope :due, -> { where(scheduled_at: ..Time.current) }
   scope :pending, -> { where('scheduled_at > ?', Time.current) }
   scope :for_actor, ->(actor) { where(actor: actor) }
 
-  def self.process_due_statuses!
+  # 公開の時刻が来ている予約をすべて公開する。[公開した件数, 公開できなかった件数] を返す
+  def self.publish_due!
+    published = 0
+    failed = 0
+
     due.find_each do |scheduled_status|
-      scheduled_status.publish!
+      scheduled_status.publish! ? published += 1 : failed += 1
     rescue StandardError => e
       Rails.logger.error "Failed to publish scheduled status #{scheduled_status.id}: #{e.message}"
-      # エラー時は削除せず再試行または手動処理に委ねる
+      failed += 1
     end
+
+    [published, failed]
   end
 
+  # 公開して、作った投稿を返す。ほかの実行が先に公開していたときと、保存できない内容で
+  # 予約を捨てたときは nil を返す。一時的な失敗は例外のまま上げる
   def publish!
-    result = PublishScheduledStatusOrganizer.call(self)
-
-    raise StandardError, result.error unless result.success?
-
-    result.status
+    PublishScheduledStatusOrganizer.call(self).status
   end
 
   def due?
@@ -53,10 +59,7 @@ class ScheduledStatus < ApplicationRecord
 
   def validate_scheduled_time
     return unless scheduled_at
-
-    min_time = 5.minutes.from_now
-
-    return unless scheduled_at < min_time
+    return unless scheduled_at < MINIMUM_OFFSET.from_now
 
     errors.add(:scheduled_at, 'must be at least 5 minutes from now')
   end
@@ -69,11 +72,24 @@ class ScheduledStatus < ApplicationRecord
       return
     end
 
-    errors.add(:params, 'must include status text') if params['status'].blank?
+    # 添付があれば、本文は無くてもよい(Mastodonと同じ)
+    errors.add(:params, 'must include status text') if params['status'].blank? && !own_media?
+    errors.add(:params, 'status text too long (maximum 9999 characters)') if params['status'].to_s.length > 9999
+    validate_poll_options
+  end
 
-    return unless params['status'].to_s.length > 9999
+  def own_media?
+    media_ids = Array(media_attachment_ids)
+    media_ids.any? && actor.present? && actor.media_attachments.exists?(id: media_ids)
+  end
 
-    errors.add(:params, 'status text too long (maximum 9999 characters)')
+  # 公開のときに作れない投票は、予約のときに断る
+  def validate_poll_options
+    poll = params['poll']
+    return if poll.blank?
+
+    options = poll.is_a?(Hash) ? Array(poll['options']).compact_blank : []
+    errors.add(:params, 'poll must have between 2 and 4 options') unless options.length.between?(2, 4)
   end
 
   def serialize_params
@@ -100,9 +116,5 @@ class ScheduledStatus < ApplicationRecord
       multiple: poll_params['multiple'] || false,
       hide_totals: poll_params['hide_totals'] || false
     }
-  end
-
-  def schedule_publish_job
-    PublishScheduledStatusJob.set(wait_until: scheduled_at).perform_later(id)
   end
 end

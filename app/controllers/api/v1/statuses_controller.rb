@@ -9,7 +9,6 @@ module Api
       include ScheduledStatusHandling
       include StatusContextBuilder
       include StatusEditHandler
-      include StatusCreationHandler
       include StatusParamsHandler
 
       # 同期リプライバックフィルの時間予算(スレッド表示の許容追加レイテンシ)
@@ -69,52 +68,10 @@ module Api
         # 予約投稿の処理
         return create_scheduled_status if params[:scheduled_at].present?
 
-        @status = build_status_object
-        attach_media_to_status if @media_ids&.any?
-
-        # 投票パラメータがある場合は先に作成
-        if poll_params.present?
-          # 一時的に投票データを保存
-          @poll_data = poll_params
-        end
-
-        retries = 0
-        success = false
-        # idは先に決めておく。ロックで巻き戻して保存し直すときも同じidになるので、1回目の保存で
-        # idから作ったap_id・会話のid・Createが指すidと食い違わない(ap_idはモデルがidから作る)
-        @status.id ||= Letter::Snowflake.generate
-        begin
-          ActiveRecord::Base.transaction do
-            unless @status.save
-              render_validation_error(@status)
-              raise ActiveRecord::Rollback
-            end
-
-            # 公式引用パラメータで指定された引用関係を記録
-            QuotePost.record!(@status, @quoted_status) if @quoted_status
-
-            # 投票を作成（ステータス保存後）
-            if @poll_data.present?
-              poll = create_poll_for_status_with_data(@poll_data)
-              raise ActiveRecord::Rollback unless poll
-            end
-
-            handle_direct_message_conversation if @status.visibility == 'direct'
-
-            success = true
-          end
-        rescue ActiveRecord::StatementInvalid => e
-          raise unless e.message.include?('database is locked') && retries < 3
-
-          retries += 1
-          sleep(0.5 * retries)
-          retry
-        end
-
-        return unless success
-
-        HomeFeedManager.add_status(@status)
+        @status = StatusCreationService.new(current_user, status_creation_options, quoted_status: @quoted_status).call
         render json: serialized_status(@status), status: :created
+      rescue ActiveRecord::RecordInvalid => e
+        render_validation_error(e.record)
       end
 
       # POST /api/v1/statuses/:id/favourite
@@ -479,37 +436,6 @@ module Api
         CGI.unescapeHTML(text).strip
       end
 
-      def build_status_object
-        current_user.objects.build(status_creation_params)
-      end
-
-      def status_creation_params
-        # 引用関係はobjectsのカラムではなくQuotePostレコードが保持する
-        creation_params = status_params
-        creation_params.merge(
-          object_type: 'Note',
-          published_at: Time.current,
-          local: true,
-          quote_policy: QuotePolicy.setting_for(creation_params['visibility'], requested_quote_policy)
-        )
-      end
-
-      # 指定がなければユーザの既定の設定
-      def requested_quote_policy
-        params[:quote_approval_policy].presence || current_user.setting('posting:default:quote_policy')
-      end
-
-      def attach_media_to_status
-        media_attachments = current_user.media_attachments.where(
-          id: @media_ids,
-          object_id: nil,
-          processed: true
-        )
-        @status.media_attachments = media_attachments
-        # 載せる順は、クライアントが指定した順(MastodonのPostStatusServiceと同じ)
-        @status.ordered_media_attachment_ids = @media_ids.map(&:to_i) & media_attachments.map(&:id)
-      end
-
       def set_status
         @status = ActivityPubObject.where(object_type: %w[Note Question])
                                    .includes(:actor, :media_attachments, :tags, :poll, mentions: :actor)
@@ -540,23 +466,6 @@ module Api
 
       def check_status_visibility
         render_not_found unless @status.visible_to?(current_user)
-      end
-
-      def handle_direct_message_conversation
-        return unless @status.visibility == 'direct'
-
-        # DMの場合はメンションされたアクターを参加者として追加
-        mentioned_actors = @status.mentioned_actors.to_a
-        participants = [current_user] + mentioned_actors
-
-        # 会話を作成または取得
-        conversation = Conversation.find_or_create_for_actors(participants)
-
-        # ステータスを会話に関連付け
-        @status.update!(conversation: conversation)
-
-        # 会話の最新ステータスを更新
-        conversation.update_last_status!(@status)
       end
 
       # リモート投稿のlikes/sharesコレクションからアクターを取得

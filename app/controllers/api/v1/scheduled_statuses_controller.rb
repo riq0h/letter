@@ -13,9 +13,9 @@ module Api
 
       # GET /api/v1/scheduled_statuses
       def index
-        scheduled_statuses = current_user.scheduled_statuses
-                                         .pending
-                                         .order(scheduled_at: :asc)
+        # 時刻を過ぎてまだ公開されていない予約も出す(Mastodonと同じ)。公開に失敗し続ける予約を、
+        # クライアントから確かめて消せる
+        scheduled_statuses = current_user.scheduled_statuses.order(scheduled_at: :asc)
 
         scheduled_statuses = apply_collection_pagination(scheduled_statuses, 'scheduled_statuses')
         scheduled_statuses = scheduled_statuses.limit(limit_param)
