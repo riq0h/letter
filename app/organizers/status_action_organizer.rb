@@ -111,7 +111,7 @@ class StatusActionOrganizer
       local: true
     )
 
-    queue_activity_delivery(activity)
+    queue_activity_delivery(activity, to_followers: @status.boostable_by?(@actor))
     Rails.logger.info "🔁 Created Announce activity #{activity.id} for status #{@status.id}"
     success(activity)
   end
@@ -135,7 +135,7 @@ class StatusActionOrganizer
     # 送り直しを待っているAnnounceを止めるため、元のAnnounceは消す(RedeliverActivityJob#withdrawn?)
     announce_activity.destroy
 
-    queue_activity_delivery(undo_activity)
+    queue_activity_delivery(undo_activity, to_followers: @status.boostable_by?(@actor))
     Rails.logger.info "🔄 Created Undo Announce activity #{undo_activity.id} for status #{@status.id}"
     success(undo_activity)
   end
@@ -169,17 +169,15 @@ class StatusActionOrganizer
   end
 
   # アクティビティ配信の実行
-  def queue_activity_delivery(activity)
+  def queue_activity_delivery(activity, to_followers: false)
     target_inboxes = []
 
     # 投稿者が自分と異なり、ローカルでない場合のみ投稿者のinboxを追加
     target_inboxes << @status.actor.inbox_url if @status.actor != @actor && !@status.actor.local? && @status.actor.inbox_url.present?
 
-    # フォロワーへの配信（Announce/Like共通）
-    if activity.activity_type == 'Announce' && @status.visibility == 'public'
-      follower_inboxes = Actor.delivery_inboxes(@actor.followers)
-      target_inboxes.concat(follower_inboxes)
-    end
+    # ブーストとその取り消しは、フォロワーにも届ける(Mastodonと同じ)。
+    # 取り消しが届かなければ、フォロワーのタイムラインにブーストが残る
+    target_inboxes.concat(Actor.delivery_inboxes(@actor.followers)) if to_followers
 
     return if target_inboxes.empty?
 

@@ -131,6 +131,12 @@ class ActivityPubObject < ApplicationRecord
     end
   end
 
+  # ブーストできるのは公開・未収載の投稿と、自分のフォロワー限定の投稿だけ(Mastodonと同じ)。
+  # 他人のフォロワー限定やDMをブーストすると、作者が選んだ範囲の外へ投稿を広げてしまう
+  def boostable_by?(booster)
+    publicly_accessible? || (visibility == 'private' && actor_id == booster.id)
+  end
+
   def sensitive?
     sensitive
   end

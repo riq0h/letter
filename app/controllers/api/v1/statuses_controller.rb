@@ -148,6 +148,8 @@ module Api
       # POST /api/v1/statuses/:id/reblog
       def reblog
         return render_authentication_required unless current_user
+        return render_not_found('Status') unless @status.visible_to?(current_user)
+        return render json: { error: 'This action is not allowed' }, status: :forbidden unless @status.boostable_by?(current_user)
 
         reblog = current_user.reblogs.find_or_create_by(object: @status)
 

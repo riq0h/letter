@@ -15,7 +15,7 @@ module ActivityBuilders
     private
 
     def build_announce_data_structure(target_object)
-      cc_list, tag_list = build_announce_lists(target_object)
+      to_list, cc_list, tag_list = build_announce_lists(target_object)
 
       {
         '@context' => Rails.application.config.activitypub.context_url,
@@ -24,14 +24,22 @@ module ActivityBuilders
         'actor' => @activity.actor.ap_id,
         'object' => @activity.target_ap_id,
         'published' => @activity.published_at.iso8601,
-        'to' => [Rails.application.config.activitypub.public_collection_url],
+        'to' => to_list,
         'cc' => cc_list,
         'tag' => tag_list
       }
     end
 
     def build_announce_lists(target_object)
-      cc_list = [@activity.actor.followers_url]
+      # 公開・未収載でない投稿のブースト(できるのは自分のフォロワー限定の投稿だけ)は、
+      # Publicに宛てず、フォロワーだけに宛てる
+      if target_object && !target_object.publicly_accessible?
+        to_list = [@activity.actor.followers_url]
+        cc_list = []
+      else
+        to_list = [Rails.application.config.activitypub.public_collection_url]
+        cc_list = [@activity.actor.followers_url]
+      end
       tag_list = []
 
       if should_add_mention?(target_object)
@@ -39,7 +47,7 @@ module ActivityBuilders
         tag_list << build_mention_tag(target_object.actor)
       end
 
-      [cc_list, tag_list]
+      [to_list, cc_list, tag_list]
     end
 
     def should_add_mention?(target_object)

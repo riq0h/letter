@@ -116,6 +116,75 @@ RSpec.describe StatusActionOrganizer do
       end
     end
 
+    # ブーストとその取り消しは、フォロワーにも届ける(Mastodonと同じ)
+    describe 'delivery of boosts to followers' do
+      let(:follower_inbox) { 'https://followers.example/inbox' }
+      let(:follower) do
+        create(:actor, :remote, domain: 'followers.example', inbox_url: 'https://followers.example/users/mio/inbox',
+                                shared_inbox_url: follower_inbox)
+      end
+      let(:deliveries) { [] }
+
+      before do
+        create(:follow, :accepted, actor: follower, target_actor: actor)
+        allow(SendActivityJob).to receive(:perform_later) { |activity_id, inboxes| deliveries << [activity_id, inboxes] }
+      end
+
+      def delivered_inboxes(action_type, target)
+        deliveries.clear
+        result = described_class.call(actor, action_type: action_type, status: target)
+        expect(result).to be_success
+        deliveries.select { |activity_id, _| activity_id == result.activity.id }.flat_map(&:last)
+      end
+
+      def sent_data(activity)
+        SendActivityJob.new.send(:build_activity_data, activity)
+      end
+
+      %w[public unlisted].each do |visibility|
+        it "delivers a boost of a #{visibility} post and its undo to the author and the followers" do
+          target = create(:activity_pub_object, actor: status_actor, visibility: visibility)
+
+          expect(delivered_inboxes('announce', target)).to contain_exactly(status_actor.inbox_url, follower_inbox)
+          expect(delivered_inboxes('undo_announce', target)).to contain_exactly(status_actor.inbox_url, follower_inbox)
+        end
+      end
+
+      it 'delivers a boost of our own post and its undo to the followers' do
+        target = create(:activity_pub_object, actor: actor, visibility: 'unlisted')
+
+        expect(delivered_inboxes('announce', target)).to eq([follower_inbox])
+        expect(delivered_inboxes('undo_announce', target)).to eq([follower_inbox])
+      end
+
+      it 'keeps a boost of our own followers-only post addressed to the followers only' do
+        target = create(:activity_pub_object, actor: actor, visibility: 'private')
+
+        expect(delivered_inboxes('announce', target)).to eq([follower_inbox])
+        announce = sent_data(Activity.find_by!(activity_type: 'Announce', target_ap_id: target.ap_id))
+        expect(announce['to']).to eq([actor.followers_url])
+        expect(announce['cc']).to eq([actor.ap_id])
+
+        expect(delivered_inboxes('undo_announce', target)).to eq([follower_inbox])
+        undo = sent_data(Activity.where(activity_type: 'Undo', actor: actor).sole)
+        expect(undo['to']).to eq([actor.followers_url])
+        expect(undo['object']).to include('type' => 'Announce', 'to' => [actor.followers_url])
+      end
+
+      it 'addresses a boost of a public post to Public and the followers' do
+        described_class.call(actor, action_type: 'announce', status: status)
+
+        announce = sent_data(Activity.find_by!(activity_type: 'Announce', target_ap_id: status.ap_id))
+        expect(announce['to']).to eq(['https://www.w3.org/ns/activitystreams#Public'])
+        expect(announce['cc']).to contain_exactly(actor.followers_url, status_actor.ap_id)
+      end
+
+      it 'does not deliver likes or their undo to the followers' do
+        expect(delivered_inboxes('like', status)).to eq([status_actor.inbox_url])
+        expect(delivered_inboxes('undo_like', status)).to eq([status_actor.inbox_url])
+      end
+    end
+
     context 'with unsupported action type' do
       it 'returns failure' do
         result = described_class.call(actor, action_type: 'unknown', status: status)
