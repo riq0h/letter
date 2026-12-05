@@ -110,17 +110,16 @@ module ActivityPubFollowHandlers
 
     object = @activity['object']
 
-    # objectがString（URI）の場合はActivityをDBから検索
+    # objectがString（URI）の場合は、記録から組み立て直す
     unless object.is_a?(Hash) || object.respond_to?(:key?)
       Rails.logger.warn "⚠️ Undo object is not a Hash (#{object.class}), attempting to resolve"
-      resolved = Activity.find_by(ap_id: object.to_s)
-      if resolved
-        object = { 'type' => resolved.activity_type, 'id' => resolved.ap_id, 'object' => resolved.target_ap_id }
-      else
+      resolved = resolve_undo_object(object.to_s)
+      unless resolved
         Rails.logger.warn "⚠️ Could not resolve Undo object: #{object}"
         head :accepted
         return
       end
+      object = resolved
     end
 
     case object['type']
@@ -140,21 +139,34 @@ module ActivityPubFollowHandlers
     head :accepted
   end
 
+  # 文字列だけで届いたUndoのobjectを、記録から組み立て直す。Like・Announceなどは受け取った活動の
+  # 記録から、Followは送り主のフォローの記録から探す
+  def resolve_undo_object(object_uri)
+    if (resolved = Activity.find_by(ap_id: object_uri))
+      return { 'type' => resolved.activity_type, 'id' => resolved.ap_id, 'object' => resolved.target_ap_id }
+    end
+
+    follow = Follow.find_by(actor: @sender, follow_activity_ap_id: object_uri)
+    follow && { 'type' => 'Follow', 'id' => object_uri, 'object' => follow.target_actor.ap_id }
+  end
+
+  # Undoで取り消す活動の相手(こちらのユーザ)。取り消す活動の object から求める(Mastodonと同じ)。
+  # 求まらない(object が無い・こちらのユーザでない)ときは、個人inboxではその持ち主を使い、共有inboxではnil
+  def undo_target_actor(object)
+    target_uri = ActivityPubOrigin.value_or_id(object['object'])
+    target = Actor.find_by(ap_id: target_uri, local: true) if target_uri.present?
+    target || (@target_actor if @target_actor&.local?)
+  end
+
   def handle_undo_follow(object)
     # まず正確なIDマッチを試行
-    follow = Follow.find_by(
-      actor: @sender,
-      target_actor: @target_actor,
-      follow_activity_ap_id: object['id']
-    )
+    follow = Follow.find_by(actor: @sender, follow_activity_ap_id: object['id']) if object['id'].present?
 
-    # IDが一致しない場合は、同じアクター間の最新のフォローを検索
+    # IDが一致しない場合は、同じアクター間のフォローを検索
     unless follow
       Rails.logger.info "↩️ Exact ID not found, searching for any follow from #{@sender.ap_id}"
-      follow = Follow.find_by(
-        actor: @sender,
-        target_actor: @target_actor
-      )
+      target = undo_target_actor(object)
+      follow = Follow.find_by(actor: @sender, target_actor: target) if target
     end
 
     return unless follow
@@ -163,17 +175,16 @@ module ActivityPubFollowHandlers
     Rails.logger.info "↩️ Follow undone: #{follow.id} (requested: #{object['id']})"
   end
 
-  def handle_undo_block(_object)
-    # ブロック関係を検索して削除
-    block = Block.find_by(
-      actor: @sender,
-      target_actor: @target_actor
-    )
+  def handle_undo_block(object)
+    target = undo_target_actor(object)
+    return unless target
 
+    # ブロック関係を検索して削除
+    block = Block.find_by(actor: @sender, target_actor: target)
     return unless block
 
     block.destroy!
-    Rails.logger.info "🔓 Block undone: #{@sender.ap_id} unblocked #{@target_actor.ap_id}"
+    Rails.logger.info "🔓 Block undone: #{@sender.ap_id} unblocked #{target.ap_id}"
   end
 
   def handle_undo_like(object)
