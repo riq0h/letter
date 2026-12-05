@@ -1,4 +1,4 @@
 [tools]
-ruby = "4.0.1"
+ruby = "4.0.10"
 
-node = "20"  # Hotwire/ImportMap用
+node = "24"  # Hotwire/ImportMap用

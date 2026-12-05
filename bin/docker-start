@@ -1,0 +1,57 @@
+#!/bin/bash
+# コンテナのメインのプロセス(DockerfileのCMD)。Puma と Solid Queue を起動し、
+# SIGTERM・SIGINT を両方へ伝えて、両方が終わるのを待ってから終わる。
+# どちらかが先に終わったら、もう片方も止めて非0で終わる(restart の設定でコンテナが起動し直す)。
+# 止めると決めてから DOCKER_START_STOP_TIMEOUT 秒(既定25秒)たっても残っているものは KILL する。
+# SOLID_QUEUE_IN_PUMA=true のときは、Puma の中で Solid Queue が動くので Puma だけを起動する
+set -u
+
+if [ "${SOLID_QUEUE_IN_PUMA:-}" = "true" ]; then
+  exec bundle exec rails server -b 0.0.0.0
+fi
+
+stop_timeout="${DOCKER_START_STOP_TIMEOUT:-25}"
+web_pid=''
+jobs_pid=''
+signalled=0
+
+stop_children() {
+  local pid
+  for pid in $web_pid $jobs_pid; do
+    kill -TERM "$pid" 2>/dev/null
+  done
+}
+
+forward() {
+  signalled=1
+  stop_children
+}
+# 起動の前に張っておく(起動の途中に届いた合図も伝える)
+trap forward TERM INT
+
+bundle exec rails server -b 0.0.0.0 &
+web_pid=$!
+bundle exec bin/jobs &
+jobs_pid=$!
+# 起動の途中で合図が届いていたら、起動したものにも伝える
+[ "$signalled" -eq 1 ] && stop_children
+
+# どちらかが終わるか、合図を受けるまで待つ
+wait -n "$web_pid" "$jobs_pid"
+# 合図ではなく片方が先に終わったときは、もう片方も止める
+[ "$signalled" -eq 1 ] || stop_children
+
+# 残ったものは、時間がたったら KILL する
+( sleep "$stop_timeout"; kill -KILL "$web_pid" "$jobs_pid" 2>/dev/null ) &
+watchdog_pid=$!
+
+# 両方が終わるまで待つ(待っている間に合図を受けると wait が返るので、待ち直す)
+while kill -0 "$web_pid" 2>/dev/null || kill -0 "$jobs_pid" 2>/dev/null; do
+  wait "$web_pid" "$jobs_pid" 2>/dev/null
+done
+kill "$watchdog_pid" 2>/dev/null
+
+if [ "$signalled" -eq 1 ]; then
+  exit 0
+fi
+exit 1

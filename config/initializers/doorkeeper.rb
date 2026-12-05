@@ -383,6 +383,10 @@ Doorkeeper.configure do
   #
   grant_flows %w[authorization_code client_credentials]
 
+  # /api/v1/apps で登録するアプリは公開クライアント(confidential: false)なので、
+  # それでも client_credentials でアプリのトークンを出せるようにする(Mastodonと同じ)
+  allow_client_credentials_grant_for_public_clients true
+
   # Allows to customize OAuth grant flows that +each+ application support.
   # You can configure a custom block (or use a class respond to `#call`) that must
   # return `true` in case Application instance supports requested OAuth grant flow

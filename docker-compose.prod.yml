@@ -4,6 +4,8 @@
 services:
   web:
     restart: unless-stopped
+    # 停止の合図のあと、Puma と Solid Queue が実行中の処理を終えるまで待つ(既定は10秒)
+    stop_grace_period: 30s
     build:
       target: runner
     image: letter:prod

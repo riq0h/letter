@@ -3,10 +3,24 @@ updates:
 - package-ecosystem: bundler
   directory: "/"
   schedule:
-    interval: daily
+    interval: weekly
   open-pull-requests-limit: 10
-- package-ecosystem: github-actions
+  groups:
+    rails:
+      patterns:
+      - "rails"
+      - "action*"
+      - "active*"
+      - "railties"
+    others:
+      patterns:
+      - "*"
+      exclude-patterns:
+      - "rails"
+      - "action*"
+      - "active*"
+      - "railties"
+- package-ecosystem: docker
   directory: "/"
   schedule:
-    interval: daily
-  open-pull-requests-limit: 10
+    interval: weekly

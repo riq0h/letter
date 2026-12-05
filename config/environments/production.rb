@@ -60,6 +60,9 @@ Rails.application.configure do
   # Replace the default in-process and non-durable queuing backend for Active Job.
   config.active_job.queue_adapter = :solid_queue
   config.solid_queue.connects_to = { database: { writing: :queue } }
+  # 停止の合図のあと、実行中のジョブが終わるのを待つ時間(既定は5秒)。docker-compose.prod.yml の
+  # stop_grace_period(30秒)より短くする。終わらなかったジョブは手放され、次の起動のあとにやり直す
+  config.solid_queue.shutdown_timeout = 25.seconds
 
   # Ignore bad email addresses and do not raise email delivery errors.
   # Set this to true and configure the email server for immediate delivery to raise delivery errors.

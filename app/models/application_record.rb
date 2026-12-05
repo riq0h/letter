@@ -3,9 +3,6 @@
 class ApplicationRecord < ActiveRecord::Base
   primary_abstract_class
 
-  # ActivityPubデータ用のSQLite JSONフィールドサポート
-  include ActiveSupport::Configurable
-
   class << self
     private
 

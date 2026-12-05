@@ -1,8 +1,9 @@
-ARG RUBY_VERSION=4.0.1
+ARG RUBY_VERSION=4.0.10
 FROM ruby:$RUBY_VERSION-slim AS base
 
-# 基本システム依存関係をインストール
+# 基本システム依存関係をインストール(ベースイメージの後に出たセキュリティの修正も取り込む)
 RUN apt-get update -qq && \
+    apt-get upgrade -y && \
     apt-get install --no-install-recommends -y \
     curl \
     jq \
@@ -43,8 +44,8 @@ ENV BUNDLE_PATH="/usr/local/bundle"
 COPY --link Gemfile Gemfile.lock ./
 COPY --link package*.json ./
 
-# gemをインストール
-RUN bundle install --jobs 4 --retry 3 && \
+# gemをインストール(Gemfile.lock のとおりに入れ、書き換えない)
+RUN BUNDLE_FROZEN=true bundle install --jobs 4 --retry 3 && \
     rm -rf ~/.bundle/cache
 
 # Node.js依存関係をインストール
@@ -129,5 +130,5 @@ EXPOSE 3000
 # エントリーポイントを設定
 ENTRYPOINT ["entrypoint.sh"]
 
-# デフォルトコマンド
-CMD ["sh", "-c", "if [ \"$SOLID_QUEUE_IN_PUMA\" = \"true\" ]; then bundle exec rails server -b 0.0.0.0; else bundle exec rails server -b 0.0.0.0 & bundle exec bin/jobs & wait; fi"]
+# デフォルトコマンド(Puma と Solid Queue を起動し、停止の合図を両方へ伝える)
+CMD ["bin/docker-start"]

@@ -3,7 +3,7 @@
 # Gemfile
 source 'https://rubygems.org'
 
-ruby '4.0.1'
+ruby '4.0.10'
 
 # Rails 8
 gem 'bootsnap', require: false
@@ -15,7 +15,7 @@ gem 'net-imap', '>= 0.5.11'
 gem 'ostruct'
 gem 'propshaft'
 gem 'puma', '>= 5.0'
-gem 'rails', '~> 8.0'
+gem 'rails', '~> 8.1.0'
 gem 'sqlite3', '>= 2.1'
 gem 'stimulus-rails'
 gem 'tailwindcss-rails'
