@@ -63,7 +63,8 @@ class ActorSerializer
       'summary' => convert_emoji_html_to_shortcode(auto_link_urls(actor.note || '')),
       'url' => actor_url,
       'discoverable' => actor.discoverable,
-      'indexable' => actor.discoverable || false,
+      # 公開の投稿を他サーバの全文検索に載せてよいか。見つけやすさ(discoverable)とは別の設定(Mastodonと同じ)
+      'indexable' => actor.indexable || false,
       'manuallyApprovesFollowers' => actor.manually_approves_followers
     }
   end

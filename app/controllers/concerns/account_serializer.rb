@@ -167,15 +167,20 @@ module AccountSerializer
     end
   end
 
+  # 自分のアカウントにだけ付ける値(MastodonのCredentialAccountSerializerと同じ)。indexable(全文検索に
+  # 載せてよいか)は自分のものだけを持っているので、ここで返す
   def self_account_attributes(account)
     {
+      indexable: account.indexable || false,
       source: {
         privacy: 'public',
         sensitive: false,
         language: account_language(account),
         quote_policy: account.setting('posting:default:quote_policy'),
         note: account.note || '',
-        fields: account_source_fields(account)
+        fields: account_source_fields(account),
+        discoverable: account.discoverable || false,
+        indexable: account.indexable || false
       }
     }
   end

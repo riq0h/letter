@@ -9,15 +9,17 @@ RSpec.describe ActorSerializer do
   describe '#to_activitypub' do
     subject(:result) { serializer.to_activitypub }
 
-    it 'includes indexable property' do
+    # 全文検索に載せてよいかは、見つけやすさ(discoverable)とは別の設定で、既定は載せない(Mastodonと同じ)
+    it 'does not allow full-text search by default, even when the account is discoverable' do
       expect(result).to have_key('indexable')
-      expect(result['indexable']).to be(true)
+      expect(result['indexable']).to be(false)
     end
 
-    it 'sets indexable to false when not discoverable' do
-      actor.update!(discoverable: false)
+    it 'follows its own setting, apart from discoverable' do
+      actor.update!(indexable: true, discoverable: false)
 
-      expect(result['indexable']).to be(false)
+      expect(result['indexable']).to be(true)
+      expect(result['discoverable']).to be(false)
     end
 
     it 'includes alsoKnownAs as empty array' do

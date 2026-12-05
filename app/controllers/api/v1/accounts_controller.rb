@@ -313,7 +313,8 @@ module Api
       end
 
       def account_params
-        params.permit(:display_name, :note, :locked, :bot, :discoverable, :avatar, :header, fields_attributes: %i[name value])
+        params.permit(:display_name, :note, :locked, :bot, :discoverable, :indexable, :avatar, :header,
+                      fields_attributes: %i[name value])
       end
 
       def process_block_action
