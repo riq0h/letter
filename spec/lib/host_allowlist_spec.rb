@@ -44,6 +44,13 @@ RSpec.describe HostAllowlist do
     expect(status_for('/up', 'localhost:3001')).to eq(200)
   end
 
+  # 手前のnginxが /assets/ に上流の名前(letter_app)をHostとして渡しても、表示が崩れない
+  it 'serves public assets whatever the host, but nothing else' do
+    expect(status_for('/assets/application-0123abcd.css', 'letter_app')).to eq(200)
+    expect(status_for('/assets', 'letter_app')).to eq(403)
+    expect(status_for('/config', 'letter_app')).to eq(403)
+  end
+
   it 'is what production uses' do
     source = Rails.root.join('config/environments/production.rb').read
 

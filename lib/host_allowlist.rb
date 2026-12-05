@@ -5,6 +5,9 @@
 module HostAllowlist
   # ヘルスチェックのパス。コンテナの中からlocalhost宛てに呼ばれる
   EXCLUDED_PATHS = %w[/up].freeze
+  # 公開のアセット。中身はどのHost宛てでも同じで、Hostから作るものも無い。
+  # 手前のnginxの設定によってはHostが渡らない(上流の名前になる)ので、確かめない
+  EXCLUDED_PREFIXES = %w[/assets/].freeze
 
   module_function
 
@@ -15,6 +18,7 @@ module HostAllowlist
   end
 
   def excluded?(request)
-    EXCLUDED_PATHS.include?(request.path)
+    path = request.path
+    EXCLUDED_PATHS.include?(path) || EXCLUDED_PREFIXES.any? { |prefix| path.start_with?(prefix) }
   end
 end
