@@ -26,6 +26,7 @@ module EmojiTagProcessing
 
     return unless shortcode.present? && icon_url.present?
     return if domain.blank?
+    return unless CustomEmoji.valid_remote_image_url?(icon_url)
 
     existing = CustomEmoji.find_by(shortcode: shortcode, domain: domain)
     if existing

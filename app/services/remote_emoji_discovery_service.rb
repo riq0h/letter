@@ -132,6 +132,8 @@ class RemoteEmojiDiscoveryService
   end
 
   def create_or_update_remote_emoji(shortcode, url, domain, metadata = {})
+    return unless CustomEmoji.valid_remote_image_url?(url)
+
     # 既存のリモート絵文字を検索
     existing_emoji = CustomEmoji.find_by(shortcode: shortcode, domain: domain)
 

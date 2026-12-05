@@ -3,11 +3,15 @@
 # 絵文字表示ロジックを専門的に扱うPresenter
 # HTML生成とコード処理を分離
 class EmojiPresenter
+  include ActionView::Helpers::TagHelper
+
   EMOJI_REGEX = CustomEmoji::SCAN_RE
   # Misskey系のドメイン修飾形 :name@host: (他サーバの絵文字参照。送信側がtagを付けないことがある)。
   # 表示専用: (name, host)がキャッシュに実在する時だけ置換し、未知の絵文字の取得や送信側の扱いは変えない
   QUALIFIED_EMOJI_REGEX = /:(#{CustomEmoji::SHORTCODE_RE_FRAGMENT})@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):/o
   RENDER_REGEX = /#{QUALIFIED_EMOJI_REGEX}|#{EMOJI_REGEX}/o
+  # HTMLで置き換えるテキスト。リンクの省略表示で隠している部分(span.invisible)は除く(Mastodonと同じ)
+  TEXT_NODES_XPATH = ".//text()[not(ancestor::span[contains(concat(' ', normalize-space(@class), ' '), ' invisible ')])]"
 
   def initialize(text, domain: nil)
     @text = text.to_s
@@ -17,17 +21,12 @@ class EmojiPresenter
   end
 
   # 絵文字をHTMLに変換
+  # HTMLの入力では、テキストの部分だけを置き換える(Mastodonと同じ)。属性値の中の
+  # :shortcode: を<img>に置き換えると、属性が途中で閉じて別の属性を書き込めてしまうため
   def to_html
-    @text.gsub(RENDER_REGEX) do |match|
-      m = Regexp.last_match
-      emoji = m[2] ? find_qualified_emoji(m[1], m[2]) : find_emoji(m[3])
+    return @text unless @text.match?(RENDER_REGEX)
 
-      if emoji
-        build_emoji_html(emoji)
-      else
-        match # 絵文字が見つからない場合は元のテキストを返す
-      end
-    end
+    @text.include?('<') ? replace_in_text_nodes : replace_in_plain_text
   end
 
   # ショートコードを抽出（プレーンテキストの:shortcode:と<img alt=":shortcode:">の両方に対応）
@@ -120,17 +119,77 @@ class EmojiPresenter
     @remote_emojis[key] = CustomEmoji.enabled.remote.find_by(shortcode: name.downcase, domain: host.downcase)
   end
 
-  # 絵文字HTML要素を構築
-  def build_emoji_html(emoji)
+  # タグを含まない文字列: 置き換えた<img>の属性値はtag.imgがエスケープする
+  def replace_in_plain_text
+    @text.gsub(RENDER_REGEX) do |match|
+      attributes = emoji_image_attributes(Regexp.last_match)
+      attributes ? tag.img(**attributes) : match
+    end
+  end
+
+  # HTML: 解析してテキストノードだけを置き換える。置き換えが無ければ入力をそのまま返す
+  def replace_in_text_nodes
+    fragment = Nokogiri::HTML5.fragment(@text)
+    replaced = false
+
+    fragment.xpath(TEXT_NODES_XPATH).each do |node|
+      nodes = emojify_text_node(node)
+      next unless nodes
+
+      nodes.each { |new_node| node.add_previous_sibling(new_node) }
+      node.remove
+      replaced = true
+    end
+
+    replaced ? fragment.to_html : @text
+  end
+
+  # テキストノードを、文字列と絵文字画像の並びに分ける。置き換える絵文字が無ければnil
+  def emojify_text_node(node)
+    content = node.content
+    document = node.document
+    nodes = []
+    last = 0
+
+    content.scan(RENDER_REGEX) do
+      match = Regexp.last_match
+      attributes = emoji_image_attributes(match)
+      next unless attributes
+
+      nodes << document.create_text_node(content[last...match.begin(0)]) if match.begin(0) > last
+      nodes << document.create_element('img', attributes)
+      last = match.end(0)
+    end
+    return if nodes.empty?
+
+    nodes << document.create_text_node(content[last..]) if last < content.length
+    nodes
+  end
+
+  # 置き換える<img>の属性。絵文字が見つからないか、画像のURLを表示できなければnil
+  def emoji_image_attributes(match)
+    emoji = match[2] ? find_qualified_emoji(match[1], match[2]) : find_emoji(match[3])
+    return unless emoji
+
+    url = emoji.image_url
+    return unless displayable_image_url?(url)
+
     # 表示契機: 未キャッシュのリモート絵文字ならローカル取り込みを予約
     emoji.request_remote_image_cache if emoji.respond_to?(:request_remote_image_cache)
-    style = emoji_inline_style
     alt_text = ":#{emoji.shortcode}:"
 
     # referrerpolicy=no-referrer: 直リンク時にリモートCDNのReferer型ホットリンク保護を避ける
-    <<~HTML.strip
-      <img src="#{emoji.image_url}" alt="#{alt_text}" title="#{alt_text}" class="custom-emoji" style="#{style}" draggable="false" referrerpolicy="no-referrer" />
-    HTML
+    { src: url, alt: alt_text, title: alt_text, class: 'custom-emoji', style: emoji_inline_style,
+      draggable: 'false', referrerpolicy: 'no-referrer' }
+  end
+
+  # 画像として出すのは、受信時と同じ条件を満たすURLか、自サーバのパスだけ。
+  # 受信時の確認を通っていない値が保存されていても、ここで止める
+  def displayable_image_url?(url)
+    return false unless url.is_a?(String)
+    return !url.match?(CustomEmoji::UNSAFE_URL_CHARACTERS) if url.match?(/\A\/(?!\/)/)
+
+    CustomEmoji.valid_remote_image_url?(url)
   end
 
   # 絵文字用のインラインスタイル

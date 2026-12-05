@@ -16,10 +16,15 @@ class CustomEmoji < ApplicationRecord
   SHORTCODE_MIN_LENGTH = 1
   SHORTCODE_MAX_LENGTH = 100
 
+  # 画像のURLとして受け付けない文字(引用符・山括弧・バックスラッシュ・バッククォート・制御文字)。
+  # ファイル名の空白をそのまま送るサーバがあり、ブラウザは空白を含むURLも読み込めるので、空白は受け付ける
+  UNSAFE_URL_CHARACTERS = /["'<>\\`\x00-\x1F\x7F]/
+
   # バリデーション
   validates :shortcode, presence: true, format: { with: /\A[a-zA-Z0-9_-]+\z/ }
   validates :shortcode, uniqueness: { scope: :domain, case_sensitive: false }
   validates :image_url, presence: true, if: -> { remote? }
+  validate :remote_image_url_format, if: -> { remote? && self[:image_url].present? && will_save_change_to_image_url? }
 
   # スコープ
   scope :local, -> { where(domain: nil) }
@@ -158,6 +163,11 @@ class CustomEmoji < ApplicationRecord
     errors.add(:image, 'must be present')
   end
 
+  # image_url は url を返すよう上書きしているので、保存する値そのものを確かめる
+  def remote_image_url_format
+    errors.add(:image_url, :invalid) unless self.class.valid_remote_image_url?(self[:image_url])
+  end
+
   def update_cache
     Rails.cache.delete('custom_emojis')
     Rails.cache.delete("custom_emojis:#{domain}")
@@ -165,6 +175,18 @@ class CustomEmoji < ApplicationRecord
   end
 
   class << self
+    # 他サーバの絵文字の画像として受け付けるURL: ホストのあるhttp(s)のURL(Mastodonと同じ)。
+    # UNSAFE_URL_CHARACTERS を含むものは受け付けない
+    def valid_remote_image_url?(url)
+      return false unless url.is_a?(String)
+      return false if url.match?(UNSAFE_URL_CHARACTERS)
+
+      parsed = Addressable::URI.parse(url)
+      %w[http https].include?(parsed.scheme&.downcase) && parsed.host.present?
+    rescue Addressable::URI::InvalidURIError
+      false
+    end
+
     def cached
       Rails.cache.fetch('custom_emojis', expires_in: 1.hour) do
         enabled.includes(:image_attachment).to_a

@@ -246,4 +246,78 @@ RSpec.describe EmojiPresenter do
       expect(result).to eq('')
     end
   end
+
+  describe 'escaping' do
+    let(:image_url) { 'https://cdn.remote.example/blobcat.png?size=1&v=2' }
+    let(:emoji) { instance_double(CustomEmoji, shortcode: 'blobcat', image_url: image_url) }
+
+    before do
+      allow_any_instance_of(described_class).to receive(:find_emoji) { |_presenter, code| code == 'blobcat' ? emoji : nil }
+    end
+
+    def parse(html)
+      Nokogiri::HTML5.fragment(html)
+    end
+
+    it 'builds the image with only its own attributes, in plain text and in HTML' do
+      ['hi :blobcat:', '<p>hi :blobcat:</p>'].each do |text|
+        img = parse(described_class.new(text).to_html).css('img').sole
+
+        expect(img['src']).to eq(image_url)
+        expect(img.attributes.keys).to contain_exactly('src', 'alt', 'title', 'class', 'style', 'draggable', 'referrerpolicy')
+      end
+    end
+
+    it 'renders an image URL with a space in the file name' do
+      allow(emoji).to receive(:image_url).and_return('https://cdn.remote.example/blob cat.png')
+
+      img = parse(described_class.new('<p>hi :blobcat:</p>').to_html).css('img').sole
+
+      expect(img['src']).to eq('https://cdn.remote.example/blob cat.png')
+    end
+
+    it 'does not render an image URL that would close the attribute' do
+      allow(emoji).to receive(:image_url).and_return('https://cdn.remote.example/e.png" onerror="alert(1)')
+
+      expect(described_class.new('hi :blobcat:').to_html).to eq('hi :blobcat:')
+      expect(described_class.new('<p>hi :blobcat:</p>').to_html).to eq('<p>hi :blobcat:</p>')
+    end
+
+    it 'does not replace shortcodes inside attribute values' do
+      fragment = parse(described_class.new('<p><span title=":blobcat:">x</span> :blobcat:</p>').to_html)
+
+      expect(fragment.at_css('span')['title']).to eq(':blobcat:')
+      expect(fragment.css('img').size).to eq(1)
+      expect(fragment.css('[onerror]')).to be_empty
+    end
+
+    it 'leaves the shortcode as text when the image URL is not http(s)' do
+      allow(emoji).to receive(:image_url).and_return('javascript:alert(1)')
+
+      expect(described_class.new('<p>:blobcat:</p>').to_html).to eq('<p>:blobcat:</p>')
+      expect(described_class.new(':blobcat:').to_html).to eq(':blobcat:')
+    end
+
+    it 'leaves the shortcode as text when the stored URL has characters a URL never contains' do
+      allow(emoji).to receive(:image_url).and_return('https://a.example/x.png?>https://b.example/onerror=alert(1)//')
+
+      expect(described_class.new('x :blobcat:').to_html).to eq('x :blobcat:')
+    end
+
+    it 'does not replace shortcodes in the hidden part of a shortened link' do
+      html = described_class.new('<p><span class="invisible">:blobcat:</span> :blobcat:</p>').to_html
+
+      expect(parse(html).css('img').size).to eq(1)
+      expect(parse(html).at_css('span.invisible').text).to eq(':blobcat:')
+    end
+
+    it 'keeps the rest of the HTML when replacing' do
+      html = described_class.new('<p>a &amp; b :blobcat: <a href="https://remote.example/:blobcat:/">link</a></p>').to_html
+      fragment = parse(html)
+
+      expect(fragment.at_css('a')['href']).to eq('https://remote.example/:blobcat:/')
+      expect(fragment.text).to include('a & b')
+      expect(fragment.css('img').size).to eq(1)
+    end
+  end
 end
