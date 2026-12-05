@@ -18,9 +18,10 @@ class FeaturedController < ApplicationController
                             .ordered
                             .map(&:object)
 
+    # 公開・未収載の投稿だけを本文ごと載せ、フォロワー限定などはIDだけにする(Mastodonと同じ)。
+    # IDを取得しに来ても、閲覧できない相手には投稿のURLが404を返す
     ordered_items = pinned_statuses.map do |status|
-      activitypub_data = status.to_activitypub
-      activitypub_data.except('@context')
+      status.publicly_accessible? ? status.to_activitypub.except('@context') : status.ap_id
     end
 
     featured_collection = {

@@ -255,6 +255,8 @@ module Api
       def pin
         return render_authentication_required unless current_user
         return render_insufficient_permission('pin your own statuses') unless @status.actor == current_user
+        # Mastodonと同じく、DMは固定できない(フォロワー限定は固定できる)
+        return render_validation_error('Validation failed: Direct messages cannot be pinned') if @status.direct?
 
         ActiveRecord::Base.transaction do
           # Mastodonの制限: 最大5個まで（トランザクション内でアトミックにチェック）

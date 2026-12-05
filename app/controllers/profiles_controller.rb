@@ -135,8 +135,11 @@ class ProfilesController < ApplicationController
     timeline_items
   end
 
+  # 公開ページなので、ほかの投稿と同じく公開・未収載のものだけを出す
   def load_pinned_posts
     @actor.pinned_statuses
+          .joins(:object)
+          .where(objects: { visibility: %w[public unlisted] })
           .includes(object: %i[actor media_attachments mentions tags])
           .ordered
   end
