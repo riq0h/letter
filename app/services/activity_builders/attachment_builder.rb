@@ -12,7 +12,8 @@ module ActivityBuilders
           'type' => 'Document',
           'mediaType' => attachment.content_type,
           'url' => attachment.url,
-          'name' => attachment.description || attachment.file_name,
+          # 代替テキストが無ければnameを付けない(ファイル名を代替テキストとして送らない。Mastodonと同じ)
+          'name' => attachment.description.presence,
           'width' => attachment.width,
           'height' => attachment.height,
           'blurhash' => attachment.blurhash

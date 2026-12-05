@@ -40,5 +40,22 @@ RSpec.describe ActivityBuilders::AttachmentBuilder do
 
       expect(result.first).not_to have_key('focalPoint')
     end
+
+    it 'sends the description as the alt text' do
+      create(:media_attachment, actor: actor, object: status, description: 'A cat on a sofa',
+                                file_name: 'IMG_20261201_083015.jpg')
+
+      expect(described_class.new(status).build.first['name']).to eq('A cat on a sofa')
+    end
+
+    it 'sends no alt text, rather than the file name, when there is no description' do
+      [nil, ''].each do |description|
+        status.media_attachments.destroy_all
+        create(:media_attachment, actor: actor, object: status, description: description,
+                                  file_name: 'IMG_20261201_083015.jpg')
+
+        expect(described_class.new(status.reload).build.first).not_to have_key('name')
+      end
+    end
   end
 end
