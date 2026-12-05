@@ -4,8 +4,24 @@ class ActivityPubContentProcessor
   include TextLinkingHelper
   include ActorAttachmentProcessing
 
+  MENTION_HANDLE_PATTERN = /@([a-zA-Z0-9_.-]+)(?:@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))?/
+
   def initialize(object)
     @object = object
+  end
+
+  # 本文に書かれたメンションの表記を [username, domain] の並びで返す(domain が無い表記は nil)。
+  # リンクにするときと同じ順で、URLを先に除く。URLの中の @user@domain はメンションにしない
+  # (MastodonのAccount::MENTION_REもURLの中を拾わない)。HTMLでは、<a>の中も見ない
+  def self.mention_handles(content)
+    return [] if content.blank? || content.exclude?('@')
+
+    text = if content.include?('<') && content.include?('>')
+             content.gsub(/<a\b[^>]*>.*?<\/a>/mi, '')
+           else
+             content
+           end
+    text.gsub(TextLinkingHelper::URL_PATTERN, ' ').scan(MENTION_HANDLE_PATTERN)
   end
 
   def display_content
@@ -114,20 +130,7 @@ class ActivityPubContentProcessor
   delegate :content, :summary, :sensitive?, to: :object
 
   def extract_mentions
-    # メンション抽出ロジック
-    return unless content.include?('@')
-
-    # HTMLの場合は<a>タグ内のメンションパターンを除外（URL内の@をメンションと誤認しない）
-    text_for_scanning = if content.include?('<') && content.include?('>')
-                          content.gsub(/<a\b[^>]*>.*?<\/a>/mi, '')
-                        else
-                          content
-                        end
-
-    mention_pattern = /@([a-zA-Z0-9_.-]+)(?:@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))?/
-    text_for_scanning.scan(mention_pattern) do |username, domain|
-      create_mention(username, domain)
-    end
+    self.class.mention_handles(content).each { |username, domain| create_mention(username, domain) }
   end
 
   # リンクにするのと同じ形にした本文から探す。付けるタグとリンクが食い違わないようにする
@@ -155,15 +158,25 @@ class ActivityPubContentProcessor
   end
 
   def create_mention(username, domain)
-    # メンション作成処理
     target_actor = find_actor(username, domain)
     return unless target_actor
+    return if unmentionable?(target_actor)
 
     # 重複を防ぐためにトランザクション内で処理
     object.mentions.find_or_create_by(actor: target_actor)
   rescue ActiveRecord::RecordNotUnique
     # UNIQUE制約違反の場合は既存のレコードを返す
     object.mentions.find_by(actor: target_actor)
+  end
+
+  # 自分の投稿では、ブロックした相手・ドメインブロックしたサーバの相手・凍結したアカウントをメンションしない
+  # (MastodonのProcessMentionsServiceと同じ)。メンションすると、その相手に投稿が届く
+  def unmentionable?(target_actor)
+    return false unless object.local?
+    return false if target_actor.local?
+
+    author = object.actor
+    target_actor.suspended? || author.blocking?(target_actor) || author.domain_blocking?(target_actor.domain)
   end
 
   def create_hashtag(tag_name)
@@ -174,12 +187,24 @@ class ActivityPubContentProcessor
     object.object_tags.find_or_create_by(tag: tag)
   end
 
+  # 保存の前に取りに行ったアカウント(MentionAccountResolver)があれば、それを使う
   def find_actor(username, domain)
-    if domain
-      Actor.find_by(username: username, domain: domain)
-    else
-      Actor.find_by(username: username, local: true)
-    end
+    resolved_mention_actor(username, domain) || Actor.find_handle(username, domain)
+  end
+
+  def resolved_mention_actor(username, domain)
+    return nil if domain.blank? || object.resolved_mention_actors.blank?
+
+    object.resolved_mention_actors[MentionAccountResolver.key(username, domain)]
+  end
+
+  # 本文のメンションのリンク先。保存の前に取りに行ったアカウントは、書かれた表記と名前が違っていても
+  # そのアカウントのURLにする
+  def build_mention_url(username, domain)
+    actor_url = resolved_mention_actor(username, domain)&.ap_id
+    return actor_url if actor_url&.start_with?('https://', 'http://')
+
+    super
   end
 
   def normalize_html_structure(content)

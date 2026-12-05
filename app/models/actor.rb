@@ -345,10 +345,31 @@ class Actor < ApplicationRecord
   end
 
   # 配送先inbox一覧(共有inboxがあれば優先し重複を除去)。
-  # 列が未設定の古いレコードはraw_dataから補う
+  # 共有inboxの列が空のレコードだけ、raw_dataを読んで補う
   def self.delivery_inboxes(relation)
-    relation.where(local: false).select(:id, :local, :username, :domain, :inbox_url, :shared_inbox_url, :raw_data)
-            .filter_map(&:preferred_inbox).uniq
+    remote = relation.where(local: false)
+    shared = remote.where.not(shared_inbox_url: [nil, '']).pluck(:shared_inbox_url)
+    others = remote.where(shared_inbox_url: [nil, ''])
+                   .select(:id, :local, :username, :domain, :inbox_url, :shared_inbox_url, :raw_data)
+                   .filter_map(&:preferred_inbox)
+    (shared + others).uniq
+  end
+
+  # 本文に書かれた @username / @username@domain の表記からアカウントを探す。大文字小文字は区別しない
+  # (MastodonのAccount.find_remoteと同じ)。このサーバのドメインが付いた表記は、このサーバのアカウントを指す。
+  # 表記どおりのものを先に探し、無ければ大文字小文字を無視して探す。
+  # 他サーバのアカウントは、domain の索引で絞ってからユーザ名を比べる(domain は小文字で保存されている)
+  def self.find_handle(username, domain = nil)
+    return nil if username.blank?
+
+    domain = nil if domain.blank? || domain.casecmp?(Rails.application.config.activitypub.domain)
+    if domain.nil?
+      local.find_by(username: username) || local.where('LOWER(username) = ?', username.downcase).order(:id).first
+    else
+      remote.find_by(username: username, domain: domain) ||
+        remote.where(domain: [domain, domain.downcase].uniq)
+              .where('LOWER(username) = ?', username.downcase).order(:id).first
+    end
   end
 
   # Shared inbox URLを取得（ActivityPub federation用）

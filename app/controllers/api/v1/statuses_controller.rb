@@ -298,6 +298,7 @@ module Api
         return render_not_authorized unless @status.actor == current_user
 
         edit_params = build_edit_params
+        resolve_unknown_mentions(edit_params[:content]) if edit_params.key?(:content)
 
         if @status.perform_edit!(edit_params)
           # メンションやタグの再処理
@@ -434,6 +435,12 @@ module Api
 
         # HTMLエンティティをデコード
         CGI.unescapeHTML(text).strip
+      end
+
+      # 編集した本文に書かれた、まだ知らない他サーバのアカウントを、保存の前に取りに行く
+      # (MastodonのProcessMentionsServiceと同じ)。保存のトランザクションの中では相手のサーバへ問い合わせない
+      def resolve_unknown_mentions(content)
+        @status.resolved_mention_actors = MentionAccountResolver.new(current_user).resolve(content)
       end
 
       def set_status

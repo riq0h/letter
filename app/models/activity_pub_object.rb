@@ -15,6 +15,8 @@ class ActivityPubObject < ApplicationRecord
   # 編集のトランザクションがデータベースのロックで失敗したときにやり直す回数
   EDIT_LOCK_RETRIES = 3
 
+  # 保存の前に取りに行った、本文のメンションのアカウント(MentionAccountResolver#resolve の結果)
+  attr_accessor :resolved_mention_actors
   # アカウントごと消すとき true(LocalAccountDeletionService)。投稿ごとの削除(Delete)は送らない
   attr_accessor :deleted_with_account
 
@@ -624,10 +626,10 @@ class ActivityPubObject < ApplicationRecord
   end
 
   def capture_delete_inboxes
-    @delete_inboxes = distribution_inboxes
+    @delete_inboxes = distribution_inboxes(unsafe: true)
   end
 
-  # 投稿を届けた相手には削除も届ける(Mastodonと同じ)。届かなければ相手のサーバに投稿が残る
+  # 投稿を届けた相手と、投稿に反応した相手には削除も届ける(Mastodonと同じ)。届かなければ相手のサーバに投稿が残る
   def create_delete_activity
     activity = Activity.create!(
       ap_id: ApIdGeneration.generate_ap_id,
@@ -692,18 +694,7 @@ class ActivityPubObject < ApplicationRecord
   end
 
   # 投稿の活動(Create/Update/Delete)を届ける宛先
-  def distribution_inboxes
-    # メンションされたアクター(外部)のinboxは、公開範囲によらず配信対象
-    inboxes = mentioned_actors.where(local: false).pluck(:inbox_url)
-
-    # DMはメンションされたアクターだけ。それ以外はフォロワーにも届ける。
-    # フォロワーへは共有inboxを優先(同じサーバのフォロワーへの重複配送を避ける)
-    inboxes.concat(Actor.delivery_inboxes(actor.followers)) unless visibility == 'direct'
-
-    # 公開の投稿は購読しているリレーにも送る。Mastodonと同じく投稿の活動そのものを送り、
-    # リレーがほかの購読者へ中継する
-    inboxes.concat(Relay.enabled.pluck(:inbox_url)) if visibility == 'public'
-
-    inboxes.uniq.compact
+  def distribution_inboxes(unsafe: false)
+    StatusReachFinder.new(self, unsafe: unsafe).inboxes
   end
 end

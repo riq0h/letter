@@ -17,6 +17,9 @@ class StatusCreationService
   # ブロックを渡すと、投稿の保存と同じトランザクションの最初に実行する。
   # ブロックが偽を返したら、何も作らずに nil を返す
   def call(&)
+    # 本文に書かれた、まだ知らない他サーバのアカウントは、保存のトランザクションの前に取りに行く
+    # (MastodonのProcessMentionsServiceと同じ)。トランザクションの中では相手のサーバへ問い合わせない
+    @resolved_mention_actors = MentionAccountResolver.new(@actor).resolve(content)
     # idは先に決めておく。ロックで巻き戻して保存し直すときも同じidになる
     status = create(Letter::Snowflake.generate, &)
     return unless status
@@ -51,7 +54,7 @@ class StatusCreationService
       id: id,
       actor: @actor,
       object_type: 'Note',
-      content: @options[:status].presence || @options[:text],
+      content: content,
       summary: @options[:spoiler_text],
       sensitive: @options[:sensitive],
       visibility: visibility,
@@ -60,8 +63,13 @@ class StatusCreationService
       in_reply_to_ap_id: reply_target_ap_id,
       published_at: Time.current,
       local: true,
-      quote_policy: QuotePolicy.setting_for(visibility, requested_quote_policy)
+      quote_policy: QuotePolicy.setting_for(visibility, requested_quote_policy),
+      resolved_mention_actors: @resolved_mention_actors
     )
+  end
+
+  def content
+    @options[:status].presence || @options[:text]
   end
 
   # in_reply_to_idは投稿のID(Mastodon API)なので、返信先の投稿のURIにして保存する

@@ -283,12 +283,12 @@ module TextLinkingHelper
 
     local_domain = Rails.application.config.activitypub.domain
 
-    if domain == local_domain
+    if domain.casecmp?(local_domain)
       # ローカルユーザの場合（クライアント互換のためAPI形式URLを使用）
       "#{Rails.application.config.activitypub.base_url}/users/#{ERB::Util.url_encode(safe_username)}"
     else
       # リモートユーザの場合、Actorレコードから正しいURLを取得を試行
-      actor = Actor.find_by(username: safe_username, domain: safe_domain)
+      actor = Actor.find_handle(safe_username, safe_domain)
       if actor&.ap_id.present?
         # ap_idがhttp/httpsプロトコルであることを検証（javascript:等のXSS防止）
         actor_url = actor.ap_id
