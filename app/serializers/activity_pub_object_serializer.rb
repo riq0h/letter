@@ -4,20 +4,26 @@ class ActivityPubObjectSerializer
   include TextLinkingHelper
 
   id_ref = ->(id) { { '@id' => id, '@type' => '@id' } }
-  FEP044F_CONTEXT = [
+  # 投稿の文書で使う語をすべて定義したcontext。Mastodonと同じく、AS2の後に辞書を1つ置く。
+  # 辞書は、どのアクティビティにも使う語(設定のcontext_url)に、投稿で使う語を足したもの
+  # (atomUri・会話・投票・焦点・FEP-044fの引用・GoToSocialの引用の方針)。
+  # JSON-LDとして読む実装は、定義の無い語(sensitiveやEmojiなど)を捨てるため
+  POST_CONTEXT = [
     'https://www.w3.org/ns/activitystreams',
-    {
-      'toot' => 'http://joinmastodon.org/ns#',
+    Rails.application.config.activitypub.context_url.grep(Hash).reduce({}, :merge).merge(
+      'ostatus' => 'http://ostatus.org#',
+      'atomUri' => 'ostatus:atomUri',
+      'inReplyToAtomUri' => 'ostatus:inReplyToAtomUri',
+      'conversation' => 'ostatus:conversation',
+      'votersCount' => 'toot:votersCount',
+      'focalPoint' => { '@container' => '@list', '@id' => 'toot:focalPoint' },
       'quote' => id_ref.call('https://w3id.org/fep/044f#quote'),
       'quoteAuthorization' => id_ref.call('https://w3id.org/fep/044f#quoteAuthorization'),
-      'quoteUrl' => 'toot:quoteUrl',
-      'quoteUri' => 'http://fedibird.com/ns#quoteUri',
-      '_misskey_quote' => 'https://misskey-hub.net/ns#_misskey_quote',
       'gts' => 'https://gotosocial.org/ns#',
       'interactionPolicy' => id_ref.call('gts:interactionPolicy'),
       'canQuote' => id_ref.call('gts:canQuote'),
       'automaticApproval' => id_ref.call('gts:automaticApproval')
-    }
+    )
   ].freeze
 
   def initialize(object)
@@ -29,7 +35,7 @@ class ActivityPubObjectSerializer
     data = clean_null_values(data)
 
     data = add_poll_data(data) if @object.poll.present?
-    add_fep044f_context(data)
+    add_post_context(data)
   end
 
   private
@@ -197,9 +203,8 @@ class ActivityPubObjectSerializer
     QuotePolicy.new(object).to_interaction_policy
   end
 
-  # FEP-044f用のJSON-LDコンテキストを追加
-  def add_fep044f_context(data)
-    data['@context'] = FEP044F_CONTEXT
+  def add_post_context(data)
+    data['@context'] = POST_CONTEXT
     data
   end
 end

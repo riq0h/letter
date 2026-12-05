@@ -28,7 +28,7 @@ module ActivityBuilders
 
     def base_fields
       {
-        '@context' => Rails.application.config.activitypub.context_url,
+        '@context' => ActivityPubObjectSerializer::POST_CONTEXT,
         'id' => activity.ap_id,
         'type' => 'Create',
         'actor' => activity.actor.ap_id,

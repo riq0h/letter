@@ -36,7 +36,7 @@ Rails.application.configure do
       'memorial' => 'toot:memorial',
       'attributionDomains' => 'toot:attributionDomains',
       'quoteUrl' => 'as:quoteUrl',
-      '_misskey_quote' => '_misskey_quote',
+      '_misskey_quote' => 'https://misskey-hub.net/ns#_misskey_quote',
       'quoteUri' => 'fedibird:quoteUri',
       'fedibird' => 'http://fedibird.com/ns#'
     }

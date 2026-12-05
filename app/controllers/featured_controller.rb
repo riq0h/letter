@@ -24,8 +24,9 @@ class FeaturedController < ApplicationController
       status.publicly_accessible? ? status.to_activitypub.except('@context') : status.ap_id
     end
 
+    # 載せる投稿の@contextは外すので、投稿で使う語もコレクションの側で定義する
     featured_collection = {
-      '@context' => Rails.application.config.activitypub.context_url,
+      '@context' => ActivityPubObjectSerializer::POST_CONTEXT,
       'id' => "#{activitypub_base_url}/users/#{@actor.username}/collections/featured",
       'type' => 'OrderedCollection',
       'totalItems' => ordered_items.size,
