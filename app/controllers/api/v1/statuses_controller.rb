@@ -75,16 +75,15 @@ module Api
 
         retries = 0
         success = false
+        # idは先に決めておく。ロックで巻き戻して保存し直すときも同じidになるので、1回目の保存で
+        # idから作ったap_id・会話のid・Createが指すidと食い違わない(ap_idはモデルがidから作る)
+        @status.id ||= Letter::Snowflake.generate
         begin
           ActiveRecord::Base.transaction do
             unless @status.save
               render_validation_error(@status)
               raise ActiveRecord::Rollback
             end
-
-            # DB IDが確定したのでAP IDを設定
-            base_url = Rails.application.config.activitypub.base_url
-            @status.update_column(:ap_id, "#{base_url}/users/#{current_user.username}/posts/#{@status.id}")
 
             process_mentions_and_tags
 
