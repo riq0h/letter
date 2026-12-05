@@ -23,7 +23,7 @@ module SearchStatusSerializer
       sensitive: status.sensitive || false,
       spoiler_text: status.summary || '',
       visibility: status.visibility || 'public',
-      language: 'ja',
+      language: status.language,
       uri: status.ap_id,
       url: status.public_url
     }

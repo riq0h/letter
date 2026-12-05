@@ -16,6 +16,8 @@ module RemoteObjectBuilding
       content: object_data['content'] || '',
       content_plaintext: ActivityPub::HtmlStripper.strip(object_data['content'] || ''),
       summary: object_data['summary'],
+      # 文書(contentMapなど)に言語が書かれていなければ nil のまま(既定の言語で補わない。Mastodonと同じ)
+      language: ActivityPubLanguage.of(object_data),
       url: ActivityPubOrigin.http_url(object_data['url']),
       in_reply_to_ap_id: ActivityPubOrigin.value_or_id(object_data['inReplyTo']),
       conversation_ap_id: object_data['conversation'],

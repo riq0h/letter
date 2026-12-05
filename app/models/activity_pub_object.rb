@@ -283,8 +283,13 @@ class ActivityPubObject < ApplicationRecord
     update_attributes = {}
     update_attributes[:content] = params[:content] if params.key?(:content)
     update_attributes[:summary] = params[:summary] if params.key?(:summary)
-    update_attributes[:sensitive] = params[:sensitive] if params.key?(:sensitive)
-    update_attributes[:language] = params[:language] if params.key?(:language)
+    # 閲覧注意かCW(summary)が送られたときは、閲覧注意の指定があるか、CWが付いていれば閲覧注意にする
+    # (MastodonのUpdateStatusServiceと同じ)
+    if params.key?(:sensitive) || params.key?(:summary)
+      update_attributes[:sensitive] = ActiveModel::Type::Boolean.new.cast(params[:sensitive]) || params[:summary].present?
+    end
+    # 言語が送られなければ、今の言語のまま(Mastodonと同じ)
+    update_attributes[:language] = params[:language] if params[:language].present?
     update_attributes[:quote_policy] = params[:quote_policy] if params.key?(:quote_policy)
     update_attributes[:edited_at] = Time.current
 
@@ -400,10 +405,20 @@ class ActivityPubObject < ApplicationRecord
 
   def set_visibility_and_language
     self.visibility ||= 'public'
-    self.language ||= Rails.application.config.activitypub.default_locale
+    # 言語を補うのは自分の投稿だけ。他サーバの投稿は、文書(contentMapなど)に書かれた言語だけを使い、
+    # 書かれていなければ空のままにする(Mastodonと同じ)
+    self.language = default_language if local? && language.blank?
+  end
+
+  # 自分の投稿の既定の言語。ユーザの設定(posting:default:language)を使い、無ければサーバの既定のロケール
+  def default_language
+    actor&.setting('posting:default:language').presence || Rails.application.config.activitypub.default_locale
   end
 
   def set_sensitivity
+    # CW(summary)を付けた自分の投稿は、閲覧注意にする(MastodonのPostStatusServiceと同じ)。
+    # 他サーバの投稿は、受け取った値のまま
+    self.sensitive = true if local? && summary.present?
     self.sensitive = false if sensitive.nil?
   end
 

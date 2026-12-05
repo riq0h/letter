@@ -11,7 +11,15 @@ module StatusParamsHandler
     process_reply_to_id(transformed_params)
     extract_media_and_poll(transformed_params)
     apply_default_visibility(transformed_params)
+    normalize_language(transformed_params)
     transformed_params
+  end
+
+  # 選ばれた言語は、言語のタグに見えるときだけ使う。使えなければ空にし、モデルが既定の言語で補う
+  def normalize_language(transformed_params)
+    return unless transformed_params.key?('language')
+
+    transformed_params['language'] = ActivityPubLanguage.from_client(transformed_params['language'])
   end
 
   def permit_status_params

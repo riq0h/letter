@@ -20,6 +20,9 @@ module StatusEditHandler
     # spoiler_textをsummaryにマッピング（ActivityPubObjectで使用されるフィールド名）
     edit_params[:summary] = edit_params.delete(:spoiler_text) if edit_params.key?(:spoiler_text)
 
+    # 言語は、言語のタグに見えるときだけ変える。使えなければ今の言語のまま(Mastodonと同じ)
+    edit_params[:language] = ActivityPubLanguage.from_client(edit_params[:language]) if edit_params.key?(:language)
+
     if edit_params.key?(:quote_approval_policy)
       edit_params[:quote_policy] = QuotePolicy.setting_for(@status.visibility, edit_params.delete(:quote_approval_policy))
     end

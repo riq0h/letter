@@ -73,6 +73,8 @@ class PublishScheduledStatusOrganizer
       visibility: status_params[:visibility] || 'public',
       sensitive: status_params[:sensitive] || false,
       summary: status_params[:spoiler_text],
+      # 予約のときに選んだ言語。選ばれていないか、言語のタグに見えなければ、モデルが既定の言語で補う
+      language: ActivityPubLanguage.from_client(status_params[:language]),
       in_reply_to_ap_id: reply_target_ap_id(status_params[:in_reply_to_id]),
       published_at: Time.current,
       local: true,

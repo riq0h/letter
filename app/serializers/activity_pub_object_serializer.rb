@@ -45,14 +45,17 @@ class ActivityPubObjectSerializer
   delegate :actor, :poll, to: :object
 
   def base_activitypub_data
+    content = build_activitypub_content
     {
       'id' => object.ap_id,
       'type' => object.object_type,
       'attributedTo' => actor.ap_id,
-      'content' => build_activitypub_content,
+      'content' => content,
       'published' => object.published_at.iso8601,
       'url' => object.public_url
     }.tap do |data|
+      # 言語は contentMap で伝える(Mastodonと同じく、言語があるときだけ。値は content と同じもの)
+      data['contentMap'] = { object.language => content } if object.language.present?
       data['updated'] = object.edited_at.iso8601 if object.edited?
     end
   end

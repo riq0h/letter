@@ -103,6 +103,8 @@ module ActivityPubObjectHandlers
       content_plaintext: ActivityPub::HtmlStripper.strip(object_data['content']),
       summary: object_data['summary'],
       sensitive: object_data['sensitive'] || false,
+      # 編集後の文書に書かれた言語にする。書かれていなければ nil(Mastodonと同じ)
+      language: ActivityPubLanguage.of(object_data),
       raw_data: object_data.to_json
     }
 

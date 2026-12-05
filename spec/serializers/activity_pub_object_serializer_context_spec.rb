@@ -10,15 +10,16 @@ RSpec.describe ActivityPubObjectSerializer do
   # AS2の語彙にある語。これ以外は@contextで定義されていなければならない
   let(:as2_terms) do
     %w[
-      id type actor attributedTo to cc content context name summary published updated url tag attachment
+      id type actor attributedTo to cc content contentMap context name summary published updated url tag attachment
       inReplyTo replies likes shares icon mediaType href width height oneOf anyOf closed endTime totalItems
       items first next partOf object source
     ]
   end
 
+  # contentMap のキーは語ではなく、言語のタグ
   def keys_in(value)
     case value
-    when Hash then value.except('@context').flat_map { |key, child| [key] + keys_in(child) }
+    when Hash then value.except('@context').flat_map { |key, child| [key] + (key == 'contentMap' ? [] : keys_in(child)) }
     when Array then value.flat_map { |child| keys_in(child) }
     else []
     end
