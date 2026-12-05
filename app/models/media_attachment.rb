@@ -3,6 +3,7 @@
 class MediaAttachment < ApplicationRecord
   include RemoteLocalHelper
   include SsrfProtection
+  include MediaProxyAddressable
 
   # === 定数 ===
   MEDIA_TYPES = %w[image video audio document].freeze

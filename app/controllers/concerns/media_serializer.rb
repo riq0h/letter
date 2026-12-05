@@ -56,7 +56,7 @@ module MediaSerializer
     if media.file.attached?
       media.url
     elsif media.remote_url.present?
-      media_proxy_url(media.id)
+      media_proxy_url(media.proxy_param)
     else
       ''
     end
@@ -70,18 +70,18 @@ module MediaSerializer
     elsif media.file.attached? && media.image?
       media.url
     elsif media.remote_url.present?
-      media_proxy_small_url(media.id)
+      media_proxy_small_url(media.proxy_param)
     end
   rescue StandardError
     nil
   end
 
-  def media_proxy_url(media_id)
-    Rails.application.routes.url_helpers.media_proxy_url(media_id)
+  def media_proxy_url(proxy_param)
+    Rails.application.routes.url_helpers.media_proxy_url(proxy_param)
   end
 
-  def media_proxy_small_url(media_id)
-    Rails.application.routes.url_helpers.media_proxy_small_url(media_id)
+  def media_proxy_small_url(proxy_param)
+    Rails.application.routes.url_helpers.media_proxy_small_url(proxy_param)
   end
 
   def build_media_meta(media)

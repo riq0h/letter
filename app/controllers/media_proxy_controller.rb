@@ -30,13 +30,18 @@ class MediaProxyController < ApplicationController
 
   private
 
-  # 中継するのは、他サーバの投稿に付いたメディアだけ(Mastodonの MediaAttachment.remote.attached と同じ)。
-  # 自サーバのメディアはAPIがストレージのURLを直接返すので、ここを通す必要がない
+  # 中継するのは、他サーバの投稿に付いたメディアだけ
+  # (Mastodonの MediaAttachment.attached に、他サーバのものという条件を足したもの)。
+  # 自サーバのメディアはAPIがストレージのURLを直接返すので、ここを通す必要がない。
+  # フォロワー限定・ダイレクトの投稿のメディアは、APIが返す署名付きのIDでだけ引ける。
+  # Mastodonは authorize @media_attachment, :download? (MediaAttachmentPolicy。
+  # 中で StatusPolicy#show? を見る)で閲覧者を確かめるが、
+  # クライアントは画像の取得に認証情報を付けないので、推測できないURLで代える
   def proxyable_media
     media = MediaAttachment.attached
                            .where.not(remote_url: [nil, ''])
                            .joins(:actor).where(actors: { local: false })
-                           .find_by(id: params[:id])
+                           .for_proxy_param(params[:id])
     # 転送先にするのは http(s) のURLだけ
     media if media&.remote_url.to_s.match?(/\Ahttps?:\/\//i)
   end
