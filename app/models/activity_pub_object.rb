@@ -587,8 +587,8 @@ class ActivityPubObject < ApplicationRecord
     return false if raw_data.blank?
 
     data = JSON.parse(raw_data)
-    attachments = data['attachment']
-    attachments.is_a?(Array) && attachments.any?
+    # 添付は、1つだけなら配列でないことがある
+    Array.wrap(data['attachment']).any?
   rescue JSON::ParserError
     false
   end

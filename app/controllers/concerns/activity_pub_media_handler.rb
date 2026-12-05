@@ -9,8 +9,8 @@ module ActivityPubMediaHandler
   private
 
   def handle_media_attachments(object, object_data)
-    attachments = object_data['attachment']
-    return unless attachments.is_a?(Array) && attachments.any?
+    # 添付が1つだけのときに配列にしない実装がある(Mastodonの as_array と同じ受け取り方)
+    attachments = Array.wrap(object_data['attachment'])
 
     attachments.each do |attachment|
       create_media_attachment(object, attachment) if media_attachment_data?(attachment)

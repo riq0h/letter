@@ -190,9 +190,10 @@ class CreateActivityOrganizer
 
     # Mastodon形式: Note型でnameとinReplyToを持ち、inReplyTo先がPollを持ち、nameが選択肢のどれかと同じ。
     # 選択肢と一致しないnameの返信は、通常の返信として取り込む
-    return false unless object_data['name'].present? && object_data['inReplyTo'].present?
+    in_reply_to = ActivityPubOrigin.value_or_id(object_data['inReplyTo'])
+    return false unless object_data['name'].present? && in_reply_to.present?
 
-    target = ActivityPubObject.find_by(ap_id: object_data['inReplyTo'])
+    target = ActivityPubObject.find_by(ap_id: in_reply_to)
     poll = target&.poll
     return false unless poll.present? && poll.option_titles.include?(object_data['name'])
 
@@ -206,9 +207,10 @@ class CreateActivityOrganizer
   end
 
   def handle_vote_activity_only(object_data)
-    return if object_data['inReplyTo'].blank?
+    in_reply_to = ActivityPubOrigin.value_or_id(object_data['inReplyTo'])
+    return if in_reply_to.blank?
 
-    target_object = ActivityPubObject.find_by(ap_id: object_data['inReplyTo'])
+    target_object = ActivityPubObject.find_by(ap_id: in_reply_to)
     # 票を数えるのは自サーバの投票だけ(Mastodonと同じ)。他サーバの投票への票は、そのサーバが数える。
     # ここで何もせずに返すことで、他サーバの投票への票を捨てている(vote_object? はそれも票と判定する)
     return unless target_object&.local? && target_object.poll

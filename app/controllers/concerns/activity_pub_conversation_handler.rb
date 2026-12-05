@@ -8,7 +8,7 @@ module ActivityPubConversationHandler
   def handle_direct_message_conversation(object, object_data)
     Rails.logger.info "💬 Processing DM conversation for #{object.id}"
 
-    # to は文字列1つのこともある
+    # 宛先が1つだけのときに配列にしない実装がある(Mastodonの as_array と同じ受け取り方)
     to_addresses = Array.wrap(object_data['to']).grep(String)
     local_recipients = find_local_recipients_from_addresses(to_addresses)
 
