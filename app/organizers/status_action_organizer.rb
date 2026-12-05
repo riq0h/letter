@@ -76,9 +76,10 @@ class StatusActionOrganizer
   end
 
   # Undo Likeアクティビティの作成処理
+  # 取り消すLikeの記録が無ければ、送ったLikeも無いので、Undoは送らない(お気に入りの記録は呼び出し側が消す)
   def create_undo_like_activity
     like_activity = find_like_activity
-    return failure('Like activity not found') unless like_activity
+    return success(nil) unless like_activity
 
     undo_activity = Activity.create!(
       ap_id: generate_ap_id,
@@ -117,9 +118,10 @@ class StatusActionOrganizer
   end
 
   # Undo Announceアクティビティの作成処理
+  # 取り消すAnnounceの記録が無ければ、送ったAnnounceも無いので、Undoは送らない(ブーストの記録は呼び出し側が消す)
   def create_undo_announce_activity
     announce_activity = find_announce_activity
-    return failure('Announce activity not found') unless announce_activity
+    return success(nil) unless announce_activity
 
     undo_activity = Activity.create!(
       ap_id: generate_ap_id,

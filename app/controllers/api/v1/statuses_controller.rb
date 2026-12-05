@@ -112,19 +112,20 @@ module Api
       end
 
       # POST /api/v1/statuses/:id/favourite
+      # お気に入り済みなら、Likeを作り直したり送り直したりせず、今の状態を返す(Mastodonと同じ)
       def favourite
         return render_authentication_required unless current_user
 
-        favourite = current_user.favourites.find_or_create_by(object: @status)
+        unless current_user.favourites.exists?(object: @status)
+          favourite = current_user.favourites.create(object: @status)
+          return render_operation_failed('Favourite') unless favourite.persisted?
 
-        if favourite.persisted?
           create_like_activity(@status)
-          render json: serialized_status(@status)
-        else
-          render_operation_failed('Favourite')
         end
+
+        render json: serialized_status(@status.reload)
       rescue ActiveRecord::RecordNotUnique
-        render json: serialized_status(@status)
+        render json: serialized_status(@status.reload)
       end
 
       # POST /api/v1/statuses/:id/unfavourite
@@ -138,7 +139,7 @@ module Api
           favourite.destroy
         end
 
-        render json: serialized_status(@status)
+        render json: serialized_status(@status.reload)
       end
 
       # POST /api/v1/statuses/:id/reblog
@@ -147,17 +148,19 @@ module Api
         return render_not_found('Status') unless @status.visible_to?(current_user)
         return render json: { error: 'This action is not allowed' }, status: :forbidden unless @status.boostable_by?(current_user)
 
-        reblog = current_user.reblogs.find_or_create_by(object: @status)
+        # ブースト済みなら、Announceを作り直したり送り直したりしない(Mastodonと同じ)
+        reblog = current_user.reblogs.find_by(object: @status)
+        unless reblog
+          reblog = current_user.reblogs.create(object: @status)
+          return render_operation_failed('Reblog') unless reblog.persisted?
 
-        if reblog.persisted?
           HomeFeedManager.add_reblog(reblog)
           create_announce_activity(@status)
-          render json: serialized_status(@status)
-        else
-          render_operation_failed('Reblog')
         end
+
+        render json: serialized_reblog(reblog)
       rescue ActiveRecord::RecordNotUnique
-        render json: serialized_status(@status)
+        render json: serialized_reblog(current_user.reblogs.find_by!(object: @status))
       end
 
       # GET /api/v1/statuses/:id/reblogged_by
@@ -248,7 +251,7 @@ module Api
           reblog.destroy
         end
 
-        render json: serialized_status(@status)
+        render json: serialized_status(@status.reload)
       end
 
       # POST /api/v1/statuses/:id/pin
@@ -405,6 +408,15 @@ module Api
       end
 
       private
+
+      # ブーストへの応答は、Mastodonと同じく、元の投稿を reblog に入れたブーストそのもの。
+      # 件数は操作の後の値にする
+      def serialized_reblog(reblog)
+        original = serialized_status(@status.reload)
+        original.merge(id: reblog.timeline_id, created_at: reblog.created_at.iso8601, account: serialized_account(reblog.actor),
+                       reblog: original, content: '', spoiler_text: '', media_attachments: [], mentions: [], tags: [],
+                       emojis: [], poll: nil, card: nil, in_reply_to_id: nil, in_reply_to_account_id: nil)
+      end
 
       # HTML contentを編集用のプレーンテキストに変換
       def html_to_source_text(html)

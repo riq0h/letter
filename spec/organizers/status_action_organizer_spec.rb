@@ -56,13 +56,15 @@ RSpec.describe StatusActionOrganizer do
           .to change { Activity.where(id: like_activity.id).count }.by(-1)
       end
 
-      it 'returns failure when like activity not found' do
+      it 'sends no Undo when no Like was recorded, and still succeeds' do
         like_activity.destroy
 
-        result = described_class.call(actor, action_type: 'undo_like', status: status)
+        result = nil
+        expect { result = described_class.call(actor, action_type: 'undo_like', status: status) }
+          .not_to(change { Activity.where(activity_type: 'Undo').count })
 
-        expect(result).to be_failure
-        expect(result.error).to eq('Like activity not found')
+        expect(result).to be_success
+        expect(result.activity).to be_nil
       end
     end
 
@@ -106,13 +108,15 @@ RSpec.describe StatusActionOrganizer do
           .to change { Activity.where(id: announce_activity.id).count }.by(-1)
       end
 
-      it 'returns failure when announce activity not found' do
+      it 'sends no Undo when no Announce was recorded, and still succeeds' do
         announce_activity.destroy
 
-        result = described_class.call(actor, action_type: 'undo_announce', status: status)
+        result = nil
+        expect { result = described_class.call(actor, action_type: 'undo_announce', status: status) }
+          .not_to(change { Activity.where(activity_type: 'Undo').count })
 
-        expect(result).to be_failure
-        expect(result.error).to eq('Announce activity not found')
+        expect(result).to be_success
+        expect(result.activity).to be_nil
       end
     end
 
