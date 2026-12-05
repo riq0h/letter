@@ -104,13 +104,12 @@ class ActorFetcher
     actor.update!(attrs.except(:ap_id, :username, :domain, :local))
 
     process_emoji_tags(actor_data['tag'], domain: actor.domain)
-    reattach_remote_images(actor, actor_data)
+    reattach_remote_images(actor)
   end
 
-  # 更新後の最新データでアバター/ヘッダーを再添付(添付済みなら差し替え)。
-  # ダウンロードは修正済みのUA/タイムアウト付きfetch_image_response経由。
-  def reattach_remote_images(actor, actor_data)
-    ActorCreationService.new.send(:attach_remote_images, actor, actor_data)
+  # 更新後の文書が示すアバター/ヘッダーを、ジョブで取り込んで添付する(画像が替わっていれば差し替える)
+  def reattach_remote_images(actor)
+    AttachRemoteActorImagesJob.perform_later(actor.id)
   end
 
   def validate_actor_data(actor_data, expected_uri = nil)

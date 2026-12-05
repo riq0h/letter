@@ -9,6 +9,13 @@ class ActorCreationService
   include ActorIdentityResolver
   include SsrfProtection
 
+  # アバター・ヘッダーとして取り込む画像の大きさの上限(Mastodonの8MBの2倍)
+  MAX_IMAGE_SIZE = 16.megabytes
+  # 画像の取得で送るリクエストの数(転送を2回まで追う)
+  MAX_IMAGE_REQUESTS = 3
+  # 添付の名前と、アカウントの文書でそのURLを持つ項目
+  IMAGE_FIELDS = { avatar: 'icon', header: 'image' }.freeze
+
   def self.create_from_activitypub_data(actor_data)
     new.create_from_activitypub_data(actor_data)
   end
@@ -17,8 +24,8 @@ class ActorCreationService
     attrs = build_actor_attributes(actor_data)
     actor = Actor.create!(attrs)
 
-    # アバターとヘッダー画像を非同期で添付
-    attach_remote_images(actor, actor_data)
+    # アバターとヘッダー画像は、ジョブで取り込んで添付する
+    AttachRemoteActorImagesJob.perform_later(actor.id)
 
     actor
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
@@ -32,7 +39,28 @@ class ActorCreationService
     nil
   end
 
+  # アカウントの今の文書(raw_data)が示すアバター・ヘッダーを取り込んで添付する。
+  # 取得元URLが添付済みのものと同じ画像は取り直さない
+  def attach_remote_images(actor)
+    actor_data = stored_actor_data(actor)
+    return unless actor_data
+
+    IMAGE_FIELDS.each do |attachment_name, field_name|
+      image_url = extract_image_url(actor_data, field_name)
+      attach_remote_image(actor, attachment_name, image_url) if image_url
+    end
+  rescue StandardError => e
+    Rails.logger.warn "Failed to attach images for actor #{actor.ap_id}: #{e.message}"
+  end
+
   private
+
+  def stored_actor_data(actor)
+    data = JSON.parse(Actor.where(id: actor.id).pick(:raw_data).to_s)
+    data.is_a?(Hash) ? data : nil
+  rescue JSON::ParserError
+    nil
+  end
 
   def build_actor_attributes(actor_data)
     {
@@ -73,20 +101,6 @@ class ActorCreationService
     }
   end
 
-  def attach_remote_images(actor, actor_data)
-    # アバター画像を添付 (Bluesky Bridge対応)
-    if (avatar_url = extract_image_url(actor_data, 'icon'))
-      attach_remote_image(actor, :avatar, avatar_url)
-    end
-
-    # ヘッダー画像を添付 (Bluesky Bridge対応)
-    if (header_url = extract_image_url(actor_data, 'image'))
-      attach_remote_image(actor, :header, header_url)
-    end
-  rescue StandardError => e
-    Rails.logger.warn "Failed to attach images for actor #{actor.ap_id}: #{e.message}"
-  end
-
   def attach_remote_image(actor, attachment_name, image_url)
     return if image_url.blank?
     # 取得元URLが前回添付時と同じなら再取得しない。毎回再添付するとblobキー(=配信URL)が
@@ -94,11 +108,12 @@ class ActorCreationService
     # 「アバターが欠落→リロードで直る」現象を生むため(URL不変=画像不変とみなす)
     return if same_source_already_attached?(actor, attachment_name, image_url)
 
-    response = fetch_image_response(image_url)
-    return unless response
+    body, content_type = download_image(image_url)
+    return unless body
 
-    content_type, filename = extract_image_metadata(response, image_url)
-    attach_image_to_actor(actor, attachment_name, response.body,
+    content_type ||= 'application/octet-stream'
+    filename = add_extension_if_needed(File.basename(URI(image_url).path).presence || 'image', content_type)
+    attach_image_to_actor(actor, attachment_name, body,
                           filename: filename, content_type: content_type, source_url: image_url)
   rescue StandardError => e
     Rails.logger.warn "Failed to attach #{attachment_name} for actor #{actor.ap_id}: #{e.message}"
@@ -109,38 +124,53 @@ class ActorCreationService
     attachment.attached? && attachment.blob.metadata['source_url'] == image_url
   end
 
-  def fetch_image_response(image_url, redirect_limit: 3)
-    return nil unless validate_url_for_ssrf!(image_url)
-    return nil if redirect_limit <= 0
+  # 画像を取りに行き、[本文, Content-Type] を返す。転送は、各段のURLを確かめながら追う。
+  # 取れなかったときや、大きさが上限を超えるときはnil
+  def download_image(image_url)
+    url = image_url
+    MAX_IMAGE_REQUESTS.times do
+      return nil unless validate_url_for_ssrf!(url)
 
-    uri = URI(image_url)
-    # タイムアウトとUser-Agentを明示。素のNet::HTTP.get_responseはUA無し(UAで弾くCDNから403)・
-    # タイムアウト無し(遅いリモートがinbox処理を長時間ブロック)だったため。
-    response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https',
-                                                   open_timeout: 5, read_timeout: 10) do |http|
+      result = request_image(url)
+      return nil unless result
+      return result[:image] if result[:image]
+
+      url = result[:redirect]
+    end
+    nil
+  end
+
+  # 転送や失敗の応答の本文は読まずに接続を閉じる
+  def request_image(url)
+    uri = URI(url)
+    Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 5, read_timeout: 10) do |http|
       request = Net::HTTP::Get.new(uri)
       request['User-Agent'] = InstanceConfig.user_agent(:web)
-      http.request(request)
-    end
-
-    case response
-    when Net::HTTPSuccess
-      response
-    when Net::HTTPRedirection
-      redirect_url = response['location']
-      return nil if redirect_url.blank?
-
-      # 相対URLの場合は元のURIから解決
-      redirect_url = URI.join(uri, redirect_url).to_s
-      fetch_image_response(redirect_url, redirect_limit: redirect_limit - 1)
+      http.request(request) do |response|
+        case response
+        when Net::HTTPSuccess
+          body = read_image_body(response)
+          return body && { image: [body, response['content-type']] }
+        when Net::HTTPRedirection
+          location = response['location']
+          return location.present? ? { redirect: URI.join(uri, location).to_s } : nil
+        else
+          return nil
+        end
+      end
     end
   end
 
-  def extract_image_metadata(response, image_url)
-    content_type = response['content-type'] || 'application/octet-stream'
-    filename = File.basename(URI(image_url).path).presence || 'image'
-    filename = add_extension_if_needed(filename, content_type)
-    [content_type, filename]
+  # 本文を上限まで読む。Content-Lengthか、読んだ量が上限を超えればnil(時間では打ち切らない)
+  def read_image_body(response)
+    return nil if response.content_length.to_i > MAX_IMAGE_SIZE
+
+    body = ''.b
+    response.read_body do |chunk|
+      body << chunk
+      return nil if body.bytesize > MAX_IMAGE_SIZE
+    end
+    body
   end
 
   def add_extension_if_needed(filename, content_type)

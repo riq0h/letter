@@ -40,7 +40,7 @@ RSpec.describe ActorFetcher do
     end
 
     it 're-attaches remote images using the fresh data' do
-      expect(fetcher).to receive(:reattach_remote_images).with(actor, actor_data)
+      expect(fetcher).to receive(:reattach_remote_images).with(actor)
       fetcher.refresh(actor)
     end
 

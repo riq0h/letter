@@ -261,12 +261,14 @@ module ActivityPubVerification
     )
   end
 
-  # 送信者アクター取得・作成
+  # 送信者アクター取得・作成。転送・リレー経由の活動では、actor(作者)は手元にあれば使うだけで
+  # 取りに行かない。作者が要る処理はジョブ(FetchForwardedObjectJob)が取りに行く
+  # (Mastodonも、受信の処理の中で解決するのは署名者だけ)
   def find_or_create_sender
-    actor_uri = @activity['actor']
+    actor_uri = ActivityPubOrigin.value_or_id(@activity['actor'])
     @sender = Actor.find_by(ap_id: actor_uri)
 
-    return if @sender
+    return if @sender || @forwarded_by.present?
 
     fetch_remote_actor(actor_uri)
   end

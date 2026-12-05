@@ -9,6 +9,7 @@
 #   (ブースト自体は本人のものと確かめられないので記録しない)
 # - 手元にある投稿のUpdate/Delete: 元のサーバで今の状態を確かめて反映する(ApplyForwardedChangeJob)
 # - それ以外(Like/Follow、手元にない投稿やアカウントのUpdate/Delete等): 本人の操作と確認できないので無視する
+# 作者(actor)は受信の処理の中では取りに行かない。手元に無い作者は、作者のURIのホストでドメインブロックだけを確かめる
 module ForwardedActivityHandling
   extend ActiveSupport::Concern
 
@@ -18,11 +19,23 @@ module ForwardedActivityHandling
     @forwarded_by.present?
   end
 
+  # 活動の作者を、userがブロック(アカウントかドメインを)しているか。手元に無い作者は
+  # 個別にはブロックしえないので、作者のURIのホストのドメインブロックだけを確かめる
+  def author_blocked_by?(user)
+    user.blocking?(@sender) || user.domain_blocking?(author_domain)
+  end
+
+  def author_domain
+    @sender&.domain&.downcase.presence || ActivityPubOrigin.host_of(ActivityPubOrigin.value_or_id(@activity['actor']))
+  end
+
   def handle_forwarded_activity
     object_uri = ActivityPubOrigin.value_or_id(@activity['object'])
     actor_uri = ActivityPubOrigin.value_or_id(@activity['actor'])
 
-    if @activity['type'] == 'Create' && object_uri && actor_uri
+    if %w[Create Announce].include?(@activity['type']) && object_uri && ActivityPubObject.exists?(ap_id: object_uri)
+      Rails.logger.info "🔀 Forwarded #{@activity['type']} by #{@forwarded_by}: #{object_uri} is already here"
+    elsif @activity['type'] == 'Create' && object_uri && actor_uri
       FetchForwardedObjectJob.perform_later(object_uri, actor_uri, forwarding_relay&.id)
       Rails.logger.info "🔀 Forwarded Create by #{@forwarded_by}: fetching #{object_uri} from its origin"
     elsif @activity['type'] == 'Announce' && object_uri && forwarding_relay

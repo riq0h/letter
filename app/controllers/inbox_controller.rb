@@ -25,7 +25,7 @@ class InboxController < ApplicationController
   before_action :check_if_sender_blocked
 
   def create
-    Rails.logger.info "📥 Inbox: Received #{@activity['type']} from #{@sender&.ap_id}"
+    Rails.logger.info "📥 Inbox: Received #{@activity['type']} from #{ActivityPubOrigin.value_or_id(@activity['actor'])}"
     return handle_forwarded_activity if forwarded_activity?
     return handle_relay_activity if sending_relay
 
@@ -102,36 +102,21 @@ class InboxController < ApplicationController
     render json: { error: error.message }, status: :bad_request
   end
 
+  # 転送・リレー経由の活動では作者を取りに行かないので、手元に無い作者はドメインだけで確かめる
   def check_if_sender_blocked
-    return unless should_check_blocking?
+    return unless @target_actor&.local? && (@sender || forwarded_activity?)
 
-    handle_actor_blocking if actor_blocked?
-    handle_domain_blocking if domain_blocked?
-  end
-
-  def should_check_blocking?
-    @target_actor&.local? && @sender
-  end
-
-  def actor_blocked?
-    @target_actor.blocking?(@sender)
-  end
-
-  def domain_blocked?
-    @sender.domain && @target_actor.domain_blocking?(@sender.domain)
-  end
-
-  def handle_actor_blocking
-    log_blocked_activity('Blocked actor')
-    head :forbidden
-  end
-
-  def handle_domain_blocking
-    log_blocked_activity('Domain blocked actor', "(#{@sender.domain})")
-    head :forbidden
+    if @target_actor.blocking?(@sender)
+      log_blocked_activity('Blocked actor')
+      head :forbidden
+    elsif @target_actor.domain_blocking?(author_domain)
+      log_blocked_activity('Domain blocked actor', "(#{author_domain})")
+      head :forbidden
+    end
   end
 
   def log_blocked_activity(prefix, suffix = '')
-    Rails.logger.info "🚫 #{prefix} #{@sender.ap_id} #{suffix} tried to send #{@activity['type']} to #{@target_actor.ap_id}"
+    Rails.logger.info "🚫 #{prefix} #{ActivityPubOrigin.value_or_id(@activity['actor'])} #{suffix} " \
+                      "tried to send #{@activity['type']} to #{@target_actor.ap_id}"
   end
 end

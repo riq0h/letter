@@ -24,6 +24,7 @@ class SharedInboxesController < ApplicationController
   before_action :verify_http_signature
   before_action :find_or_create_sender
   before_action :find_target_actor
+  before_action :check_if_forwarded_author_blocked
 
   def create
     return handle_forwarded_activity if forwarded_activity?
@@ -35,6 +36,18 @@ class SharedInboxesController < ApplicationController
   end
 
   private
+
+  # 転送・リレー経由の活動は宛先のユーザが決まらないので、こちらのユーザのだれかが作者(アカウントか
+  # ドメイン)をブロックしていれば捨てる。確かめ方は個人のinboxと同じ。転送したサーバやリレーが
+  # 配送の失敗と数えないよう、Mastodonと同じく202で受けてから捨てる
+  def check_if_forwarded_author_blocked
+    return unless forwarded_activity?
+    return unless Actor.local.any? { |user| author_blocked_by?(user) }
+
+    Rails.logger.info "🚫 Dropped #{@activity['type']} by blocked author #{ActivityPubOrigin.value_or_id(@activity['actor'])} " \
+                      "(forwarded by #{@forwarded_by}) via shared inbox"
+    head :accepted
+  end
 
   def find_target_actor
     # Follow/Accept/Reject/Block活動の場合、対象アクターを特定

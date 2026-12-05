@@ -29,12 +29,6 @@ RSpec.describe ActivityPubObjectHandlers do
     }
   end
 
-  before do
-    creation = instance_double(ActorCreationService)
-    allow(ActorCreationService).to receive(:new).and_return(creation)
-    allow(creation).to receive(:send).with(:attach_remote_images, anything, anything)
-  end
-
   it 'updates the stale image URL of a profile emoji' do
     emoji = create(:custom_emoji, :remote, shortcode: 'mastodon', domain: 'origin.example',
                                            image_url: 'https://origin.example/emoji/old.png')

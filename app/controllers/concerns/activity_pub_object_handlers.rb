@@ -65,12 +65,11 @@ module ActivityPubObjectHandlers
 
     @sender.update!(update_attrs)
 
-    # 表示名・自己紹介のカスタム絵文字を取り込む(画像差し替え時のURL更新もここで反映される。
-    # 以前は未処理で、プロフィール上の絵文字だけ古い画像URLのまま残っていた)
+    # 表示名・自己紹介のカスタム絵文字を取り込む(画像を差し替えた絵文字のURLもここで新しくなる)
     process_emoji_tags(object_data['tag'], domain: @sender.domain)
 
-    # アバター・ヘッダー画像を更新
-    ActorCreationService.new.send(:attach_remote_images, @sender, object_data)
+    # アバター・ヘッダー画像は、受信の処理の中では取りに行かず、ジョブで取り込む
+    AttachRemoteActorImagesJob.perform_later(@sender.id)
 
     Rails.logger.info "👤 Actor profile updated: #{@sender.username}"
   end

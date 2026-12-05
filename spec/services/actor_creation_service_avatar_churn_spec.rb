@@ -12,14 +12,8 @@ RSpec.describe ActorCreationService do
   let(:jpeg_bytes) { Vips::Image.black(20, 20).write_to_buffer('.jpg') }
   let(:url) { 'https://remote.example.com/avatar/a.jpg' }
 
-  def fake_response(body)
-    resp = instance_double(Net::HTTPOK, body: body)
-    allow(resp).to receive(:[]).with('content-type').and_return('image/jpeg')
-    resp
-  end
-
   before do
-    allow(service).to receive(:fetch_image_response).and_return(fake_response(jpeg_bytes))
+    allow(service).to receive(:download_image).and_return([jpeg_bytes, 'image/jpeg'])
   end
 
   it 'records the source URL in blob metadata on attach' do
@@ -36,7 +30,7 @@ RSpec.describe ActorCreationService do
     service.send(:attach_remote_image, actor, :avatar, url)
 
     expect(actor.reload.avatar.blob.id).to eq(first_blob_id)
-    expect(service).to have_received(:fetch_image_response).once
+    expect(service).to have_received(:download_image).once
   end
 
   it 're-attaches with a new blob when the source URL changed (avatar actually updated)' do
@@ -46,7 +40,7 @@ RSpec.describe ActorCreationService do
     service.send(:attach_remote_image, actor, :avatar, 'https://remote.example.com/avatar/b.jpg')
 
     expect(actor.reload.avatar.blob.id).not_to eq(first_blob_id)
-    expect(service).to have_received(:fetch_image_response).twice
+    expect(service).to have_received(:download_image).twice
   end
 
   it 'headers get the same treatment' do
