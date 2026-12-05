@@ -49,7 +49,7 @@ RSpec.describe Actor do
       ActiveSupport::Notifications.unsubscribe(subscriber)
       expect(inboxes).to eq(['https://one.example/inbox'])
       expect(queries.grep(/raw_data/).join).not_to include('one.example')
-      expect(queries.grep(/raw_data/)).to all(match(/shared_inbox_url" IS NULL/))
+      expect(queries.grep(/raw_data/)).to all(include('shared_inbox_url" IS NULL'))
     end
   end
 end

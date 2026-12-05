@@ -146,7 +146,7 @@ module Search
       actor = resolve_actor_for_object(data)
       return nil unless actor
 
-      RemoteStatusImporter.new(data, actor, pinned_only: is_pinned_only, fetch_quote: fetch_quote).import!
+      RemoteStatusImporter.new(data, actor, pinned_only: is_pinned_only).import!(fetch_quote: fetch_quote)
     rescue ActiveRecord::RecordNotUnique
       # レースコンディション: 並行処理で同じap_idのオブジェクトが既に作成された場合
       ActivityPubObject.find_by(ap_id: data['id'])

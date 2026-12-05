@@ -28,10 +28,8 @@ class RemoteStatusImporter
 
   # pushed: 相手から届いた投稿(Create)なら true。投稿の時刻によらず、届いたばかりの投稿として扱う
   # (Mastodonの override_timestamps と同じ)
-  # fetch_quote: false のときは、引用している未知の投稿を取りに行かない
-  def initialize(object_data, actor, relay: nil, pinned_only: false, pushed: false, fetch_quote: true)
+  def initialize(object_data, actor, relay: nil, pinned_only: false, pushed: false)
     @data = object_data
-    @fetch_quote = fetch_quote
     @actor = actor
     @relay = relay
     @pinned_only = pinned_only
@@ -39,8 +37,10 @@ class RemoteStatusImporter
   end
 
   # 保存した投稿を返す。保存できなければ例外を投げる(同じidの投稿が先に保存されていたときは
-  # ActiveRecord::RecordInvalid か ActiveRecord::RecordNotUnique)
-  def import!
+  # ActiveRecord::RecordInvalid か ActiveRecord::RecordNotUnique)。
+  # fetch_quote: false のときは、引用している未知の投稿を取りに行かない
+  def import!(fetch_quote: true)
+    @fetch_quote = fetch_quote
     # 絵文字は投稿ではなくサーバごとの記録なので、トランザクションの外で先に取り込む
     process_emoji_tags(@data['tag'], domain: @actor.domain.presence || extract_domain_from_uri(@data['id']))
 

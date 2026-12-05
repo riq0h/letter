@@ -54,6 +54,9 @@ RSpec.describe 'Polls without an end time and distribution of tallies', type: :r
   end
 
   describe 'a poll of another server without an end time' do
+    # 共有inboxに届いた投稿は、フォローしている相手のものなど、こちらと関わりのあるものだけを保存する
+    before { create(:follow, :accepted, actor: owner, target_actor: remote) }
+
     it 'is stored without an end time and stays open' do
       deliver('Create', question)
 
