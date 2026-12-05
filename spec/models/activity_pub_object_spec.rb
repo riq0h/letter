@@ -299,23 +299,6 @@ RSpec.describe ActivityPubObject, type: :model do
     end
   end
 
-  describe 'activity distribution' do
-    let(:object) { create(:activity_pub_object) }
-
-    describe '#create_delete_activity' do
-      it 'calls ActivityPubActivityDistributor but may fail due to missing job classes' do
-        # ActivityPubActivityDistributorの呼び出しをモック
-        distributor_instance = instance_double(ActivityPubActivityDistributor)
-        allow(ActivityPubActivityDistributor).to receive(:new).with(object).and_return(distributor_instance)
-        allow(distributor_instance).to receive(:create_delete_activity).and_return(true)
-
-        object.send(:create_delete_activity)
-
-        expect(distributor_instance).to have_received(:create_delete_activity)
-      end
-    end
-  end
-
   describe 'type checking methods' do
     describe '#note?' do
       it 'returns true for Note objects' do

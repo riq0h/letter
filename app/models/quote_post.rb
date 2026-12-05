@@ -201,6 +201,7 @@ class QuotePost < ApplicationRecord
       activity_type: 'Delete',
       actor: owner,
       target_ap_id: authorization.ap_id,
+      raw_data: ActivityBuilders::DeleteActivityBuilder.raw_data_for(authorization.ap_id),
       published_at: Time.current,
       local: true
     )

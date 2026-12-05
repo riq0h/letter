@@ -68,6 +68,9 @@ class ActivityPubObject < ApplicationRecord
   before_save :set_conversation_id
   after_create :process_text_content, if: -> { content.present? }
   after_update :process_text_content, if: -> { local? && saved_change_to_content? }
+  # 削除を伝える宛先は、メンションが消える前に決める。has_manyのdependent: :destroyは宣言した時点で
+  # before_destroyに登録されるので、prependでそれより先に走らせる
+  before_destroy :capture_delete_inboxes, prepend: true, if: :local?
   after_destroy :create_delete_activity, if: :local?
   after_save :create_activity_if_needed, if: :local?
   # トランザクション完了後に実行するコールバック（DBロック保持時間を最小化）
@@ -480,8 +483,23 @@ class ActivityPubObject < ApplicationRecord
     @pending_create_activity = nil
   end
 
+  def capture_delete_inboxes
+    @delete_inboxes = distribution_inboxes
+  end
+
+  # 投稿を届けた相手には削除も届ける(Mastodonと同じ)。届かなければ相手のサーバに投稿が残る
   def create_delete_activity
-    ActivityPubActivityDistributor.new(self).create_delete_activity
+    activity = Activity.create!(
+      ap_id: ApIdGeneration.generate_ap_id,
+      activity_type: 'Delete',
+      actor: actor,
+      target_ap_id: ap_id,
+      published_at: Time.current,
+      local: true,
+      processed: true
+    )
+
+    enqueue_send_activity(activity, @delete_inboxes)
   end
 
   def process_text_content
@@ -513,25 +531,22 @@ class ActivityPubObject < ApplicationRecord
 
   # ActivityPub配信をキューする
   def queue_activity_delivery(activity)
-    # メンションされたアクター（外部）のinboxは常に配信対象
-    mentioned_inboxes = mentioned_actors.where(local: false).pluck(:inbox_url)
-    all_inboxes = mentioned_inboxes.dup
+    enqueue_send_activity(activity, distribution_inboxes)
+  end
 
-    case visibility
-    when 'public', 'unlisted', 'private'
-      # Public/Unlisted/フォロワー限定：フォロワー + メンションされたアクター
-      # フォロワーへは共有inboxを優先(同じサーバのフォロワーへの重複配送を避ける)
-      all_inboxes.concat(Actor.delivery_inboxes(actor.followers))
-    when 'direct'
-      # DM：メンションされたアクターのみ（既に all_inboxes に含まれている）
-    end
+  # 投稿の活動(Create/Update/Delete)を届ける宛先
+  def distribution_inboxes
+    # メンションされたアクター(外部)のinboxは、公開範囲によらず配信対象
+    inboxes = mentioned_actors.where(local: false).pluck(:inbox_url)
 
-    # 公開の投稿は購読しているリレーにも送る。Mastodonと同じく投稿の活動(Create/Update)そのものを送り、
+    # DMはメンションされたアクターだけ。それ以外はフォロワーにも届ける。
+    # フォロワーへは共有inboxを優先(同じサーバのフォロワーへの重複配送を避ける)
+    inboxes.concat(Actor.delivery_inboxes(actor.followers)) unless visibility == 'direct'
+
+    # 公開の投稿は購読しているリレーにも送る。Mastodonと同じく投稿の活動そのものを送り、
     # リレーがほかの購読者へ中継する
-    all_inboxes.concat(Relay.enabled.pluck(:inbox_url)) if visibility == 'public'
+    inboxes.concat(Relay.enabled.pluck(:inbox_url)) if visibility == 'public'
 
-    # 重複を除去して配信
-    unique_inboxes = all_inboxes.uniq.compact
-    enqueue_send_activity(activity, unique_inboxes)
+    inboxes.uniq.compact
   end
 end

@@ -169,6 +169,21 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
       expect(Activity.find_by(activity_type: 'Delete', target_ap_id: authorization_uri)).to be_present
     end
 
+    # 引用の承認の取り消しは投稿の削除ではないので、Tombstoneにせず承認のURIを指す(Mastodonと同じ)
+    it 'sends the Delete of the approval addressed to Public, pointing at the approval itself' do
+      authorization_uri = quote_post.quote_authorization.ap_id
+
+      post :revoke_quote, params: { id: mine.id, quoting_status_id: quoting.id }
+      activity = Activity.find_by!(activity_type: 'Delete', target_ap_id: authorization_uri)
+
+      expect(SendActivityJob.new.send(:build_activity_data, activity)).to include(
+        'type' => 'Delete',
+        'actor' => user.ap_id,
+        'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+        'object' => authorization_uri
+      )
+    end
+
     it 'does not let others revoke quotes of posts that are not theirs' do
       theirs = create(:activity_pub_object, :note, actor: other, visibility: 'public')
       QuotePost.create!(actor: quoter, object: quoting, quoted_object: theirs, ap_id: "#{quoting.ap_id}#quote2")

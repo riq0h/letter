@@ -68,7 +68,7 @@ module ActivityDataBuilder
   end
 
   def add_delete_activity_data(base_data, activity)
-    base_data.merge('object' => activity.target_ap_id)
+    base_data.merge(ActivityBuilders::DeleteActivityBuilder.new(activity).build.slice('to', 'object'))
   end
 
   def add_update_activity_data(base_data, activity)
