@@ -3,7 +3,6 @@
 require 'marcel'
 
 class RemoteEmojiCopyService
-  include HTTParty
   include SsrfProtection
 
   def initialize
@@ -134,7 +133,8 @@ class RemoteEmojiCopyService
   end
 
   def download_image(image_url)
-    response = ssrf_safe_get(image_url, timeout: 30, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) })
+    response = ssrf_safe_get(image_url, timeout: 30, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
+                                        max_body_size: 5.megabytes)
     raise "SSRF protection: blocked request to #{image_url}" if response.nil?
     raise "Failed to download image: HTTP #{response.code}" unless response.success?
 

@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 class RemoteEmojiDiscoveryService
-  include HTTParty
   include SsrfProtection
+
+  # 絵文字の一覧(/api/v1/custom_emojis)として読む大きさと、1つのサーバから取り込む件数の上限
+  EMOJI_LIST_MAX_SIZE = 8.megabytes
+  MAX_EMOJIS_PER_DOMAIN = 10_000
 
   def initialize
     @discovered_emojis = []
@@ -79,13 +82,13 @@ class RemoteEmojiDiscoveryService
 
   def fetch_emojis_from_endpoint(domain, endpoint)
     Rails.logger.info "📡 Fetching emojis from endpoint: #{endpoint}"
-    response = ssrf_safe_get(endpoint, timeout: 15)
+    response = ssrf_safe_get(endpoint, timeout: 15, max_body_size: EMOJI_LIST_MAX_SIZE)
     return unless response&.success?
 
     emojis_data = JSON.parse(response.body)
     return unless emojis_data.is_a?(Array)
 
-    emojis_data.each do |emoji_data|
+    emojis_data.first(MAX_EMOJIS_PER_DOMAIN).each do |emoji_data|
       process_emoji_data(emoji_data, domain)
     end
   rescue StandardError => e
@@ -96,13 +99,13 @@ class RemoteEmojiDiscoveryService
     # Mastodon標準APIエンドポイントを試す
     api_url = "https://#{domain}/api/v1/custom_emojis"
 
-    response = ssrf_safe_get(api_url, timeout: 15)
+    response = ssrf_safe_get(api_url, timeout: 15, max_body_size: EMOJI_LIST_MAX_SIZE)
     return unless response&.success?
 
     emojis_data = JSON.parse(response.body)
     return unless emojis_data.is_a?(Array)
 
-    emojis_data.each do |emoji_data|
+    emojis_data.first(MAX_EMOJIS_PER_DOMAIN).each do |emoji_data|
       process_emoji_data(emoji_data, domain)
     end
   rescue StandardError => e

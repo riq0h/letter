@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require 'nokogiri'
-require 'httparty'
 
 class OgpFetcher
   include SsrfProtection
 
-  MAX_BODY_SIZE = 5.megabytes
+  # HTMLは先頭のここまでを読んで解析する(Mastodonの truncated_body の1MBの2倍)
+  MAX_BODY_SIZE = 2.megabytes
   TIMEOUT = 10
 
   def self.fetch(url)
@@ -16,9 +16,11 @@ class OgpFetcher
   def fetch(url)
     return nil unless valid_url?(url)
 
-    response = ssrf_safe_get(url, timeout: TIMEOUT, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) })
+    response = ssrf_safe_get(url, timeout: TIMEOUT, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
+                                  max_body_size: MAX_BODY_SIZE, truncate: true)
     return nil unless response&.success?
-    return nil if response.body.nil? || response.body.bytesize > MAX_BODY_SIZE
+    # 途中で切れた本文は、名乗った文字コードとして不正なバイトを含みうる。文字として調べずに長さだけを見る
+    return nil if response.body.to_s.empty?
 
     parse_ogp(response.body, url)
   rescue StandardError => e

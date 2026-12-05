@@ -19,9 +19,9 @@ RSpec.describe ApplyForwardedChangeJob do
   end
 
   def origin_answers(code, body = {})
-    response = instance_double(HTTParty::Response, code: code, success?: (200..299).cover?(code), body: body.to_json,
-                                                   headers: { 'content-type' => 'application/activity+json' })
-    allow(HTTParty).to receive(:get).with(status.ap_id, anything).and_return(response)
+    response = instance_double(OutboundHttp::Response, code: code, success?: (200..299).cover?(code), body: body.to_json,
+                                                       headers: { 'content-type' => 'application/activity+json' })
+    allow(OutboundHttp).to receive(:get).with(status.ap_id, anything).and_return(response)
   end
 
   def note(content, author_uri: author.ap_id)
@@ -86,7 +86,7 @@ RSpec.describe ApplyForwardedChangeJob do
       described_class.perform_now('Delete', status.ap_id, author.ap_id)
 
       expect(ActivityPubObject.exists?(status.id)).to be(true)
-      expect(HTTParty).not_to have_received(:get)
+      expect(OutboundHttp).not_to have_received(:get)
     end
 
     it 'does nothing when the activity names someone other than the author' do
@@ -95,7 +95,7 @@ RSpec.describe ApplyForwardedChangeJob do
       described_class.perform_now('Delete', status.ap_id, 'https://origin.example/users/bob')
 
       expect(ActivityPubObject.exists?(status.id)).to be(true)
-      expect(HTTParty).not_to have_received(:get)
+      expect(OutboundHttp).not_to have_received(:get)
     end
   end
 

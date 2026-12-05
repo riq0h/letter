@@ -6,8 +6,8 @@ RSpec.describe ActivityPubHttpClient do
   let(:client) { described_class.new }
 
   def fake_response(code:, headers: {}, body: '')
-    instance_double(HTTParty::Response, code: code, headers: headers,
-                                        success?: (200..299).cover?(code), body: body)
+    instance_double(OutboundHttp::Response, code: code, headers: headers,
+                                            success?: (200..299).cover?(code), body: body)
   end
 
   describe '#fetch_object when the unsigned request yields no response' do
@@ -29,11 +29,11 @@ RSpec.describe ActivityPubHttpClient do
       page = fake_response(code: 200, headers: { 'content-type' => 'text/html; charset=utf-8' },
                            body: '<!DOCTYPE html><html><body>article</body></html>')
       allow(client).to receive(:validate_url_for_ssrf!).and_return(true)
-      allow(HTTParty).to receive(:get).and_return(page)
+      allow(OutboundHttp).to receive(:get).and_return(page)
       allow(Rails.logger).to receive(:error)
 
       expect(client.fetch_object('https://web.example/articles/1')).to be_nil
-      expect(HTTParty).to have_received(:get).twice
+      expect(OutboundHttp).to have_received(:get).twice
       expect(Rails.logger).not_to have_received(:error)
     end
   end
@@ -78,6 +78,49 @@ RSpec.describe ActivityPubHttpClient do
       result = client.send(:handle_signature_requirement,
                            'https://example.com/actor', 'example.com', fake_response(code: 500), 10)
       expect(result).to be_nil
+    end
+  end
+
+  describe 'reading documents from other servers' do
+    let(:uri) { 'https://origin.example:8443/users/alice?page=1' }
+    let(:document) do
+      OutboundHttp::Response.new(code: 200, headers: { 'Content-Type' => 'application/activity+json' },
+                                 body: { 'id' => uri }.to_json)
+    end
+
+    before { allow(client).to receive(:validate_url_for_ssrf!).and_return(true) }
+
+    it 'reads at most 2 MB of a document' do
+      allow(OutboundHttp).to receive(:get).and_return(document)
+
+      client.fetch_object(uri)
+
+      expect(OutboundHttp).to have_received(:get).with(uri, hash_including(max_body_size: 2.megabytes))
+    end
+
+    it 'gives up on a document over the limit, with or without a signature' do
+      allow(OutboundHttp).to receive(:get).and_raise(OutboundHttp::BodyTooLargeError, 'Body size exceeds limit of 2097152')
+
+      expect(client.fetch_object(uri)).to be_nil
+      expect(client.fetch_object(uri, signing_actor: create(:actor, local: true))).to be_nil
+    end
+
+    it 'signs and sends the host with its port when the port is not the default one' do
+      signer = create(:actor, local: true)
+      sent = nil
+      allow(OutboundHttp).to receive(:get) do |_uri, **options|
+        sent = options[:headers]
+        document
+      end
+
+      client.fetch_object(uri, signing_actor: signer)
+
+      expect(sent['Host']).to eq('origin.example:8443')
+      signature = sent['Signature'][/signature="([^"]+)"/, 1]
+      signing_string = ['(request-target): get /users/alice?page=1', 'host: origin.example:8443', "date: #{sent['Date']}",
+                        "accept: #{described_class::ACCEPT_HEADERS}"].join("\n")
+      expect(signer.private_key_object.public_key.verify(OpenSSL::Digest.new('SHA256'), Base64.decode64(signature), signing_string))
+        .to be(true)
     end
   end
 end

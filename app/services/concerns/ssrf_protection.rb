@@ -4,7 +4,9 @@ require 'ipaddr'
 require 'resolv'
 
 # SSRF（Server-Side Request Forgery）防止モジュール
-# 全てのアウトバウンドHTTPクライアントでincludeして使用する
+# 全てのアウトバウンドHTTPクライアントでincludeして使用する。
+# ここの ssrf_safe_url? ・ validate_url_for_ssrf! は、送る前に早めに断るための確認。実際の接続は
+# OutboundHttp が、名前を引いて確かめたアドレスそのものへ行う
 module SsrfProtection
   extend ActiveSupport::Concern
 
@@ -66,7 +68,7 @@ module SsrfProtection
   def dangerous_host?(host)
     return true if host.blank?
 
-    # DNS解決してIPアドレスを取得（DNS rebinding対策）
+    # 名前が指すアドレスを確かめる
     resolved_ips = resolve_host(host)
     return true if resolved_ips.empty?
 
@@ -105,15 +107,16 @@ module SsrfProtection
   end
 
   # 転送を自分で追いながらGETする。転送先も含めて各段のURLを確かめ、内部のアドレスへは行かない
-  # (Mastodonと同じ)。HTTPartyに転送を任せると、最初のURLしか確かめられないため。
-  # 確かめられないURLに当たったとき、転送が多すぎるときはnilを返す
-  def ssrf_safe_get(url, **)
+  # (Mastodonと同じ)。各段の接続は、確かめたアドレスそのものへ行う(OutboundHttp)。
+  # 確かめられないURLに当たったとき、転送が多すぎるときはnilを返す。
+  # 本文が max_body_size を超えると OutboundHttp::BodyTooLargeError(truncate: true なら読めた分を返す)
+  def ssrf_safe_get(url, headers: {}, timeout: OutboundHttp::READ_TIMEOUT, **)
     current = url.to_s
 
     (SAFE_GET_MAX_REDIRECTS + 1).times do
       return nil unless validate_url_for_ssrf!(current)
 
-      response = HTTParty.get(current, **, follow_redirects: false)
+      response = OutboundHttp.get(current, headers: headers, open_timeout: timeout, read_timeout: timeout, **)
       location = response.headers['location'] if REDIRECT_STATUSES.include?(response.code)
       return response if location.blank?
 
@@ -121,6 +124,9 @@ module SsrfProtection
     end
 
     Rails.logger.warn "🛡️ Too many redirects: #{url}"
+    nil
+  rescue OutboundHttp::BlockedAddressError => e
+    Rails.logger.warn "🛡️ SSRF protection: #{e.message}"
     nil
   end
 

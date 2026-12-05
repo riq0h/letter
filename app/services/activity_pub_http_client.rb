@@ -3,7 +3,6 @@
 require 'net/http'
 
 class ActivityPubHttpClient
-  include HTTParty
   include SsrfProtection
   include ActivityPubUtilityHelpers
 
@@ -99,16 +98,8 @@ class ActivityPubHttpClient
   def attempt_unsigned_request(uri, timeout, redirect_depth: 0)
     return nil if redirect_depth >= MAX_REDIRECT_DEPTH
 
-    response = HTTParty.get(
-      uri,
-      headers: {
-        'Accept' => ACCEPT_HEADERS,
-        'User-Agent' => USER_AGENT,
-        'Date' => Time.current.httpdate
-      },
-      timeout: timeout,
-      follow_redirects: false
-    )
+    response = get_document(uri, { 'Accept' => ACCEPT_HEADERS, 'User-Agent' => USER_AGENT, 'Date' => Time.current.httpdate },
+                            timeout)
 
     if [301, 302, 307, 308].include?(response.code) && response.headers['location']
       return response unless follow_redirects?
@@ -122,6 +113,13 @@ class ActivityPubHttpClient
       record_status(uri, response)
       response
     end
+  end
+
+  # 1回だけGETする(転送は呼び出し側で追う)。確かめたアドレスへ接続し、本文は上限までしか読まない
+  # (Mastodonの body_with_limit と同じ。上限はMastodonの1MBの2倍)
+  def get_document(uri, headers, timeout)
+    OutboundHttp.get(uri, headers: headers, open_timeout: timeout, read_timeout: timeout,
+                          max_body_size: OutboundHttp::DEFAULT_MAX_BODY_SIZE)
   end
 
   # fetch_verified の取り直し中はリダイレクトを追わない
@@ -197,10 +195,7 @@ class ActivityPubHttpClient
     return true if content_type.include?('text/html')
 
     # Content-Typeが不明だがHTMLドキュメントの開始タグがある場合
-    body = response.body&.strip
-    return true if body&.start_with?('<!DOCTYPE', '<html', '<HTML')
-
-    false
+    response.body.to_s.byteslice(0, 1024).b.match?(/\A\s*(?:<!DOCTYPE|<html|<HTML)/)
   end
 
   def fetch_with_signature(uri, signing_actor, timeout, redirect_depth: 0)
@@ -208,7 +203,7 @@ class ActivityPubHttpClient
     return nil if redirect_depth >= MAX_REDIRECT_DEPTH
 
     # 署名付きリクエストではリダイレクトを無効にする（署名が無効になるため）
-    response = HTTParty.get(uri, headers: signed_get_headers(uri, signing_actor), timeout: timeout, follow_redirects: false)
+    response = get_document(uri, signed_get_headers(uri, signing_actor), timeout)
 
     # リダイレクトの場合はLocationヘッダーで再試行
     if [301, 302, 307, 308].include?(response.code) && response.headers['location']
@@ -249,7 +244,8 @@ class ActivityPubHttpClient
 
   def signed_get_headers(uri, signing_actor)
     date = Time.current.httpdate
-    headers = { 'Accept' => ACCEPT_HEADERS, 'User-Agent' => USER_AGENT, 'Date' => date, 'Host' => URI(uri).host }
+    headers = { 'Accept' => ACCEPT_HEADERS, 'User-Agent' => USER_AGENT, 'Date' => date,
+                'Host' => OutboundHttp.host_header(uri) }
 
     # GETリクエスト用のHTTP署名を生成（content-typeを除外）
     signature = generate_get_signature(uri, date, signing_actor)
@@ -264,7 +260,7 @@ class ActivityPubHttpClient
     # パスとクエリ(Mastodonと同じ)。クエリを落とすと、ページ付きのコレクションなどで署名が合わない
     signing_string = [
       "(request-target): get #{uri.request_uri}",
-      "host: #{uri.host}",
+      "host: #{OutboundHttp.host_header(uri)}",
       "date: #{date}",
       "accept: #{ACCEPT_HEADERS}"
     ].join("\n")

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class WebFingerService
-  include HTTParty
   include ActivityPubHelper
   include SsrfProtection
 

@@ -47,10 +47,10 @@ RSpec.describe RemoteEmojiCopyService do
       # テスト用ドメインは名前解決できずSSRFチェックで弾かれるため無効化
       allow(service).to receive(:validate_url_for_ssrf!).and_return(true)
       png_bytes = "\x89PNG\r\n\x1a\n#{'x' * 32}".b
-      response = instance_double(HTTParty::Response, success?: true, code: 200,
-                                                     headers: { 'content-type' => 'application/octet-stream' },
-                                                     body: png_bytes)
-      allow(HTTParty).to receive(:get).and_return(response)
+      response = instance_double(OutboundHttp::Response, success?: true, code: 200,
+                                                         headers: { 'content-type' => 'application/octet-stream' },
+                                                         body: png_bytes)
+      allow(OutboundHttp).to receive(:get).and_return(response)
 
       result = service.cache_in_place(emoji)
 
@@ -61,10 +61,10 @@ RSpec.describe RemoteEmojiCopyService do
     it 'still rejects non-image bytes even with a bogus content type' do
       emoji = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/fake.png')
       allow(service).to receive(:validate_url_for_ssrf!).and_return(true)
-      response = instance_double(HTTParty::Response, success?: true, code: 200,
-                                                     headers: { 'content-type' => 'application/octet-stream' },
-                                                     body: '<html><body>error page</body></html>')
-      allow(HTTParty).to receive(:get).and_return(response)
+      response = instance_double(OutboundHttp::Response, success?: true, code: 200,
+                                                         headers: { 'content-type' => 'application/octet-stream' },
+                                                         body: '<html><body>error page</body></html>')
+      allow(OutboundHttp).to receive(:get).and_return(response)
 
       result = service.cache_in_place(emoji)
 

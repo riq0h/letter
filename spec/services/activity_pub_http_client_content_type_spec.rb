@@ -8,20 +8,20 @@ RSpec.describe ActivityPubHttpClient do
   let(:uri) { 'https://origin.example/users/alice' }
 
   def response(content_type)
-    instance_double(HTTParty::Response, code: 200, success?: true, headers: { 'content-type' => content_type },
-                                        body: { 'id' => uri, 'type' => 'Person' }.to_json)
+    instance_double(OutboundHttp::Response, code: 200, success?: true, headers: { 'content-type' => content_type },
+                                            body: { 'id' => uri, 'type' => 'Person' }.to_json)
   end
 
   before { allow(client).to receive(:validate_url_for_ssrf!).and_return(true) }
 
   it 'takes a document served as application/activity+json' do
-    allow(HTTParty).to receive(:get).and_return(response('application/activity+json; charset=utf-8'))
+    allow(OutboundHttp).to receive(:get).and_return(response('application/activity+json; charset=utf-8'))
 
     expect(client.fetch_object(uri)).to include('id' => uri)
   end
 
   it 'takes a document served as application/ld+json with the ActivityStreams profile' do
-    allow(HTTParty).to receive(:get)
+    allow(OutboundHttp).to receive(:get)
       .and_return(response('application/ld+json; profile="https://www.w3.org/ns/activitystreams"'))
 
     expect(client.fetch_object(uri)).to include('id' => uri)
@@ -29,14 +29,14 @@ RSpec.describe ActivityPubHttpClient do
 
   it 'refuses a document served as plain JSON or text' do
     %w[application/json text/plain].each do |content_type|
-      allow(HTTParty).to receive(:get).and_return(response(content_type))
+      allow(OutboundHttp).to receive(:get).and_return(response(content_type))
 
       expect(client.fetch_object(uri)).to be_nil
     end
   end
 
   it 'refuses a plain JSON document fetched with a signature too' do
-    allow(HTTParty).to receive(:get).and_return(response('application/json'))
+    allow(OutboundHttp).to receive(:get).and_return(response('application/json'))
     signer = create(:actor, username: 'owner', local: true)
 
     expect(client.fetch_object(uri, signing_actor: signer)).to be_nil
