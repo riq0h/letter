@@ -8,6 +8,7 @@ class CreateActivityOrganizer
   include ActivityPubUtilityHelpers
   include EmojiTagProcessing
   include DatabaseLockRetryable
+  include RemoteObjectBuilding
 
   class Result < OrganizerResult
     attr_reader :object
@@ -122,25 +123,7 @@ class CreateActivityOrganizer
   end
 
   def build_object_attributes(object_data)
-    attributes = {
-      ap_id: object_data['id'],
-      actor: @sender,
-      object_type: object_data['type'] || 'Note',
-      content: object_data['content'] || '',
-      content_plaintext: ActivityPub::HtmlStripper.strip(object_data['content'] || ''),
-      summary: object_data['summary'],
-      url: ActivityPubOrigin.http_url(object_data['url']),
-      in_reply_to_ap_id: object_data['inReplyTo'],
-      conversation_ap_id: object_data['conversation'],
-      published_at: parse_published_date(object_data['published']),
-      sensitive: object_data['sensitive'] || false,
-      visibility: determine_visibility(object_data),
-      raw_data: object_data.to_json,
-      local: false,
-      favourites_count: extract_collection_count(object_data['likes']),
-      reblogs_count: extract_collection_count(object_data['shares']),
-      replies_count: extract_collection_count(object_data['replies'])
-    }
+    attributes = remote_object_attributes(object_data, @sender)
 
     # リレー経由の投稿の場合はrelay_idを設定
     attributes[:relay_id] = @preserve_relay_info.id if @preserve_relay_info
@@ -265,51 +248,6 @@ class CreateActivityOrganizer
     Rails.logger.error "❌ Failed to trigger pin posts update for #{actor.username}@#{actor.domain}: #{e.message}"
   end
 
-  def handle_poll(object, object_data)
-    poll_options = object_data['oneOf'] || object_data['anyOf']
-    return if poll_options.blank?
-
-    options = poll_options.map do |option|
-      {
-        'title' => option['name'],
-        'votes_count' => option.dig('replies', 'totalItems') || 0
-      }
-    end
-
-    expires_at = parse_poll_expiry(object_data)
-    total_votes = options.sum { |o| o['votes_count'] }
-
-    poll = Poll.create!(
-      object: object,
-      options: options,
-      expires_at: expires_at,
-      multiple: object_data['anyOf'].present?,
-      hide_totals: false,
-      votes_count: total_votes,
-      voters_count: object_data['votersCount'] || total_votes
-    )
-
-    schedule_poll_expiration_job(poll)
-
-    Rails.logger.info "📊 Poll created with #{options.count} options for object #{object.id}, poll ID: #{poll.id}"
-    poll
-  rescue StandardError => e
-    Rails.logger.error "❌ Failed to create poll: #{e.message}"
-    Rails.logger.error "Poll creation stacktrace: #{e.backtrace.join("\n")}"
-    raise
-  end
-
-  def parse_poll_expiry(object_data)
-    closed = object_data['closed']
-    if closed.is_a?(String)
-      Time.zone.parse(closed)
-    elsif object_data['endTime'].present?
-      Time.zone.parse(object_data['endTime'])
-    else
-      1.day.from_now
-    end
-  end
-
   def handle_vote_activity_only(object_data)
     return if object_data['inReplyTo'].blank?
 
@@ -344,15 +282,6 @@ class CreateActivityOrganizer
     Rails.logger.error "Failed to process vote: #{e.message}"
   end
 
-  def schedule_poll_expiration_job(poll)
-    return unless poll.expires_at
-
-    PollExpirationNotifyJob.set(wait_until: poll.expires_at).perform_later(poll.id)
-    Rails.logger.debug { "🗳️  Poll expiration job scheduled for #{poll.expires_at}" }
-  rescue StandardError => e
-    Rails.logger.error "Failed to schedule poll expiration job: #{e.message}"
-  end
-
   def handle_quote_post(object, object_data)
     # 引用元のURLを取得（Misskey、Fedibird、その他の実装に対応）
     quoted_url = object_data['quoteUrl'] || object_data['_misskey_quote'] || object_data['quoteUri']
@@ -369,12 +298,5 @@ class CreateActivityOrganizer
     Rails.logger.info "💬 Quote post recorded: #{quote_post.id} quotes #{quoted_object.ap_id}"
   rescue StandardError => e
     Rails.logger.error "❌ Failed to create quote post: #{e.message}"
-  end
-
-  def extract_collection_count(collection)
-    return 0 unless collection.is_a?(Hash)
-
-    count = collection['totalItems']
-    count.is_a?(Integer) && count >= 0 ? count : 0
   end
 end

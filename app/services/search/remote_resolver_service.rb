@@ -12,6 +12,7 @@ module Search
     include ActivityPubUtilityHelpers
     include SsrfProtection
     include EmojiTagProcessing
+    include RemoteObjectBuilding
 
     def initialize
       @web_finger_service = WebFingerService.new
@@ -159,8 +160,12 @@ module Search
 
       remote_id = Letter::Snowflake.generate
       create_activity_pub_object(data, actor, remote_id, is_pinned_only: is_pinned_only)
-    rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    rescue ActiveRecord::RecordNotUnique
       # レースコンディション: 並行処理で同じap_idのオブジェクトが既に作成された場合
+      ActivityPubObject.find_by(ap_id: data['id'])
+    rescue ActiveRecord::RecordInvalid => e
+      # 同じap_idが先に保存された場合のほか、文書の中身が保存できない場合もあるので記録しておく
+      Rails.logger.warn "⚠️ Could not save fetched object #{data['id']}: #{e.record.errors.full_messages.join(', ')}"
       ActivityPubObject.find_by(ap_id: data['id'])
     rescue StandardError => e
       Rails.logger.error "リモートオブジェクト作成エラー: #{e.message}"
@@ -192,57 +197,15 @@ module Search
 
     def create_activity_pub_object(data, actor, remote_id, is_pinned_only: false)
       object = ActivityPubObject.create!(
-        id: remote_id,
-        ap_id: data['id'],
-        object_type: data['type'],
-        actor: actor,
-        content: data['content'] || '',
-        content_plaintext: strip_html_tags(data['content'] || ''),
-        summary: data['summary'],
-        published_at: Time.zone.parse(data['published']),
-        visibility: determine_visibility(data),
-        raw_data: data.to_json,
-        local: false,
-        is_pinned_only: is_pinned_only,
-        favourites_count: extract_collection_count(data['likes']),
-        reblogs_count: extract_collection_count(data['shares']),
-        replies_count: extract_collection_count(data['replies'])
+        remote_object_attributes(data, actor).merge(id: remote_id, is_pinned_only: is_pinned_only)
       )
 
       handle_media_attachments(object, data)
-      handle_poll_data(object, data) if data['type'] == 'Question'
+      handle_poll(object, data) if data['type'] == 'Question'
       # フェッチ経由（検索・ブースト対象・引用/返信の親）の投稿でもカスタム絵文字を取り込む。
       # Create活動経由の投稿だけが絵文字を持つと表示にばらつきが出るため。
       process_emoji_tags(data['tag'], domain: actor&.domain)
       object
-    end
-
-    def handle_poll_data(object, data)
-      poll_options = data['oneOf'] || data['anyOf']
-      return if poll_options.blank?
-
-      options = poll_options.map do |option|
-        {
-          'title' => option['name'],
-          'votes_count' => option.dig('replies', 'totalItems') || 0
-        }
-      end
-
-      expires_at = data['endTime'] || data['closed']
-      expires_at = expires_at ? Time.zone.parse(expires_at) : 1.day.from_now
-      total_votes = options.sum { |o| o['votes_count'] }
-
-      Poll.create!(
-        object: object,
-        options: options,
-        expires_at: expires_at,
-        multiple: data['anyOf'].present?,
-        hide_totals: false,
-        votes_count: total_votes,
-        voters_count: data['votersCount'] || total_votes
-      )
-    rescue StandardError => e
-      Rails.logger.warn "Failed to create poll for remote object #{object.id}: #{e.message}"
     end
 
     def account_query?(query)
@@ -255,13 +218,6 @@ module Search
 
     def url_query?(query)
       query.match?(/^https?:\/\//)
-    end
-
-    def extract_collection_count(collection)
-      return 0 unless collection.is_a?(Hash)
-
-      count = collection['totalItems']
-      count.is_a?(Integer) && count >= 0 ? count : 0
     end
 
     def fetch_instance_directory(domain)
