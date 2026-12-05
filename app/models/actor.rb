@@ -255,21 +255,40 @@ class Actor < ApplicationRecord
     ActorSerializer.new(self).to_activitypub(request)
   end
 
-  # フォロー・フォロワー数の更新
+  # フォロー数・フォロワー数・投稿数を、こちらの記録から数え直す。数え直すのはこのサーバのアカウントだけ。
+  # 他サーバのアカウントは、こちらに関係や投稿の一部しか無いので、相手のコレクションの totalItems を
+  # 保存し(RemoteActorCountsFetcher)、その後の増減は adjust_remote_count! で足し引きする
   def update_following_count!
+    return unless local?
+
     count = follows.accepted.count
     update_column(:following_count, count)
   end
 
   def update_followers_count!
+    return unless local?
+
     count = reverse_follows.accepted.count
     update_column(:followers_count, count)
   end
 
-  # 投稿数の更新
   def update_posts_count!
+    return unless local?
+
     count = objects.where(object_type: 'Note', local: true).count
     update_column(:posts_count, count)
+  end
+
+  REMOTE_COUNT_COLUMNS = %i[followers_count following_count posts_count].freeze
+
+  # 他サーバのアカウントの数を delta だけ増減する(0より小さくはしない)。
+  # Mastodon の Account#increment_count! / decrement_count! と同じく、読み直さずにSQLで足し引きする
+  def adjust_remote_count!(column, delta)
+    return if local?
+    raise ArgumentError, "unknown count column: #{column}" unless REMOTE_COUNT_COLUMNS.include?(column.to_sym)
+
+    Actor.where(id: id, local: false)
+         .update_all(["#{column} = MAX(COALESCE(#{column}, 0) + ?, 0)", delta.to_i])
   end
 
   # ブロック・ミュートヘルパーメソッド

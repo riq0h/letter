@@ -95,6 +95,10 @@ class ActivityPubObject < ApplicationRecord
   after_commit :enqueue_pending_activity_delivery, on: :create, if: :local?
   after_commit :update_actor_posts_count, on: :create, if: -> { local? && object_type == 'Note' }
   after_commit :update_actor_posts_count_on_destroy, on: :destroy, if: -> { local? && object_type == 'Note' }
+  # 他サーバのアカウントの投稿数は、相手のサーバから読んだ値を、届いた・消えた投稿の分だけ増減する
+  # (Mastodonの Status#increment_counter_caches / decrement_counter_caches と同じく、DMは数えない)
+  after_commit -> { adjust_remote_actor_posts_count(1) }, on: :create, if: :counted_remote_post?
+  after_commit -> { adjust_remote_actor_posts_count(-1) }, on: :destroy, if: :counted_remote_post?
   # ストリーミングで配る(Streaming::Hub)
   after_commit :publish_creation_to_streaming, on: :create, if: :timeline_status?
   after_commit :publish_deletion_to_streaming, on: :destroy, if: -> { %w[Note Question].include?(object_type) }
@@ -669,6 +673,17 @@ class ActivityPubObject < ApplicationRecord
   def decrement_parent_replies_count
     ActivityPubObject.where(ap_id: in_reply_to_ap_id).where('replies_count > 0')
                      .update_all('replies_count = replies_count - 1')
+  end
+
+  # ピン留めの表示のためだけに取り込んだ投稿は、相手のサーバから読んだ投稿数にすでに含まれている
+  def counted_remote_post?
+    !local? && %w[Note Question].include?(object_type) && !is_pinned_only && visibility != 'direct'
+  end
+
+  def adjust_remote_actor_posts_count(delta)
+    actor.presence&.adjust_remote_count!(:posts_count, delta)
+  rescue StandardError => e
+    Rails.logger.error "Failed to adjust actor posts count: #{e.message}"
   end
 
   # Updateの記録を作って配送する

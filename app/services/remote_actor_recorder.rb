@@ -148,5 +148,7 @@ class RemoteActorRecorder
     process_emoji_tags(@data['tag'], domain: actor.domain)
     AttachRemoteActorImagesJob.perform_later(actor.id) if images
     UpdatePinPostsJob.perform_later(actor.id) if pins && actor.featured_url.present?
+    # 投稿数・フォロー数・フォロワー数は、相手のコレクションからジョブで読む
+    RemoteActorCountsFetcher.sync_later(actor)
   end
 end

@@ -35,6 +35,7 @@ module Api
 
       # GET /api/v1/accounts/:id
       def show
+        refresh_remote_counts_later(@account)
         render json: serialized_account(@account)
       end
 
@@ -218,6 +219,7 @@ module Api
 
         account = lookup_account(acct, resolve: current_user.present?)
         if account
+          refresh_remote_counts_later(account)
           render json: serialized_account(account)
         else
           render_not_found
@@ -343,6 +345,13 @@ module Api
         end
 
         local_accounts
+      end
+
+      # 他サーバのアカウントの投稿数・フォロー数・フォロワー数は、古くなっていればジョブで読み直す
+      # (この応答は今の記録のまま返し、相手のサーバを待たない)。
+      # 未ログインでは積まない(誰でも外部への取得を起こせないように)
+      def refresh_remote_counts_later(account)
+        RemoteActorCountsFetcher.new.sync_later_if_stale(account) if current_user
       end
 
       def lookup_account(acct, resolve: true)

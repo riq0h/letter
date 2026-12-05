@@ -149,6 +149,7 @@ class Follow < ApplicationRecord
   def update_follower_counts
     return unless accepted?
 
+    adjust_remote_follower_counts(1)
     # 非同期でカウンターを更新
     UpdateFollowerCountsJob.perform_later(actor.id, target_actor.id)
   rescue StandardError => e
@@ -160,6 +161,7 @@ class Follow < ApplicationRecord
   def update_follower_counts_on_destroy
     return unless accepted?
 
+    adjust_remote_follower_counts(-1)
     # 削除処理中のfrozenオブジェクトを避けるため、IDを保存
     actor_id = actor.id
     target_actor_id = target_actor.id
@@ -168,6 +170,16 @@ class Follow < ApplicationRecord
   rescue StandardError => e
     Rails.logger.error "Failed to update follower counts: #{e.message}"
     update_follower_counts_sync
+  end
+
+  # 他サーバのアカウントの数は、相手のサーバから読んだ値を1だけ増減する(Mastodonの Follow の
+  # increment_cache_counters / decrement_cache_counters と同じ)。このサーバのアカウントの数は、
+  # UpdateFollowerCountsJob がこちらの記録から数え直す
+  def adjust_remote_follower_counts(delta)
+    actor&.adjust_remote_count!(:following_count, delta)
+    target_actor&.adjust_remote_count!(:followers_count, delta)
+  rescue StandardError => e
+    Rails.logger.error "Failed to adjust remote follower counts: #{e.message}"
   end
 
   def update_follower_counts_sync
