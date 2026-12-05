@@ -297,7 +297,7 @@ class ActivityPubObject < ApplicationRecord
     end
 
     # 投票の更新処理
-    update_poll_for_edit(params[:poll_options]) if params.key?(:poll_options)
+    update_poll_for_edit(params[:poll]) if params.key?(:poll)
 
     # ActivityPub配信用のUpdate活動を作成
     create_update_activity if local?
@@ -308,34 +308,30 @@ class ActivityPubObject < ApplicationRecord
     true
   end
 
-  # 投票の編集処理
-  def update_poll_for_edit(poll_options_param)
-    if poll_options_param.present? && poll_options_param.any?
-      # 投票を作成または更新
-      if poll.present?
-        # 既存の投票を更新
-        poll.update!(
-          options: poll_options_param.map { |option| { 'title' => option } },
-          votes_count: 0,
-          voters_count: 0
-        )
-        # 既存の投票を削除（編集では投票はリセット）
-        poll.poll_votes.destroy_all
-      else
-        # 新しい投票を作成
-        Poll.create!(
-          object: self,
-          options: poll_options_param.map { |option| { 'title' => option } },
-          expires_at: 7.days.from_now, # デフォルト期限
-          multiple: false,
-          votes_count: 0,
-          voters_count: 0
-        )
-      end
-    else
-      # 投票を削除
+  # 投票の編集。選択肢と複数選択が変わらなければ、票はそのまま残す(Mastodonと同じ)。
+  # 変わったときは、これまでの票は別の問いへの票になるので消す。投票が送られなければ投票を外す
+  def update_poll_for_edit(poll_param)
+    if poll_param.blank?
       poll&.destroy
+    elsif poll.blank?
+      PollCreationService.create_for_status(self, poll_param)
+    else
+      update_existing_poll_for_edit(poll_param)
     end
+  end
+
+  def update_existing_poll_for_edit(poll_param)
+    titles = poll_param[:options].map(&:to_s)
+    multiple = poll_param[:multiple] || false
+
+    if poll.option_titles != titles || poll.multiple != multiple
+      # 票を先に消してから保存する(保存のときに票から数え直すため)
+      poll.poll_votes.delete_all
+      poll.options = titles.map { |title| { 'title' => title } }
+    end
+    poll.multiple = multiple
+    poll.hide_totals = poll_param[:hide_totals] || false
+    poll.save!
   end
 
   private

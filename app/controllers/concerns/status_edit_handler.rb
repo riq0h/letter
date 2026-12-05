@@ -15,7 +15,7 @@ module StatusEditHandler
   def build_edit_params
     # Mastodon API poll format: poll[options][] または poll: { options: [] }
     edit_params = params.permit(:status, :spoiler_text, :language, :sensitive, :quote_approval_policy,
-                                media_ids: [], poll: { options: [] })
+                                media_ids: [], poll: [:expires_in, :multiple, :hide_totals, { options: [] }])
 
     # spoiler_textをsummaryにマッピング（ActivityPubObjectで使用されるフィールド名）
     edit_params[:summary] = edit_params.delete(:spoiler_text) if edit_params.key?(:spoiler_text)
@@ -34,15 +34,22 @@ module StatusEditHandler
                                 []
                               end
 
-    # 投票パラメータの処理
-    edit_params[:poll_options] = if edit_params[:poll].present? && edit_params[:poll][:options].present?
-                                   edit_params[:poll][:options].compact.compact_blank
-                                 else
-                                   []
-                                 end
-    edit_params.delete(:poll)
+    # 投票パラメータの処理(Mastodonと同じく、送られなかったときは投票を外す)
+    edit_params[:poll] = edit_poll_params(edit_params.delete(:poll))
 
     edit_params
+  end
+
+  def edit_poll_params(poll)
+    return nil if poll.blank? || poll[:options].blank?
+
+    boolean = ActiveModel::Type::Boolean.new
+    {
+      options: poll[:options].compact.compact_blank,
+      multiple: boolean.cast(poll[:multiple]) || false,
+      hide_totals: boolean.cast(poll[:hide_totals]) || false,
+      expires_in: poll[:expires_in]
+    }
   end
 
   def process_mentions_and_tags_for_edit(edit_params)
