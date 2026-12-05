@@ -180,7 +180,7 @@ echo "3) ビルドのみ（開始しない）"
 echo "4) ログを表示"
 echo "5) アプリを停止"
 echo "6) 統合管理ツールを起動"
-echo "7) クリーンアップ（コンテナとイメージを削除）"
+echo "7) クリーンアップ（コンテナとイメージを削除。データは残す）"
 echo ""
 read -p "選択してください (1-7): " choice
 
@@ -235,27 +235,22 @@ case $choice in
         $DOCKER_COMPOSE exec web rails runner bin/letter_manager.rb
         ;;
     7)
-        echo "INFO: 完全クリーンアップ中..."
-        echo "  1. コンテナを停止・削除中..."
-        $DOCKER_COMPOSE down --remove-orphans
-        
-        echo "  2. letter専用ボリュームを削除中..."
-        $DOCKER_COMPOSE down --volumes
-        
-        echo "  3. letter専用イメージを削除中..."
-        docker images | grep -E "(letter|$(basename $(pwd)))" | awk '{print $3}' | xargs -r docker rmi -f
-        
-        echo "  4. ローカルデータベースファイルを削除中..."
-        if [ -d "storage" ]; then
-            rm -rf storage/*.sqlite3 storage/*.sqlite3-* 2>/dev/null || true
-            echo "     データベースファイルを削除しました"
+        echo "letterのコンテナとイメージを削除します。"
+        echo "データベースやアップロードを置いたボリュームは削除しません。"
+        read -r -p "続けるには yes と入力してください: " confirm
+        if [ "$confirm" != "yes" ]; then
+            echo "INFO: 中止しました。何も削除していません。"
+            exit 0
         fi
-        
-        echo "  5. 未使用データのクリーンアップ中..."
-        docker system prune -f --volumes
-        
-        echo "OK: 完全クリーンアップが完了しました"
-        echo "次回起動時は完全に新しい環境で開始されます"
+
+        echo "INFO: クリーンアップ中..."
+        $DOCKER_COMPOSE $COMPOSE_FILES down --remove-orphans --rmi all
+
+        echo "OK: コンテナとイメージを削除しました"
+        echo "データ（データベース・ログ・アップロード）のボリュームは残っています。"
+        echo "データも消す場合は、バックアップを取ったうえで、対象を確かめて手で削除してください:"
+        echo "  docker volume ls"
+        echo "  docker volume rm <ボリューム名>"
         ;;
     *)
         echo "ERROR: 無効な選択です。スクリプトを再実行してください。"

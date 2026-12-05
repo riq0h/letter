@@ -53,6 +53,13 @@ def docker_environment?
   File.exist?('/.dockerenv')
 end
 
+def show_docker_restart_help
+  print_warning 'Docker環境では、このツールからサーバを再起動できません'
+  puts 'ホスト側で次のどちらかを実行してください:'
+  puts '   • 本番: docker compose -f docker-compose.yml -f docker-compose.prod.yml restart web'
+  puts '   • 開発: docker compose restart web'
+end
+
 def show_docker_file_help(context = 'ファイル')
   return unless docker_environment?
   
@@ -459,6 +466,12 @@ def cleanup_and_start(show_header = true)
     print_info "実行時刻: #{Time.now}"
   end
 
+  # コンテナの中のサーバとジョブのワーカーはコンテナの起動コマンドが管理しているので、ここから止めたり起動したりしない
+  if docker_environment?
+    show_docker_restart_help
+    return
+  end
+
   # プロセス終了（SOLID_QUEUE_IN_PUMAを考慮）
   print_info '1. 関連プロセスの終了...'
   unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
@@ -494,88 +507,6 @@ def cleanup_and_start(show_header = true)
   print_info '4. データベースのメンテナンス...'
   system("RAILS_ENV=#{rails_env} bin/rails db:migrate 2>/dev/null || true")
   print_success 'データベースメンテナンスが完了しました'
-
-  # キャッシュデータベースのチェックと修復
-  cache_db_file = "storage/cache_#{rails_env}.sqlite3"
-  if File.exist?(cache_db_file)
-    tables = `sqlite3 "#{cache_db_file}" ".tables" 2>/dev/null`.strip
-    has_schema_migrations = tables.include?('schema_migrations')
-    has_app_tables = tables.include?('actors') || tables.include?('objects') || tables.include?('activities')
-
-    # アプリケーションのテーブルが入っている場合は修復
-    if has_app_tables && tables.include?('solid_cache_entries')
-      # アプリケーションテーブルとキャッシュテーブルが混在している場合は修復
-      print_warning 'キャッシュデータベースに誤ったテーブルが含まれています。修復します...'
-
-      # 現在のマイグレーション状態を保存
-      current_migrations = []
-      if has_schema_migrations
-        current_migrations = `sqlite3 "#{cache_db_file}" "SELECT version FROM schema_migrations;" 2>/dev/null`.strip.split("\n")
-      end
-
-      FileUtils.rm_f(cache_db_file)
-      require 'sqlite3'
-      SQLite3::Database.new(cache_db_file).close
-
-      # Solid Cacheテーブルを作成
-      create_cache_table_sql = <<~SQL.squish
-        CREATE TABLE IF NOT EXISTS schema_migrations (version varchar NOT NULL PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS ar_internal_metadata (key varchar NOT NULL PRIMARY KEY, value varchar, created_at datetime(6) NOT NULL, updated_at datetime(6) NOT NULL);
-        CREATE TABLE IF NOT EXISTS solid_cache_entries (
-          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-          key BLOB NOT NULL,
-          value BLOB NOT NULL,
-          created_at DATETIME NOT NULL,
-          key_hash INTEGER NOT NULL,
-          byte_size INTEGER NOT NULL
-        );
-        CREATE UNIQUE INDEX IF NOT EXISTS index_solid_cache_entries_on_key_hash ON solid_cache_entries (key_hash);
-        CREATE INDEX IF NOT EXISTS index_solid_cache_entries_on_byte_size ON solid_cache_entries (byte_size);
-        CREATE INDEX IF NOT EXISTS index_solid_cache_entries_on_key_hash_and_byte_size ON solid_cache_entries (key_hash, byte_size);
-        INSERT OR IGNORE INTO schema_migrations (version) VALUES ('20240101000001');
-      SQL
-
-      system("sqlite3 \"#{cache_db_file}\" <<EOF
-#{create_cache_table_sql}
-EOF")
-
-      # 保存されたマイグレーション情報を復元
-      if current_migrations.any?
-        print_info 'マイグレーション情報を復元中...'
-        current_migrations.each do |version|
-          next if version.empty?
-
-          system("sqlite3 \"#{cache_db_file}\" \"INSERT OR IGNORE INTO schema_migrations (version) VALUES ('#{version}');\"")
-        end
-        print_success 'マイグレーション情報を復元しました'
-      end
-
-      print_success 'キャッシュデータベースを修復しました'
-    elsif !tables.include?('solid_cache_entries')
-      print_warning 'Solid Cacheテーブルが存在しません。作成します...'
-      create_cache_table_sql = <<~SQL.squish
-        CREATE TABLE IF NOT EXISTS schema_migrations (version varchar NOT NULL PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS ar_internal_metadata (key varchar NOT NULL PRIMARY KEY, value varchar, created_at datetime(6) NOT NULL, updated_at datetime(6) NOT NULL);
-        CREATE TABLE IF NOT EXISTS solid_cache_entries (
-          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-          key BLOB NOT NULL,
-          value BLOB NOT NULL,
-          created_at DATETIME NOT NULL,
-          key_hash INTEGER NOT NULL,
-          byte_size INTEGER NOT NULL
-        );
-        CREATE UNIQUE INDEX IF NOT EXISTS index_solid_cache_entries_on_key_hash ON solid_cache_entries (key_hash);
-        CREATE INDEX IF NOT EXISTS index_solid_cache_entries_on_byte_size ON solid_cache_entries (byte_size);
-        CREATE INDEX IF NOT EXISTS index_solid_cache_entries_on_key_hash_and_byte_size ON solid_cache_entries (key_hash, byte_size);
-        INSERT OR IGNORE INTO schema_migrations (version) VALUES ('20240101000001');
-      SQL
-
-      system("sqlite3 \"#{cache_db_file}\" <<EOF
-#{create_cache_table_sql}
-EOF")
-      print_success 'Solid Cacheテーブルを作成しました'
-    end
-  end
 
   # Rails サーバ起動
   print_info '5. Railsサーバを起動中...'
@@ -841,12 +772,16 @@ def switch_domain
 
   # サーバ再起動
   print_info 'ステップ 4/4: サーバを再起動中...'
-  begin
-    cleanup_and_start(false)
-    print_success 'サーバの再起動が完了しました'
-  rescue StandardError => e
-    print_error "サーバ再起動でエラーが発生しました: #{e.message}"
-    print_warning '手動でサーバを再起動してください: ruby bin/letter_manager.rb'
+  if docker_environment?
+    show_docker_restart_help
+  else
+    begin
+      cleanup_and_start(false)
+      print_success 'サーバの再起動が完了しました'
+    rescue StandardError => e
+      print_error "サーバ再起動でエラーが発生しました: #{e.message}"
+      print_warning '手動でサーバを再起動してください: ruby bin/letter_manager.rb'
+    end
   end
 
   puts ''

@@ -4,20 +4,38 @@
 echo "🧹 Database Complete Cleanup & Rebuild"
 echo "======================================"
 
+RAILS_ENV=${RAILS_ENV:-development}
+
+# 開発・テスト用のデータベースを作り直す道具なので、本番では何もしない
+if [ "$RAILS_ENV" = "production" ]; then
+	echo "❌ RAILS_ENV=production では実行できません。何も変更していません。" >&2
+	exit 1
+fi
+
+echo "Environment: $RAILS_ENV"
+echo ""
+echo "⚠️ 開発・テスト用のデータベース(storage の development / test、cache_*、queue_* の sqlite3 ファイル)と"
+echo "   db/schema.rb、db/structure.sql、log/*.log、tmp/cache、tmp/pids を削除して作り直します。"
+echo "   Railsサーバとsqlite3のプロセスも終了します。"
+read -r -p "続けるには yes と入力してください: " confirm
+if [ "$confirm" != "yes" ]; then
+	echo "中止しました。何も変更していません。"
+	exit 1
+fi
+
 # 1. Rails サーバ停止確認
+echo ""
 echo "🛑 Stopping Rails server (if running)..."
 pkill -f "rails server" 2>/dev/null || echo "No Rails server running"
 
-# 2. 既存データベースファイル完全削除
+# 2. 開発・テスト用のデータベースファイルを削除(本番用のファイルには触れない)
 echo ""
-echo "🗑️ Removing all database files..."
-RAILS_ENV=${RAILS_ENV:-development}
-echo "Environment: $RAILS_ENV"
-rm -f storage/development.sqlite3*
-rm -f storage/test.sqlite3*
-rm -f storage/production.sqlite3*
-rm -f storage/cache.sqlite3*
-rm -f storage/queue.sqlite3*
+echo "🗑️ Removing development and test database files..."
+for env in development test; do
+	rm -f "storage/${env}.sqlite3"*
+	rm -f "storage/cache_${env}.sqlite3"*
+	rm -f "storage/queue_${env}.sqlite3"*
+done
 rm -f db/schema.rb
 rm -f db/structure.sql
 
@@ -51,7 +69,7 @@ echo "✅ Bundler cleaned"
 # 6. Rails環境初期化
 echo ""
 echo "🚀 Reinitializing Rails environment..."
-bin/rails restart 2>/dev/null || echo "Rails restarted"
+bin/rails restart 2>/dev/null || echo "⚠️ bin/rails restart failed (no server to restart?)"
 
 # 7. データベース再作成
 echo ""
