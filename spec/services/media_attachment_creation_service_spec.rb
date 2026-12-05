@@ -113,6 +113,34 @@ RSpec.describe MediaAttachmentCreationService do
   end
 
   describe 'private methods' do
+    describe '#parse_video_info' do
+      def ffprobe_output(stream)
+        { 'streams' => [{ 'codec_type' => 'video', 'width' => 1920, 'height' => 1080 }.merge(stream)],
+          'format' => { 'duration' => '3.0' } }.to_json
+      end
+
+      before { allow(service).to receive(:extract_blurhash_and_thumbnail).and_return([nil, nil]) }
+
+      it 'swaps width and height of a video recorded upright on a phone' do
+        output = ffprobe_output('side_data_list' => [{ 'side_data_type' => 'Display Matrix', 'rotation' => -90 }])
+
+        expect(service.send(:parse_video_info, output, '/tmp/v.mp4')).to include(width: 1080, height: 1920)
+      end
+
+      it 'also reads the rotation that older FFmpeg puts in the tags' do
+        output = ffprobe_output('tags' => { 'rotate' => '270' })
+
+        expect(service.send(:parse_video_info, output, '/tmp/v.mp4')).to include(width: 1080, height: 1920)
+      end
+
+      it 'keeps width and height of a video turned upside down or not turned' do
+        upside_down = ffprobe_output('side_data_list' => [{ 'rotation' => 180 }])
+
+        expect(service.send(:parse_video_info, upside_down, '/tmp/v.mp4')).to include(width: 1920, height: 1080)
+        expect(service.send(:parse_video_info, ffprobe_output({}), '/tmp/v.mp4')).to include(width: 1920, height: 1080)
+      end
+    end
+
     describe '#extract_image_metadata' do
       let(:uploaded_file) do
         file_path = Rails.root.join('spec', 'fixtures', 'files', 'test_image.png')

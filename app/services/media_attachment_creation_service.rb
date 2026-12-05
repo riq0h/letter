@@ -208,10 +208,21 @@ class MediaAttachmentCreationService
 
     width = video_stream['width'].to_i
     height = video_stream['height'].to_i
+    # スマートフォンの縦動画は、横長の映像に回転の情報を付けて記録される。再生される向きの幅と高さにする
+    # (Mastodonの VideoMetadataExtractor と同じ)。サムネイルはffmpegが回転させて切り出すので、向きがそろう
+    width, height = height, width if rotated_sideways?(video_stream)
     duration = Float(info.dig('format', 'duration') || video_stream['duration'], exception: false)
     blurhash, thumbnail_path = extract_blurhash_and_thumbnail(file_path, duration)
 
     { width: width, height: height, blurhash: blurhash, thumbnail_path: thumbnail_path }
+  end
+
+  # 回転が90度か270度なら、幅と高さが入れ替わって再生される。FFmpeg 7はside_data_listに、
+  # それより古いFFmpegはtagsのrotateに回転の角度を出す
+  def rotated_sideways?(video_stream)
+    rotations = Array(video_stream['side_data_list']).filter_map { |data| data['rotation'] }
+    rotations << video_stream.dig('tags', 'rotate')
+    rotations.compact.any? { |rotation| rotation.to_i.abs % 180 == 90 }
   end
 
   def extract_blurhash_and_thumbnail(file_path, duration = nil)
