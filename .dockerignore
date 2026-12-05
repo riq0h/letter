@@ -62,3 +62,9 @@ DOCKER.md
 
 # Local environment files
 .env.docker.local
+
+# 本番のバックアップ(DBと.envを含む)、アクセストークンを書いた手元のスクリプト、手元の書き出し。
+# イメージに入れない
+/backup/
+/test.sh
+/following_accounts.csv

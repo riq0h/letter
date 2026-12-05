@@ -144,3 +144,8 @@ npm-debug.log*
 /app/views/layouts/custom/*
 /public/instance/*
 !/public/instance/.keep
+
+# 本番のバックアップ(DBと.envを含む)、アクセストークンを書いた手元のスクリプト、手元の書き出し
+/backup/
+/test.sh
+/following_accounts.csv
