@@ -6,6 +6,9 @@ module Api
       include StatusSerializationHelper
       include NotificationHelper
 
+      # これをすべて含む types[] は、すべての種類を求める一覧と見なす(クライアントは知っている種類を並べてくる)
+      FULL_LIST_TYPES = %w[mention favourite reblog follow].freeze
+
       before_action :doorkeeper_authorize!, only: %i[index show clear dismiss]
       before_action :require_user!, only: %i[index show clear dismiss]
       before_action :set_notification, only: %i[show dismiss]
@@ -89,11 +92,23 @@ module Api
         marker_notification = current_user.notifications
                                           .includes(:from_account)
                                           .find_by(id: marker_id)
-        return unless marker_notification
+        return unless marker_notification && marker_injectable?(marker_notification)
 
         # id降順のソート位置に挿入（末尾追加ではなく正しい位置に挿入）
         insert_index = @notifications.index { |n| n.id < marker_id_int } || @notifications.size
         @notifications.insert(insert_index, marker_notification)
+      end
+
+      # 差し込むのは、すべての種類を求める一覧で、クライアントが知らない種類の通知がマーカーのときだけ。
+      # メンションだけの一覧、明示的に除いた種類、特定の相手での絞り込みに、条件外の通知を混ぜない
+      def marker_injectable?(marker_notification)
+        return false if (params[:account_id] || params[:accountId]).present?
+
+        exclude_types = Array(params[:exclude_types] || params[:excludeTypes])
+        return false if exclude_types.include?(marker_notification.notification_type)
+
+        types = Array(params[:types])
+        types.empty? || FULL_LIST_TYPES.all? { |type| types.include?(type) }
       end
 
       # 削除対象の通知がマーカーの場合、直前の通知にマーカーを移動
