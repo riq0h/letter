@@ -166,11 +166,49 @@ RSpec.describe Poll do
       expect(expired_poll.vote_for!(voter, [0])).to be false
     end
 
-    it 'replaces existing vote in single-choice poll' do
+    it 'refuses a second vote in a single-choice poll, as Mastodon does' do
       poll.vote_for!(voter, [0])
-      poll.vote_for!(voter, [1])
 
-      expect(poll.actor_choices(voter)).to eq([1])
+      expect(poll.vote_for!(voter, [1])).to be false
+      expect(poll.actor_choices(voter)).to eq([0])
+    end
+
+    it 'adds only choices not yet chosen in a multiple-choice poll' do
+      multiple = create(:poll, :multiple_choice, object: local_status,
+                                                 options: [{ 'title' => 'A' }, { 'title' => 'B' }, { 'title' => 'C' }])
+      multiple.vote_for!(voter, [0])
+
+      expect(multiple.vote_for!(voter, [0, 1])).to be false
+      expect(multiple.vote_for!(voter, [2])).to be true
+      expect(multiple.actor_choices(voter)).to contain_exactly(0, 2)
+    end
+  end
+
+  describe 'own votes on a poll of another server' do
+    let(:poll) do
+      build(:poll, :remote, object: remote_status).tap { |remote_poll| remote_poll.save!(validate: false) }
+    end
+
+    it 'counts the own vote until the other server sends its tally' do
+      poll.vote_for!(local_actor, [1])
+
+      expect(poll.reload.options.pluck('votes_count')).to eq([10, 6])
+      expect(poll.voters_count).to eq(16)
+      api = poll.to_mastodon_api
+      expect(api[:options].pluck(:votes_count)).to eq([10, 6])
+      expect(api[:votes_count]).to eq(16)
+      expect(api[:voters_count]).to eq(16)
+    end
+
+    it 'does not count the own vote twice once the tally from the other server includes it' do
+      poll.vote_for!(local_actor, [1])
+      poll.update_columns(options: [{ 'title' => 'Option 1', 'votes_count' => 10 },
+                                    { 'title' => 'Option 2', 'votes_count' => 6 }], voters_count: 16)
+
+      api = poll.reload.to_mastodon_api
+      expect(api[:options].pluck(:votes_count)).to eq([10, 6])
+      expect(api[:votes_count]).to eq(16)
+      expect(api[:voters_count]).to eq(16)
     end
   end
 end

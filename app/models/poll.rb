@@ -47,27 +47,33 @@ class Poll < ApplicationRecord
   def vote_for!(actor, choices)
     return false if expired?
 
-    choices = Array(choices)
+    choices = Array(choices).uniq
     return false if choices.empty?
     return false if !multiple && choices.length > 1
     return false if choices.any? { |choice| choice.negative? || choice >= options.length }
+    return false if already_voted?(actor, choices)
 
     ActiveRecord::Base.transaction do
-      # 既存の投票を削除（単一選択の場合、または複数選択で全て再投票する場合）
-      poll_votes.where(actor: actor).destroy_all
-
-      # 新しい投票を追加
+      first_vote = !voted_by?(actor)
       choices.each do |choice|
         poll_votes.create!(actor: actor, choice: choice)
       end
 
+      count_own_votes_until_tallied(choices, first_vote) if remote_poll?
       calculate_vote_counts
       save!
     end
 
     true
-  rescue ActiveRecord::RecordInvalid
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
     false
+  end
+
+  # 投票し直しはできない。複数選択の投票では、まだ選んでいない選択肢だけを足せる(Mastodonと同じ)。
+  # 他サーバの投票では、相手へ送った票は取り消せないので、し直しを認めると集計が合わなくなる
+  def already_voted?(actor, choices)
+    votes = poll_votes.where(actor: actor)
+    multiple ? votes.exists?(choice: choices) : votes.exists?
   end
 
   def voted_by?(actor)
@@ -95,7 +101,7 @@ class Poll < ApplicationRecord
 
   def total_votes_count
     if remote_poll?
-      (options&.sum { |o| o['votes_count'] || 0 } || 0) + poll_votes.count
+      options&.sum { |o| o['votes_count'] || 0 } || 0
     else
       votes_count
     end
@@ -103,13 +109,22 @@ class Poll < ApplicationRecord
 
   def total_voters_count
     if remote_poll?
-      (voters_count || 0) + poll_votes.distinct.count(:actor_id)
+      voters_count || 0
     else
       multiple ? voters_count : votes_count
     end
   end
 
   private
+
+  # 他サーバの投票の集計は、相手から届く値(自分の票も含む)で上書きする。自分の票は、それが届くまでの
+  # あいだだけ集計に足しておく(Mastodonの PollVote#increment_counter_cache と VoteService と同じ)
+  def count_own_votes_until_tallied(choices, first_vote)
+    self.options = options.each_with_index.map do |option, index|
+      choices.include?(index) ? option.merge('votes_count' => (option['votes_count'] || 0) + 1) : option
+    end
+    self.voters_count += 1 if first_vote && voters_count
+  end
 
   def validate_options_format
     return unless options
@@ -166,12 +181,10 @@ class Poll < ApplicationRecord
     return [] unless options.is_a?(Array)
 
     if remote_poll?
-      local_vote_counts = poll_votes.group(:choice).count
-
-      options.each_with_index.map do |option, index|
+      options.map do |option|
         {
           title: option['title'] || option[:title],
-          votes_count: (option['votes_count'] || 0) + (local_vote_counts[index] || 0)
+          votes_count: option['votes_count'] || 0
         }
       end
     else
