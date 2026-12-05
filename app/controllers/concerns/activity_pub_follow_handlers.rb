@@ -74,24 +74,13 @@ module ActivityPubFollowHandlers
 
     Rails.logger.info '✅ Processing Accept activity'
 
-    object = @activity['object']
-    follow_ap_id = extract_activity_id(object)
-
-    # 通常のフォロー関係の Accept を確認
-    follow = Follow.find_by(follow_activity_ap_id: follow_ap_id)
+    follow = follow_answered_by_sender(@activity['object'])
 
     if follow
-      follow.update!(accepted: true)
+      follow.accept!
       Rails.logger.info "✅ Follow accepted: #{follow.id}"
     else
-      # リレーフォローの Accept を確認
-      relay = Relay.find_by(follow_activity_id: follow_ap_id)
-      if relay
-        relay.update!(state: 'accepted', last_error: nil, delivery_attempts: 0)
-        Rails.logger.info "✅ Relay follow accepted: #{relay.inbox_url}"
-      else
-        Rails.logger.warn "⚠️ Follow/Relay not found for Accept: #{follow_ap_id}"
-      end
+      Rails.logger.info "⚠️ Follow not found for Accept from #{@sender&.ap_id}"
     end
 
     head :accepted
@@ -103,29 +92,13 @@ module ActivityPubFollowHandlers
 
     Rails.logger.info '❌ Processing Reject activity'
 
-    object = @activity['object']
-    follow_ap_id = extract_activity_id(object)
-
-    # 通常のフォロー関係の Reject を確認
-    follow = Follow.find_by(follow_activity_ap_id: follow_ap_id)
+    follow = follow_answered_by_sender(@activity['object'])
 
     if follow
       follow.destroy!
-      Rails.logger.info "❌ Follow rejected and deleted: #{follow_ap_id}"
+      Rails.logger.info "❌ Follow rejected and deleted: #{follow.id}"
     else
-      # リレーフォローの Reject を確認
-      relay = Relay.find_by(follow_activity_id: follow_ap_id)
-      if relay
-        relay.update!(
-          state: 'rejected',
-          last_error: 'Follow request rejected by relay',
-          follow_activity_id: nil,
-          followed_at: nil
-        )
-        Rails.logger.info "❌ Relay follow rejected: #{relay.inbox_url}"
-      else
-        Rails.logger.warn "⚠️ Follow/Relay not found for Reject: #{follow_ap_id}"
-      end
+      Rails.logger.info "⚠️ Follow not found for Reject from #{@sender&.ap_id}"
     end
 
     head :accepted
@@ -268,6 +241,26 @@ module ActivityPubFollowHandlers
 
   def extract_activity_id(object)
     extract_activity_object_id(object)
+  end
+
+  # Accept/Rejectが答えている、こちらのユーザからのフォロー。フォローの相手が送ってきたものに限る
+  # (Mastodonと同じ)。リレーからの応答は RelayActivityHandling が扱う
+  def follow_answered_by_sender(object)
+    return nil if @sender.nil?
+
+    follows = Follow.joins(:actor).where(actors: { local: true }).where(target_actor: @sender)
+    follow_ap_id = extract_activity_id(object)
+    (follow_ap_id.present? && follows.find_by(follow_activity_ap_id: follow_ap_id)) ||
+      follow_from_embedded_object(object, follows)
+  end
+
+  # 申し込み(Follow)を丸ごと埋め込んで返すサーバには、IDが一致しなくても、埋め込みの actor
+  # (こちらのユーザ)で探す(Mastodonと同じ)
+  def follow_from_embedded_object(object, follows)
+    return nil unless object.is_a?(Hash) && object['type'] == 'Follow'
+
+    local_actor = Actor.find_by(ap_id: ActivityPubOrigin.value_or_id(object['actor']), local: true)
+    local_actor && follows.find_by(actor: local_actor)
   end
 
   def extract_like_object_id_from_undo(like_object)
