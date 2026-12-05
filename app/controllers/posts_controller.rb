@@ -3,6 +3,8 @@
 class PostsController < ApplicationController
   include ActivityPubRequestHandling
 
+  # 投稿のページは同じURLでHTMLとActivityPubのJSONを出し分けるので、見つからないときも含めて Vary: Accept を付ける
+  before_action -> { response.headers['Vary'] = 'Accept' }, only: :show_html
   before_action :set_post, only: %i[show_html embed]
   skip_after_action :set_x_frame_options, only: :embed
 
@@ -22,8 +24,11 @@ class PostsController < ApplicationController
   end
 
   # GET /@{username}/{id}
-  # HTML表示用
+  # HTML表示用。ActivityPubの取得(Acceptがactivity+json・ld+json)には、投稿のJSONを返す。
+  # ブラウザのアドレスバーにある投稿のURLを、他サーバの検索欄に貼っても見つかるように(Mastodonと同じ)
   def show_html
+    return render_activitypub_post if strict_activitypub_request?
+
     @actor = @post.actor
     @media_attachments = @post.media_attachments.includes(:actor)
     # Misskey系から受信した絵文字リアクションの集約(多い順)。プレーンなふぁぼは含まない
@@ -46,6 +51,13 @@ class PostsController < ApplicationController
   end
 
   private
+
+  # 他サーバへ渡すのは公開・未収載の投稿だけ。投稿者本人がログインしていても、非公開の投稿は渡さない
+  def render_activitypub_post
+    return render json: { error: 'Object not found' }, status: :not_found unless @post.publicly_accessible?
+
+    render json: ActivityPubObjectSerializer.new(@post).to_activitypub, content_type: 'application/activity+json'
+  end
 
   def render_activitypub_object(username, id)
     actor = Actor.local.find_by(username: username)

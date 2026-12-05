@@ -8,6 +8,8 @@ class ProfilesController < ApplicationController
 
   PAGE_SIZE = 30
 
+  # プロフィールのページは同じURLでHTMLとActivityPubのJSONを出し分けるので、Vary: Accept を付ける
+  before_action -> { response.headers['Vary'] = 'Accept' }, only: :show
   before_action :find_actor, except: [:redirect_to_frontend]
 
   def show

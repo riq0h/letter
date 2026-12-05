@@ -13,6 +13,11 @@
 <% if og_image.present? %>
   <% content_for :og_image, og_image %>
 <% end %>
+<% if @post.publicly_accessible? %>
+  <% content_for :head do %>
+    <link rel="alternate" type="application/activity+json" href="<%= @post.ap_id %>">
+  <% end %>
+<% end %>
 
 <h1 class="sr-only">投稿詳細</h1>
 

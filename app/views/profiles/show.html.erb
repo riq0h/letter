@@ -1,5 +1,8 @@
 <% content_for :title, "#{@actor.display_name.presence || @actor.username} | #{blog_title}" %>
 <% content_for :description, "General Letter Publication System based on ActivityPub" %>
+<% content_for :head do %>
+  <link rel="alternate" type="application/activity+json" href="<%= @actor.ap_id %>">
+<% end %>
 
 <!-- ブログ風ユーザプロフィール -->
 <div class="mb-8">
