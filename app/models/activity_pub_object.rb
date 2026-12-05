@@ -121,15 +121,23 @@ class ActivityPubObject < ApplicationRecord
     visibility == 'direct'
   end
 
-  # viewerがこの投稿を見てよいか(viewerがnilなら未ログイン)
+  # メンションされた相手か。読み込み済みのメンションがあれば、それを使う
+  def mentioned?(viewer)
+    return mentions.any? { |mention| mention.actor_id == viewer.id } if mentions.loaded?
+
+    mentions.exists?(actor: viewer)
+  end
+
+  # viewerがこの投稿を見てよいか(viewerがnilなら未ログイン)。フォロワー限定の投稿は、
+  # フォロワーのほか、メンションされた相手も見られる(MastodonのStatusPolicyと同じ)
   def visible_to?(viewer)
     return true if publicly_accessible?
     return false if viewer.nil?
     return true if actor_id == viewer.id
 
     case visibility
-    when 'private' then viewer.follows.accepted.exists?(target_actor_id: actor_id)
-    when 'direct' then mentions.exists?(actor: viewer)
+    when 'private' then viewer.follows.accepted.exists?(target_actor_id: actor_id) || mentioned?(viewer)
+    when 'direct' then mentioned?(viewer)
     else false
     end
   end
