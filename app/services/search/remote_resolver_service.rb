@@ -14,6 +14,10 @@ module Search
     include EmojiTagProcessing
     include RemoteObjectBuilding
 
+    # 取得した投稿のメンションで、こちらのユーザに通知を作るのは、この時間内に投稿されたものだけ。
+    # 古い投稿を取り込んだときに通知が出ないようにする(Mastodonは6時間以内の投稿だけ通知する。その2倍)
+    MENTION_NOTIFY_WINDOW = 12.hours
+
     def initialize
       @web_finger_service = WebFingerService.new
     end
@@ -211,16 +215,22 @@ module Search
     end
 
     def create_activity_pub_object(data, actor, remote_id, is_pinned_only: false)
-      object = ActivityPubObject.create!(
-        remote_object_attributes(data, actor).merge(id: remote_id, is_pinned_only: is_pinned_only)
-      )
+      attributes = remote_object_attributes(data, actor).merge(id: remote_id, is_pinned_only: is_pinned_only)
+      notify = notify_mentions?(attributes[:published_at])
+      object = ActivityPubObject.create!(attributes.merge(skip_mention_notifications: !notify))
 
       handle_media_attachments(object, data)
       handle_poll(object, data) if data['type'] == 'Question'
+      # メンションされた人を、受信した投稿(Create)と同じく全員記録する
+      RemoteMentionRecorder.new(object).record(data, notify: notify)
       # フェッチ経由（検索・ブースト対象・引用/返信の親）の投稿でもカスタム絵文字を取り込む。
       # Create活動経由の投稿だけが絵文字を持つと表示にばらつきが出るため。
       process_emoji_tags(data['tag'], domain: actor&.domain)
       object
+    end
+
+    def notify_mentions?(published_at)
+      published_at.nil? || published_at >= MENTION_NOTIFY_WINDOW.ago
     end
 
     def account_query?(query)

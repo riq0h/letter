@@ -168,7 +168,9 @@ class ActivityPubContentProcessor
     return unless target_actor
 
     # 重複を防ぐためにトランザクション内で処理
-    object.mentions.find_or_create_by(actor: target_actor)
+    object.mentions.find_or_create_by(actor: target_actor) do |mention|
+      mention.skip_notification = object.skip_mention_notifications
+    end
   rescue ActiveRecord::RecordNotUnique
     # UNIQUE制約違反の場合は既存のレコードを返す
     object.mentions.find_by(actor: target_actor)

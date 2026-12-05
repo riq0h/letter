@@ -88,6 +88,9 @@ module ActivityPubObjectHandlers
     # Poll投票数の更新処理
     update_poll_from_remote(object, object_data)
 
+    # メンションも編集後の tag に合わせる(Mastodonの update_mentions! と同じ)
+    RemoteMentionRecorder.new(object).record(object_data, prune: true)
+
     # 編集で追加/変更されたカスタム絵文字を取り込む（domainはシリアライズ照合キーと揃える）
     process_emoji_tags(object_data['tag'], domain: object.actor&.domain)
 

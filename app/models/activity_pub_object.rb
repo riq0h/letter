@@ -13,6 +13,9 @@ class ActivityPubObject < ApplicationRecord
   OBJECT_TYPES = %w[Note Article Image Video Audio Document Page Question Vote].freeze
   VISIBILITY_LEVELS = %w[public unlisted private direct].freeze
 
+  # 保存するときに本文から見つけたメンションで、通知を作らないとき true(古い投稿を取得して取り込んだときなど)
+  attr_accessor :skip_mention_notifications
+
   # === バリデーション ===
   validates :ap_id, presence: true, uniqueness: true
   validates :object_type, presence: true, inclusion: { in: OBJECT_TYPES }

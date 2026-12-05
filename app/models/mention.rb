@@ -9,7 +9,10 @@ class Mention < ApplicationRecord
 
   validates :ap_id, presence: true, uniqueness: true
 
-  after_create :create_notification_for_mention
+  # 記録しても通知を作らないとき true(古い投稿を取得して取り込んだときなど)
+  attr_accessor :skip_notification
+
+  after_create :create_notification_for_mention, unless: :skip_notification
 
   scope :local, -> { joins(:actor).where(actors: { local: true }) }
   scope :remote, -> { joins(:actor).where(actors: { local: false }) }

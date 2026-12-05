@@ -158,31 +158,9 @@ class CreateActivityOrganizer
     object_data['quoteUrl'] || object_data['_misskey_quote'] || object_data['quoteUri']
   end
 
+  # メンションされた人を全員記録する(取得した投稿と同じ処理。RemoteMentionRecorder)
   def handle_mentions(object, object_data)
-    # tagは単一オブジェクトのこともある。Array()は単一Hashをペア配列に変換して
-    # tag['type']でTypeErrorになるため、Array.wrap+Hashガードで正規化する
-    tags = Array.wrap(object_data['tag'])
-    mention_tags = tags.select { |tag| tag.is_a?(Hash) && tag['type'] == 'Mention' }
-
-    mention_tags.each do |mention_tag|
-      href = mention_tag['href']
-      next unless href
-
-      # ローカルアクターかチェック
-      mentioned_actor = Actor.find_by(ap_id: href)
-      next unless mentioned_actor&.local?
-
-      # Mentionレコード作成
-      Mention.create!(
-        object: object,
-        actor: mentioned_actor,
-        ap_id: "#{object.ap_id}#mention-#{mentioned_actor.id}"
-      )
-
-      Rails.logger.info "💬 Mention created: #{mentioned_actor.username}"
-    end
-  rescue StandardError => e
-    Rails.logger.error "Failed to handle mentions: #{e.message}"
+    RemoteMentionRecorder.new(object).record(object_data)
   end
 
   def handle_emojis(object, object_data)
