@@ -306,6 +306,11 @@ Doorkeeper.configure do
   # for example.
   #
   # forbid_redirect_uri { |uri| uri.scheme.to_s.downcase == 'javascript' }
+  #
+  # Mastodonと同じく、スクリプトを実行できるスキームのredirect_uriを登録させない。
+  # この設定はアプリの登録時にしか効かない。また認可の拒否(DELETE)は、redirect_uriを登録済みの
+  # ものと照合せずにそこへ送る。そのため認可の画面でも OauthRedirectUriGuard で弾く
+  forbid_redirect_uri { |uri| OauthRedirectUriGuard.forbidden_scheme?(uri.scheme) }
 
   # Allows to set blank redirect URIs for Applications in case Doorkeeper configured
   # to use URI-less OAuth grant flows like Client Credentials or Resource Owner
@@ -544,4 +549,9 @@ Doorkeeper.configure do
   # WWW-Authenticate Realm (default: "Doorkeeper").
   #
   # realm "Doorkeeper"
+end
+
+# 認可の画面(表示・許可・拒否)から、スクリプトを実行できるスキームのredirect_uriへ送らない
+Rails.application.config.to_prepare do
+  Doorkeeper::AuthorizationsController.include(OauthRedirectUriGuard)
 end
