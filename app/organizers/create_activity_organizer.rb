@@ -129,7 +129,7 @@ class CreateActivityOrganizer
       content: object_data['content'] || '',
       content_plaintext: ActivityPub::HtmlStripper.strip(object_data['content'] || ''),
       summary: object_data['summary'],
-      url: object_data['url'],
+      url: ActivityPubOrigin.http_url(object_data['url']),
       in_reply_to_ap_id: object_data['inReplyTo'],
       conversation_ap_id: object_data['conversation'],
       published_at: parse_published_date(object_data['published']),

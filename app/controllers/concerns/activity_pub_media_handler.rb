@@ -21,7 +21,13 @@ module ActivityPubMediaHandler
   end
 
   def create_media_attachment(object, attachment_data)
-    url = attachment_data['url']
+    # 添付のURLは http(s) のものだけを使う(Mastodonと同じ)。Linkオブジェクトや配列なら href を取り出す
+    url = ActivityPubOrigin.http_url(attachment_data['url'])
+    if url.nil?
+      Rails.logger.info "📎 Skipped an attachment without an http(s) URL on object #{object.id}"
+      return
+    end
+
     media_type = determine_media_type_from_attachment(attachment_data)
     file_name = extract_filename_from_url(url)
 
@@ -84,7 +90,7 @@ module ActivityPubMediaHandler
       'video'
     when 'Document'
       # URLから拡張子を推測
-      url = attachment_data['url']
+      url = ActivityPubOrigin.http_url(attachment_data['url'])
       return 'video' if url&.match?(/\.(mp4|mov|webm|avi)$/i)
 
       'image' # 画像拡張子または不明な場合

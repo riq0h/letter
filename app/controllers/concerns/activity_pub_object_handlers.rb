@@ -129,7 +129,10 @@ module ActivityPubObjectHandlers
   end
 
   def create_remote_media_attachment(object, attachment_data)
-    url = attachment_data['url']
+    # 添付のURLは http(s) のものだけを使う(Mastodonと同じ)
+    url = ActivityPubOrigin.http_url(attachment_data['url'])
+    return if url.nil?
+
     file_name = extract_filename_from_url(url)
     media_type = determine_media_type_from_content_type(attachment_data['mediaType'])
 

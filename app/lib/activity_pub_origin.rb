@@ -18,8 +18,26 @@ module ActivityPubOrigin
   def host_of(uri)
     return nil unless uri.is_a?(String)
 
-    URI.parse(uri).host&.downcase
+    parsed = URI.parse(uri)
+    # http(s)以外の識別子は、どのホストとも一致させない(Mastodonの unsupported_uri_scheme? と同じ)
+    return nil unless %w[http https].include?(parsed.scheme&.downcase)
+
+    parsed.host&.downcase
   rescue URI::InvalidURIError
+    nil
+  end
+
+  # ActivityPubの url の値(文字列、Linkオブジェクト、それらの配列)から、http(s)のURLを1つ取り出す
+  # (Mastodonの url_to_href と同じ取り出し方)。http(s)のURLが無ければnil
+  def http_url(value)
+    case value
+    when Array then value.lazy.filter_map { |item| http_url(item) }.first
+    when Hash then http_url(value['href'])
+    when String
+      scheme = Addressable::URI.parse(value).scheme&.downcase
+      value if %w[http https].include?(scheme)
+    end
+  rescue Addressable::URI::InvalidURIError
     nil
   end
 
