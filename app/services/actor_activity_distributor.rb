@@ -30,11 +30,13 @@ class ActorActivityDistributor
     true
   end
 
+  # 1回の保存でアバター・ヘッダー・自己紹介などをまとめて変えても、配るUpdateは1回になる
+  # (SendProfileUpdateJob.enqueue_debounced)
   def distribute_profile_update
     return unless should_distribute_profile_update?
 
     Rails.logger.info "👤 Distributing profile update for #{actor.username}"
-    SendProfileUpdateJob.perform_later(actor.id)
+    SendProfileUpdateJob.enqueue_debounced(actor.id)
   end
 
   # 画像変更時に直接呼び出すメソッド
@@ -42,7 +44,7 @@ class ActorActivityDistributor
     return unless actor.local?
 
     Rails.logger.info "👤 Distributing profile update for image change for #{actor.username}"
-    SendProfileUpdateJob.perform_later(actor.id)
+    SendProfileUpdateJob.enqueue_debounced(actor.id)
   end
 
   private

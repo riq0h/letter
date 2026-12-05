@@ -7,10 +7,9 @@ module ActivityDistribution
 
   private
 
-  def distribute_activity(activity, actor)
-    follower_inboxes = Actor.delivery_inboxes(actor.followers)
-
-    follower_inboxes.each do |inbox_url|
+  # 宛先(inboxes)を指定しなければ、フォロワーのサーバへ配る
+  def distribute_activity(activity, actor, inboxes: Actor.delivery_inboxes(actor.followers))
+    inboxes.each do |inbox_url|
       send_activity_to_inbox(activity, inbox_url, actor)
     end
   end
