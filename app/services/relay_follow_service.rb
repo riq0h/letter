@@ -12,10 +12,8 @@ class RelayFollowService
     return false unless @local_actor && (@relay&.idle? || @relay&.rejected?)
 
     begin
-      relay_actor_data = fetch_relay_actor_data
-      return false unless relay_actor_data
-
-      follow_activity = create_follow_activity(relay_actor_data)
+      remember_relay_actor
+      follow_activity = create_follow_activity
       handle_follow_result(follow_activity)
     rescue StandardError => e
       handle_error(e)
@@ -24,22 +22,20 @@ class RelayFollowService
 
   private
 
-  def fetch_relay_actor_data
+  # リレーのアクターを取得できたら、その実際のURIを覚える(導出したURIと違う場合に備える)。
+  # 取得できなくても、入力された受信箱へ申し込みを送る。
+  # /actor 以外にアクターを置くリレーは、申し込みへの応答(Accept)の送り主から覚える(RelayActivityHandling)
+  def remember_relay_actor
     relay_actor_data = fetch_activitypub_object(@relay.actor_uri)
-
-    unless relay_actor_data
-      error_msg = "リレーアクター情報の取得に失敗しました: #{@relay.actor_uri}"
-      Rails.logger.error error_msg
-      @relay.update!(last_error: error_msg)
-      return nil
+    actor_id = relay_actor_data['id'] if relay_actor_data.is_a?(Hash)
+    unless actor_id.is_a?(String) && actor_id.present?
+      Rails.logger.warn "⚠️ Could not fetch the relay actor #{@relay.actor_uri}; sending the Follow anyway"
+      return
     end
 
-    # リレーアクターの実際のURIを保存（導出値と異なる場合に備える）
-    if relay_actor_data['id'].present? && @relay.read_attribute(:actor_uri) != relay_actor_data['id']
-      @relay.update_column(:actor_uri, relay_actor_data['id'])
-    end
-
-    relay_actor_data
+    @relay.update_column(:actor_uri, actor_id) if @relay.read_attribute(:actor_uri) != actor_id
+  rescue StandardError => e
+    Rails.logger.warn "⚠️ Could not fetch the relay actor #{@relay.actor_uri}: #{e.message}"
   end
 
   def handle_follow_result(follow_activity)
@@ -66,7 +62,7 @@ class RelayFollowService
     false
   end
 
-  def create_follow_activity(_relay_actor_data)
+  def create_follow_activity
     activity_id = "#{@local_actor.ap_id}#follows/relay/#{SecureRandom.hex(16)}"
 
     {

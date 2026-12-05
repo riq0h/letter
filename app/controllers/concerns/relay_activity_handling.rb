@@ -13,8 +13,23 @@ module RelayActivityHandling
   def sending_relay
     return @sending_relay if defined?(@sending_relay)
 
-    actor_uri = ActivityPubOrigin.value_or_id(@activity['actor'])
-    @sending_relay = Relay.where(state: %w[accepted pending]).find { |relay| relay.actor_uri == actor_uri }
+    relays = Relay.where(state: %w[accepted pending])
+    @sending_relay = relays.find { |relay| relay.actor_uri == relay_sender_uri } || relay_answered_by_sender(relays)
+  end
+
+  def relay_sender_uri
+    ActivityPubOrigin.value_or_id(@activity['actor'])
+  end
+
+  # アクターのURIがまだ分からないリレー(/actor 以外にアクターを置くもの)からの、購読の申し込みへの応答。
+  # 申し込み(Follow)のidで見分ける(Mastodonと同じ)。送り主はリレーの受信箱と同じホストのアクターに限る
+  def relay_answered_by_sender(relays)
+    return nil unless %w[Accept Reject].include?(@activity['type'])
+
+    follow_id = ActivityPubOrigin.value_or_id(@activity['object'])
+    return nil if follow_id.blank?
+
+    relays.find { |relay| relay.follow_activity_id == follow_id && ActivityPubOrigin.same_host?(relay_sender_uri, relay.inbox_url) }
   end
 
   def handle_relay_activity
@@ -29,10 +44,11 @@ module RelayActivityHandling
     head :accepted
   end
 
+  # 応答した送り主を、リレーのアクターとして覚える(以後の中継は、このアクターで見分ける)
   def handle_relay_accept
     return unless answers_relay_follow?
 
-    sending_relay.update!(state: 'accepted', last_error: nil)
+    sending_relay.update!(state: 'accepted', last_error: nil, actor_uri: relay_sender_uri)
     Rails.logger.info "✅ Relay follow accepted: #{sending_relay.inbox_url}"
   end
 

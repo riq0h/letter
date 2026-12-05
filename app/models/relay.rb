@@ -41,7 +41,8 @@ class Relay < ApplicationRecord
     update!(state: 'rejected')
   end
 
-  # リレーのアクターURIを取得（DB保存値優先、未設定時はinbox_urlから導出）
+  # リレーのアクターURIを取得（DB保存値優先、未設定時はinbox_urlから導出）。
+  # 導出したURIが違っていても、購読の申し込みへの応答(Accept)の送り主から覚え直す(RelayActivityHandling)
   def actor_uri
     self[:actor_uri].presence || derive_actor_uri
   end
@@ -76,13 +77,12 @@ class Relay < ApplicationRecord
     Rails.logger.error "Failed to unfollow relay on destroy: #{e.message}"
   end
 
+  # 入力された受信箱のURLを、末尾の / を除いてそのまま使う(/inbox 以外の受信箱を持つリレーもある)。
+  # ドメインだけが入力されたときは、多くのリレーと同じ /inbox とみなす
   def normalize_inbox_url
     return if inbox_url.blank?
 
-    self.inbox_url = inbox_url.strip
-    # /inbox で終わっていない場合は追加
-    return if inbox_url.end_with?('/inbox')
-
-    self.inbox_url = "#{inbox_url}/inbox"
+    self.inbox_url = inbox_url.strip.sub(/\/+\z/, '')
+    self.inbox_url = "#{inbox_url}/inbox" if inbox_url.match?(/\Ahttps?:\/\/[^\/]+\z/i)
   end
 end
