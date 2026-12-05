@@ -27,7 +27,7 @@
             <%= link_to profile_path(post.actor.username), 
                         class: "hover:text-gray-600 transition-colors",
                         data: { turbo_frame: "_top" } do %>
-              <%= parse_content_for_frontend(post.actor.display_name.presence || post.actor.username, domain: post.actor.domain).html_safe %>
+              <%= display_name_for_frontend(post.actor.display_name.presence || post.actor.username, domain: post.actor.domain).html_safe %>
             <% end %>
           </div>
           

@@ -2,23 +2,53 @@
 
 require 'English'
 module TextLinkingHelper
+  # 全角＜＞もURLの区切りとして扱う。www.で始まるURLも対象にする
+  URL_PATTERN = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
+  MENTION_PATTERN = /@([a-zA-Z0-9_.-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
+  # 文字列の先頭(HTMLではタグやリンクの直後)か、空白の後の # だけをハッシュタグにする
+  HASHTAG_PATTERN = /(?<=\A|\s)#([\w\u0080-\uFFFF][\w\u0080-\uFFFF-]*)/
+  # リンクにしてよいテキスト。リンクの内側と、中身がそのまま出力される要素の内側は除く
+  LINKABLE_TEXT_XPATH = 'descendant-or-self::text()[not(ancestor::a or ancestor::script or ancestor::style or ancestor::textarea or ' \
+                        'ancestor::title or ancestor::xmp or ancestor::iframe or ancestor::noembed or ' \
+                        'ancestor::noframes or ancestor::noscript or ancestor::plaintext)]'
+
+  # リンクにした部分。テキストのままの部分(String)と区別する
+  LinkMarkup = Struct.new(:html)
+
   def auto_link_urls(text)
     return ''.html_safe if text.blank?
 
-    if text.include?('<') && text.include?('>')
-      sanitized = sanitize_html_for_display(text)
-      linked_text = apply_url_links_to_html(sanitized)
-      mention_linked_text = apply_mention_links_to_html(linked_text)
-      hashtag_linked_text = apply_hashtag_links_to_html(mention_linked_text)
-    else
-      escaped_text = escape_and_format_text(text)
-      linked_text = apply_url_links(escaped_text)
-      mention_linked_text = apply_mention_links(linked_text)
-      hashtag_linked_text = apply_hashtag_links(mention_linked_text)
-      # URLリンク化の後に改行を<br>に変換（URL内に<br>が混入するのを防ぐ）
-      hashtag_linked_text = hashtag_linked_text.gsub("\n", '<br>')
-    end
-    hashtag_linked_text.html_safe
+    linked_text = if text.include?('<') && text.include?('>')
+                    # 無害化を最後に通す。リンク化の結果も含めて、出力は必ず許可リストの範囲に収まる
+                    sanitize_html_for_display(link_html(text))
+                  else
+                    link_plain_text(strip_tags_to_plain_text(text))
+                  end
+    linked_text.html_safe
+  end
+
+  # HTMLのテキストの部分にあるURL・メンション・ハッシュタグをリンクにする。
+  # 解析した木のテキストノードだけを書き換える。HTMLの文字列を正規表現で加工すると、
+  # 属性値の中の > や URL をタグの外と見誤り、属性値の中に <a> を差し込んでしまうため
+  def link_html(html)
+    return html if html.blank?
+
+    fragment = Nokogiri::HTML5.fragment(html)
+    changed = rewrite_split_url_links(fragment)
+    changed = rewrite_mention_cards(fragment) || changed
+    changed = link_text_nodes(fragment) || changed
+
+    changed ? fragment.to_html : html
+  rescue ArgumentError => e
+    # 入れ子が深すぎるなど、解析できないHTMLはリンクにせず返す
+    Rails.logger.warn "Skipped linking unparsable HTML: #{e.message}"
+    html
+  end
+
+  # タグを含まないテキストをエスケープし、URL・メンション・ハッシュタグをリンクにしたHTMLを返す
+  def link_plain_text(plain_text)
+    # 改行の<br>への変換はリンクにした後に行う(URLの中に<br>が混ざらない)
+    render_link_segments(link_segments(plain_text)).gsub("\n", '<br>')
   end
 
   # 絵文字HTMLタグ (<img ... alt=":shortcode:" ...>) をショートコード形式 (:shortcode:) に変換
@@ -98,193 +128,91 @@ module TextLinkingHelper
       tags: %w[p br a span em strong b i u del blockquote pre code ul ol li h1 h2 h3 h4 h5 h6 div img],
       attributes: %w[href class rel target translate src alt title width height loading]
     )
+  rescue ArgumentError => e
+    # 入れ子が深すぎるなど、解析できないHTMLは文字として返す(ページ全体をエラーにしない)
+    Rails.logger.warn "Escaped unparsable HTML: #{e.message}"
+    ERB::Util.html_escape(html)
+  end
+
+  def strip_tags_to_plain_text(text)
+    CGI.unescapeHTML(ActionView::Base.full_sanitizer.sanitize(text).strip)
   end
 
   def escape_and_format_text(text)
-    plain_text = CGI.unescapeHTML(ActionView::Base.full_sanitizer.sanitize(text).strip)
     # 注意: <br>変換はURLリンク化の後に行う（apply_url_linksが<br>を跨いでマッチするのを防ぐため）
-    ERB::Util.html_escape(plain_text)
+    ERB::Util.html_escape(strip_tags_to_plain_text(text))
   end
 
-  def apply_url_links(text)
-    # 全角＜＞もURLの区切りとして扱う
-    # www.で始まるURLもマッチ対象に含める
-    link_pattern = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
-    text.gsub(link_pattern) do
-      url = ::Regexp.last_match(1)
-      # www.で始まる場合はhttps://を補完
-      href = url.start_with?('www.') ? "https://#{url}" : url
-      display_text = mask_protocol(href)
-      "<a href=\"#{href}\" target=\"_blank\" rel=\"noopener noreferrer\" " \
-        "class=\"text-gray-500 hover:text-gray-700 transition-colors\">#{display_text}</a>"
-    end
+  # テキストを、そのままの部分(String)とリンクにした部分(LinkMarkup)の並びに分ける。
+  # URL → メンション → ハッシュタグの順に、まだリンクになっていない部分だけを調べるので、
+  # URLの中の @user@host や # が別のリンクになることはない
+  def link_segments(text)
+    segments = split_link_segments([text], URL_PATTERN) { |match| url_link_markup(ERB::Util.html_escape(match[0])) }
+    segments = split_link_segments(segments, MENTION_PATTERN) { |match| mention_link_markup(match[1], match[2]) }
+    split_link_segments(segments, HASHTAG_PATTERN) { |match| hashtag_link_markup(match[1]) }
   end
 
-  def apply_hashtag_links(text)
-    base_url = Rails.application.config.activitypub.base_url
-    hashtag_pattern = /(?<=\A|[\s>])#([\w\u0080-\uFFFF][\w\u0080-\uFFFF-]*)/
-    text.gsub(hashtag_pattern) do
-      tag_name = ::Regexp.last_match(1)
-      normalized = tag_name.unicode_normalize(:nfkc).downcase
-      tag_url = "#{base_url}/tags/#{ERB::Util.url_encode(normalized)}"
-      %(<a href="#{tag_url}" class="mention hashtag" rel="tag">#<span>#{CGI.escapeHTML(tag_name)}</span></a>)
-    end
-  end
+  def split_link_segments(segments, pattern)
+    segments.flat_map do |segment|
+      next [segment] unless segment.is_a?(String)
 
-  def apply_hashtag_links_to_html(html_text)
-    base_url = Rails.application.config.activitypub.base_url
-    hashtag_pattern = /(?<=\A|[\s>])#([\w\u0080-\uFFFF][\w\u0080-\uFFFF-]*)/
-
-    a_tag_ranges = collect_a_tag_ranges(html_text)
-
-    result = html_text.dup
-    offset = 0
-
-    html_text.scan(hashtag_pattern) do |match|
-      tag_name = match[0]
-      match_start = $LAST_MATCH_INFO.begin(0)
-      match_end = $LAST_MATCH_INFO.end(0)
-
-      # 先頭のスペース等を含まないよう、#の位置を特定
-      hash_pos = html_text.index('#', match_start)
-      next unless hash_pos
-
-      inside_a_tag = a_tag_ranges.any? { |range| hash_pos >= range[:start] && match_end <= range[:end] }
-
-      unless inside_a_tag
-        normalized = tag_name.unicode_normalize(:nfkc).downcase
-        tag_url = "#{base_url}/tags/#{ERB::Util.url_encode(normalized)}"
-        link = %(<a href="#{tag_url}" class="mention hashtag" rel="tag">#<span>#{CGI.escapeHTML(tag_name)}</span></a>)
-
-        actual_start = hash_pos + offset
-        actual_end = match_end + offset
-        original_text = "##{tag_name}"
-        result[actual_start...actual_end] = link
-        offset += link.length - original_text.length
+      pieces = []
+      last = 0
+      segment.scan(pattern) do
+        match = Regexp.last_match
+        pieces << segment[last...match.begin(0)] << LinkMarkup.new(yield(match))
+        last = match.end(0)
       end
+      pieces << segment[last..]
+    end
+  end
+
+  def render_link_segments(segments)
+    segments.map { |segment| segment.is_a?(LinkMarkup) ? segment.html : ERB::Util.html_escape(segment) }.join
+  end
+
+  def link_text_nodes(fragment)
+    changed = false
+
+    fragment.xpath(LINKABLE_TEXT_XPATH).each do |node|
+      segments = link_segments(node.content)
+      next if segments.none?(LinkMarkup)
+
+      node.replace(Nokogiri::HTML5.fragment(render_link_segments(segments)).children)
+      changed = true
     end
 
-    result
+    changed
+  end
+
+  # escaped_url: HTMLエスケープ済みのURL
+  def url_link_markup(escaped_url)
+    # www.で始まる場合はhttps://を補完
+    href = escaped_url.start_with?('www.') ? "https://#{escaped_url}" : escaped_url
+    "<a href=\"#{href}\" target=\"_blank\" rel=\"noopener noreferrer\" " \
+      "class=\"text-gray-500 hover:text-gray-700 transition-colors\">#{mask_protocol(href)}</a>"
+  end
+
+  # ActivityPub標準のh-card形式
+  def mention_link_markup(username, domain)
+    mention_url = build_mention_url(username, domain)
+    %(<a href="#{CGI.escapeHTML(mention_url)}" class="h-card u-url mention"><span class="p-nickname">@#{CGI.escapeHTML(username)}</span></a>)
+  end
+
+  def hashtag_link_markup(tag_name)
+    normalized = tag_name.unicode_normalize(:nfkc).downcase
+    tag_url = "#{Rails.application.config.activitypub.base_url}/tags/#{ERB::Util.url_encode(normalized)}"
+    %(<a href="#{tag_url}" class="mention hashtag" rel="tag">#<span>#{CGI.escapeHTML(tag_name)}</span></a>)
+  end
+
+  # エスケープ済みでタグを含まないテキスト専用。リンクにした結果へ重ねて使わない
+  # (属性値の中まで置き換えてしまう)。重ねる処理には link_plain_text を使う
+  def apply_url_links(text)
+    text.gsub(URL_PATTERN) { url_link_markup(::Regexp.last_match(1)) }
   end
 
   def apply_mention_links(text)
-    mention_pattern = /@([a-zA-Z0-9_.-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
-    text.gsub(mention_pattern) do
-      username = ::Regexp.last_match(1)
-      domain = ::Regexp.last_match(2)
-      mention_url = build_mention_url(username, domain)
-      # ActivityPub標準のh-card形式でメンションを作成（XSS防止のためエスケープ）
-      %(<a href="#{CGI.escapeHTML(mention_url)}" class="h-card u-url mention"><span class="p-nickname">@#{CGI.escapeHTML(username)}</span></a>)
-    end
-  end
-
-  def apply_url_links_to_html(html_text)
-    # ActivityPub実装による分割URLリンクを完全なURLに変換
-    html_text = fix_split_url_links(html_text)
-
-    # 完全にHTMLリンク化済みコンテンツ（すべてのURLがリンク済み）の場合はスキップ
-    # ただし、プレーンテキストURLがある場合は処理を続行
-    urls_in_text = html_text.scan(/(https?:\/\/[^\s<>＜＞"']+)/)
-    return html_text if urls_in_text.empty?
-
-    # すべてのURLが既にリンク化されているかチェック
-    all_urls_linked = urls_in_text.all? do |url_match|
-      url = url_match[0]
-      html_text.include?("<a href=\"#{url}\"") || html_text.include?("<a href='#{url}'")
-    end
-
-    return html_text if all_urls_linked
-
-    link_urls_outside_tags(html_text)
-  end
-
-  def link_urls_outside_tags(html_text)
-    # まず、既存のHTMLタグ位置を記録
-    tags = []
-    html_text.scan(/<[^>]+>/) { |_match| tags << { start: $LAST_MATCH_INFO.begin(0), end: $LAST_MATCH_INFO.end(0) } }
-
-    # 既存のaタグ全体の範囲を記録（タグ内テキストもリンク化対象外にする）
-    a_tag_ranges = collect_a_tag_ranges(html_text)
-
-    # www.で始まるURLもマッチ対象に含める
-    url_pattern = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
-    result = html_text.dup
-    offset = 0
-
-    html_text.scan(url_pattern) do |url|
-      url_start = $LAST_MATCH_INFO.begin(0)
-      url_end = $LAST_MATCH_INFO.end(0)
-
-      inside_tag = tags.any? { |tag| url_start >= tag[:start] && url_end <= tag[:end] }
-      inside_a_tag = a_tag_ranges.any? { |range| url_start >= range[:start] && url_end <= range[:end] }
-
-      unless inside_tag || inside_a_tag
-        href = url[0].start_with?('www.') ? "https://#{url[0]}" : url[0]
-        display_text = mask_protocol(href)
-        linked_url = "<a href=\"#{href}\" target=\"_blank\" rel=\"noopener noreferrer\" " \
-                     "class=\"text-gray-500 hover:text-gray-700 transition-colors\">#{display_text}</a>"
-
-        actual_start = url_start + offset
-        actual_end = url_end + offset
-        result[actual_start...actual_end] = linked_url
-        offset += linked_url.length - url[0].length
-      end
-    end
-
-    result
-  end
-
-  def collect_a_tag_ranges(html_text)
-    ranges = []
-    html_text.scan(/<a\b[^>]*>.*?<\/a>/mi) do |_match|
-      ranges << { start: $LAST_MATCH_INFO.begin(0), end: $LAST_MATCH_INFO.end(0) }
-    end
-    ranges
-  end
-
-  def apply_mention_links_to_html(html_text)
-    # まず、リモートサーバからの複雑なメンション構造を正規化する
-    html_text = normalize_mention_html(html_text)
-
-    mention_pattern = /@([a-zA-Z0-9_.-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
-
-    # 既存のaタグ全体（開始タグから終了タグまで）の位置を記録
-    a_tags = []
-    html_text.scan(/<a\b[^>]*>.*?<\/a>/mi) do |match|
-      a_tags << { content: match, start: $LAST_MATCH_INFO.begin(0), end: $LAST_MATCH_INFO.end(0) }
-    end
-
-    result = html_text.dup
-    offset = 0
-
-    html_text.scan(mention_pattern) do |match|
-      username = match[0]
-      domain = match[1]
-      mention_start = $LAST_MATCH_INFO.begin(0)
-      mention_end = $LAST_MATCH_INFO.end(0)
-
-      # このメンションが既存のaタグ内にないかチェック
-      inside_a_tag = a_tags.any? do |tag|
-        mention_start >= tag[:start] && mention_end <= tag[:end]
-      end
-
-      offset = replace_mention_with_link(result, username, domain, mention_start..mention_end, offset) unless inside_a_tag
-    end
-
-    result
-  end
-
-  def replace_mention_with_link(result, username, domain, mention_range, offset)
-    mention_url = build_mention_url(username, domain)
-    escaped_url = CGI.escapeHTML(mention_url)
-    escaped_text = CGI.escapeHTML("@#{username}")
-    linked_mention = "<a href=\"#{escaped_url}\" class=\"h-card u-url mention\">" \
-                     "<span class=\"p-nickname\">#{escaped_text}</span></a>"
-
-    actual_range = (mention_range.begin + offset)...(mention_range.end + offset)
-    original_mention = "@#{username}@#{domain}"
-    result[actual_range] = linked_mention
-    offset + linked_mention.length - original_mention.length
+    text.gsub(MENTION_PATTERN) { mention_link_markup(::Regexp.last_match(1), ::Regexp.last_match(2)) }
   end
 
   def build_mention_url(username, domain)
@@ -321,63 +249,96 @@ module TextLinkingHelper
     url.delete_prefix('https://')
   end
 
+  # リモートサーバからの複雑なメンション構造をMastodon標準のh-card形式に正規化
+  # 参考: https://docs.joinmastodon.org/spec/microformats/#h-card
   def normalize_mention_html(html_text)
-    # リモートサーバからの複雑なメンション構造をMastodon標準のh-card形式に正規化
-    # 参考: https://docs.joinmastodon.org/spec/microformats/#h-card
+    rewrite_html(html_text) { |fragment| rewrite_mention_cards(fragment) }
+  end
 
-    result = html_text.dup
+  # ActivityPub実装（Mastodon等）が送信する分割されたURLリンクを修正
+  # 例: <a href="URL"><span class="invisible">https://www.</span><span class="ellipsis">example.com/path</span><span class="invisible">...</span></a>
+  # invisibleスパンを削除し、ellipsisスパンの内容を表示テキストとして使用
+  def fix_split_url_links(html_text)
+    rewrite_html(html_text) { |fragment| rewrite_split_url_links(fragment) }
+  end
 
-    # パターン1: @マークがaタグ外にある場合
-    # <span class="h-card"><a href="URL" class="u-url mention">@<span>username</span></a></span>
-    result = result.gsub(/<span class="h-card">\s*<a\s+([^>]*href=["']([^"']+)["'][^>]*)\s*>\s*@<span>([^<]+)<\/span>\s*<\/a>\s*<\/span>/mi) do
-      href_url = ::Regexp.last_match(2)
-      username = ::Regexp.last_match(3)
+  # HTMLを解析してブロックで木を書き換える。書き換えが無ければ入力をそのまま返す
+  def rewrite_html(html)
+    return html if html.blank? || html.exclude?('<')
 
-      # ActivityPub標準のh-card形式に変換（XSS防止のためエスケープ）
-      %(<a href="#{CGI.escapeHTML(href_url)}" class="h-card u-url mention"><span class="p-nickname">@#{CGI.escapeHTML(username)}</span></a>)
+    fragment = Nokogiri::HTML5.fragment(html)
+    yield(fragment) ? fragment.to_html : html
+  rescue ArgumentError => e
+    Rails.logger.warn "Skipped rewriting unparsable HTML: #{e.message}"
+    html
+  end
+
+  # 対象は次の2つの形。どちらも <a href class="h-card u-url mention"><span class="p-nickname">@username</span></a> にする
+  # - @がspanの外: <span class="h-card"><a href="URL" class="u-url mention">@<span>username</span></a></span>
+  # - @がspanの中: <span class="h-card" translate="no"><a class="u-url mention" href="URL"><span>@username</span></a></span>
+  def rewrite_mention_cards(fragment)
+    changed = false
+
+    fragment.css('span[class="h-card"]').each do |card|
+      link = sole_element_child(card, 'a')
+      username = link && link['href'].present? && mention_card_username(card, link)
+      next unless username
+
+      card.replace(Nokogiri::HTML5.fragment(mention_card_markup(link['href'], username)).children)
+      changed = true
     end
 
-    # パターン2: @マークがspan内にある場合
-    # <span class="h-card" translate="no"><a class="u-url mention" href="URL"><span>@username</span></a></span>
-    result.gsub(/<span class="h-card"[^>]*>\s*<a\s+([^>]*href=["']([^"']+)["'][^>]*)\s*>\s*<span>@([^<]+)<\/span>\s*<\/a>\s*<\/span>/mi) do
-      href_url = ::Regexp.last_match(2)
-      username = ::Regexp.last_match(3)
+    changed
+  end
 
-      # ActivityPub標準のh-card形式に変換（XSS防止のためエスケープ）
-      %(<a href="#{CGI.escapeHTML(href_url)}" class="h-card u-url mention"><span class="p-nickname">@#{CGI.escapeHTML(username)}</span></a>)
+  def mention_card_username(card, link)
+    children = significant_children(link)
+    name_span = children.last
+    return unless name_span&.element? && name_span.name == 'span' && name_span.attribute_nodes.empty?
+    return unless name_span.children.any? && name_span.children.all?(&:text?)
+
+    name = name_span.content
+    if children.size == 1
+      name.delete_prefix('@') if name.start_with?('@') && name.length > 1
+    elsif children.size == 2 && children.first.text? && children.first.content.strip == '@' && card.attribute_nodes.size == 1
+      name
     end
   end
 
-  def fix_split_url_links(html_text)
-    # ActivityPub実装（Mastodon等）が送信する分割されたURLリンクを修正
-    # 例: <a href="URL"><span class="invisible">https://www.</span><span class="ellipsis">example.com/path</span><span class="invisible">...</span></a>
-    # invisibleスパンを削除し、ellipsisスパンの内容を表示テキストとして使用
+  def mention_card_markup(href, username)
+    %(<a href="#{CGI.escapeHTML(href)}" class="h-card u-url mention"><span class="p-nickname">@#{CGI.escapeHTML(username)}</span></a>)
+  end
 
-    html_text.gsub(/<a\s+([^>]*href=["']([^"']+)["'][^>]*)>(.+?)<\/a>/m) do |match|
-      attributes = ::Regexp.last_match(1)
-      href_url = ::Regexp.last_match(2)
-      link_content = ::Regexp.last_match(3)
+  # 空白だけのテキストを除いた子ノード
+  def significant_children(node)
+    node.children.reject { |child| child.text? && child.content.strip.empty? }
+  end
 
-      # span.invisibleやspan.ellipsisを含むリンクの場合
-      if link_content.include?('class="invisible"') || link_content.include?('class="ellipsis"')
-        # invisibleスパンを削除し、ellipsisスパンの内容を抽出
-        cleaned_content = link_content.gsub(/<span class="invisible">[^<]*<\/span>/, '')
-                                      .gsub(/<span class="ellipsis">([^<]*)<\/span>/, '\1')
-                                      .strip
+  def sole_element_child(node, name)
+    children = significant_children(node)
+    children.first if children.size == 1 && children.first.element? && children.first.name == name
+  end
 
-        # 空になった場合は元のhref URLを使用し、プロトコルをマスク
-        display_text = if cleaned_content.empty?
-                         mask_protocol(href_url)
-                       else
-                         # ellipsisスパンがあった場合は省略されていることを示すため...を付ける
-                         link_content.include?('class="ellipsis"') ? "#{cleaned_content}..." : cleaned_content
-                       end
+  def rewrite_split_url_links(fragment)
+    changed = false
 
-        "<a #{attributes}>#{display_text}</a>"
-      else
-        # それ以外は元のまま
-        match
+    fragment.css('a[href]').each do |link|
+      hidden = link.css('span[class="invisible"]').select { |span| span.children.all?(&:text?) }
+      shortened = link.css('span[class="ellipsis"]').select { |span| span.children.all?(&:text?) }
+      next if hidden.empty? && shortened.empty?
+
+      hidden.each(&:remove)
+      shortened.each { |span| span.replace(span.children) }
+      if link.inner_html.strip.empty?
+        # 表示する部分が残らなければ、リンク先のURLを表示する
+        link.content = mask_protocol(link['href'])
+      elsif shortened.any?
+        # 省略されていることを示すため...を付ける
+        link.add_child(link.document.create_text_node('...'))
       end
+      changed = true
     end
+
+    changed
   end
 end

@@ -37,6 +37,19 @@ module StatusSerializer
 
       auto_link_urls(emoji_processed_content)
     end
+  rescue ArgumentError => e
+    # 絵文字の差し込みでも解析できないHTMLは、文字として返す
+    Rails.logger.warn "Escaped unparsable HTML: #{e.message}"
+    ERB::Util.html_escape(content)
+  end
+
+  # 表示名はプレーンテキストとして扱う(Mastodonと同じ)。エスケープしてから絵文字の画像だけを差し込む。
+  # リモートの表示名は生のまま保存されているので、HTMLとして解釈しない
+  def display_name_for_frontend(display_name, domain: nil)
+    return '' if display_name.blank?
+
+    escaped_name = ERB::Util.html_escape(convert_emoji_html_to_shortcode(display_name)).to_str
+    EmojiPresenter.present_with_emojis(escaped_name, domain: domain)
   end
 
   def serialized_emojis(status)

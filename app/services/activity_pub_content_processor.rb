@@ -33,20 +33,12 @@ class ActivityPubContentProcessor
     if content.include?('<') && content.include?('>')
       normalized_content = normalize_html_structure(content)
       normalized_content = decode_html_entities(normalized_content)
-      linked_content = apply_url_links_to_html(normalized_content)
-      mention_linked_content = apply_mention_links_to_html(linked_content)
-      mention_linked_content = apply_hashtag_links_to_html(mention_linked_content)
+      linked_content = link_html(normalized_content)
     else
-      plain_text = CGI.unescapeHTML(ActionView::Base.full_sanitizer.sanitize(content).strip)
-      escaped_text = ERB::Util.html_escape(plain_text)
-      linked_content = apply_url_links(escaped_text)
-      mention_linked_content = apply_mention_links(linked_content)
-      mention_linked_content = apply_hashtag_links(mention_linked_content)
-      # URLリンク化の後に改行を<br>に変換（URL内に<br>が混入するのを防ぐ）
-      mention_linked_content = mention_linked_content.gsub("\n", '<br>')
+      linked_content = link_plain_text(strip_tags_to_plain_text(content))
     end
     # ActivityPub標準に従ってpタグで囲む
-    wrapped_content = wrap_content_in_p(mention_linked_content)
+    wrapped_content = wrap_content_in_p(linked_content)
     object.update_column(:content, wrapped_content) if wrapped_content != content
 
     # リモート投稿の場合はActivityPubメタデータからも処理

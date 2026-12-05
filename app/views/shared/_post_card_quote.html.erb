@@ -19,7 +19,7 @@
         </div>
         <%= link_to quoted_actor_url(quoted_actor), class: 'post-card-username-link', style: 'color: #111827;',
                     target: link_target, rel: (link_target && 'noopener'), data: { turbo_frame: '_top' } do %>
-          <%= parse_content_for_frontend(quoted_actor.display_name.presence || quoted_actor.username, domain: quoted_actor.domain).html_safe %>
+          <%= display_name_for_frontend(quoted_actor.display_name.presence || quoted_actor.username, domain: quoted_actor.domain).html_safe %>
         <% end %>
         <span style="color: #6b7280; overflow-wrap: anywhere;"><%= actor_handle(quoted_actor) %></span>
         <%= link_to quoted_post_url(quoted), class: 'post-card-time-link', style: 'margin-left: auto; color: #6b7280;',

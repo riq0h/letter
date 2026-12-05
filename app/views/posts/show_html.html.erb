@@ -41,7 +41,7 @@
         <div>
           <div class="text-base text-gray-900" style="font-weight: 300;">
             <%= link_to profile_path(@actor.username), class: "hover:text-gray-600 transition-colors" do %>
-              <%= parse_content_for_frontend(@actor.display_name.presence || @actor.username, domain: @actor.domain).html_safe %>
+              <%= display_name_for_frontend(@actor.display_name.presence || @actor.username, domain: @actor.domain).html_safe %>
             <% end %>
           </div>
           <div class="post-card-handle">
@@ -164,7 +164,7 @@
                     <%= link_to safe_external_url(reply.actor.ap_id),
                                 class: "hover:text-gray-600 transition-colors",
                                 data: { turbo_frame: "_top" } do %>
-                      <%= parse_content_for_frontend(reply.actor.display_name.presence || reply.actor.username, domain: reply.actor.domain).html_safe %>
+                      <%= display_name_for_frontend(reply.actor.display_name.presence || reply.actor.username, domain: reply.actor.domain).html_safe %>
                     <% end %>
                   </div>
                   

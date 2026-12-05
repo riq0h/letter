@@ -27,13 +27,13 @@
               <%= link_to profile_path(reblog.object.actor.username), 
                           class: "hover:text-gray-600 transition-colors",
                           data: { turbo_frame: "_top" } do %>
-                <%= parse_content_for_frontend(reblog.object.actor.display_name.presence || reblog.object.actor.username, domain: reblog.object.actor.domain).html_safe %>
+                <%= display_name_for_frontend(reblog.object.actor.display_name.presence || reblog.object.actor.username, domain: reblog.object.actor.domain).html_safe %>
               <% end %>
             <% else %>
               <%= link_to safe_external_url(reblog.object.actor.ap_id),
                           class: "hover:text-gray-600 transition-colors",
                           data: { turbo_frame: "_top" } do %>
-                <%= parse_content_for_frontend(reblog.object.actor.display_name.presence || reblog.object.actor.username, domain: reblog.object.actor.domain).html_safe %>
+                <%= display_name_for_frontend(reblog.object.actor.display_name.presence || reblog.object.actor.username, domain: reblog.object.actor.domain).html_safe %>
               <% end %>
             <% end %>
           </div>

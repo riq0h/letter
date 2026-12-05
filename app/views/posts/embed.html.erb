@@ -26,7 +26,7 @@
                       class: "hover:text-gray-600 transition-colors",
                       target: "_blank",
                       rel: "noopener" do %>
-            <%= parse_content_for_frontend(@actor.display_name.presence || @actor.username, domain: @actor.domain).html_safe %>
+            <%= display_name_for_frontend(@actor.display_name.presence || @actor.username, domain: @actor.domain).html_safe %>
           <% end %>
         </div>
         <div class="text-xs text-gray-500">
