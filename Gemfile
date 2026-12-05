@@ -9,8 +9,12 @@ ruby '4.0.10'
 gem 'bootsnap', require: false
 gem 'cgi'
 gem 'dotenv-rails'
+# Rails 8.1(Active Storage)が求めるのは 1 系。2 系は ruby-vips を依存から外し、vips の既定の動作も変える
 gem 'image_processing', '~> 1.2'
 gem 'importmap-rails'
+# 3 系は、キーが重複したJSONや、ASCII でないバイナリ文字列の書き出しを既定でエラーにする。
+# 他サーバから届くJSONの受け取り方が変わるので、2 系にとどめる
+gem 'json', '~> 2.21'
 gem 'net-imap', '>= 0.5.11'
 gem 'ostruct'
 gem 'propshaft'
@@ -19,6 +23,8 @@ gem 'rails', '~> 8.1.0'
 gem 'sqlite3', '>= 2.1'
 gem 'stimulus-rails'
 gem 'tailwindcss-rails'
+# 4.3.3 以降は既定のフォントの並び(--font-sans)が変わり、ページの見た目が変わる
+gem 'tailwindcss-ruby', '< 4.3.3'
 gem 'tsort'
 gem 'turbo-rails'
 

@@ -117,8 +117,11 @@ RSpec/IndexedLet:
 Rails/ResponseParsedBody:
   Exclude:
     - 'spec/controllers/api/v1/streaming_controller_spec.rb'
+    - 'spec/controllers/posts_controller_remote_markup_spec.rb'
     - 'spec/controllers/posts_controller_spec.rb'
     - 'spec/controllers/profiles_controller_spec.rb'
+    - 'spec/requests/config_custom_emojis_spec.rb'
+    - 'spec/requests/csrf_protection_spec.rb'
     - 'spec/requests/url_structure_spec.rb'
 
 RSpec/DescribedClass:
@@ -170,3 +173,57 @@ Naming/PredicateMethod:
     - 'app/services/relay_follow_service.rb'
     - 'app/services/concerns/ssrf_protection.rb'
     - 'app/services/http_signature_verifier.rb'
+
+Layout/IndentationWidth:
+  Exclude:
+    - 'app/controllers/concerns/status_serialization_helper.rb'
+    - 'app/jobs/migrate_to_r2_job.rb'
+    - 'app/services/home_feed_manager.rb'
+
+Layout/MultilineMethodCallIndentation:
+  Exclude:
+    - 'app/controllers/api/v1/instance_controller.rb'
+
+RSpec/MatchWithSimpleRegex:
+  Exclude:
+    - 'spec/jobs/poll_expiration_notify_job_spec.rb'
+
+Rails/StrongParametersExpect:
+  Exclude:
+    - 'app/controllers/admin/custom_emojis_controller.rb'
+    - 'app/controllers/api/v1/accounts_controller.rb'
+    - 'app/controllers/api/v1/admin/accounts_controller.rb'
+    - 'app/controllers/api/v1/featured_tags_controller.rb'
+    - 'app/controllers/api/v1/filters_controller.rb'
+    - 'app/controllers/api/v1/lists_controller.rb'
+    - 'app/controllers/api/v1/media_controller.rb'
+    - 'app/controllers/api/v1/notifications_controller.rb'
+    - 'app/controllers/api/v1/polls_controller.rb'
+    - 'app/controllers/api/v1/scheduled_statuses_controller.rb'
+    - 'app/controllers/api/v1/statuses_controller.rb'
+    - 'app/controllers/concerns/file_upload_handler.rb'
+    - 'app/controllers/config_controller.rb'
+    - 'app/controllers/feeds_controller.rb'
+    - 'app/controllers/tags_controller.rb'
+
+Style/DirectiveScope:
+  Exclude:
+    - 'spec/queries/post_search_indexing_spec.rb'
+
+Style/FileOpen:
+  Exclude:
+    - 'app/services/media_attachment_creation_service.rb'
+
+Style/OneClassPerFile:
+  Exclude:
+    - 'lib/activity_pub.rb'
+
+Style/PartitionInsteadOfDoubleSelect:
+  Exclude:
+    - 'app/controllers/profiles_controller.rb'
+    - 'app/queries/timeline_query.rb'
+
+Style/SelectByKind:
+  Exclude:
+    - 'spec/queries/timeline_query_spec.rb'
+    - 'spec/serializers/actor_serializer_spec.rb'
