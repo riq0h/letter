@@ -179,8 +179,11 @@ Doorkeeper.configure do
   # Require non-confidential clients to use PKCE when using an authorization code
   # to obtain an access_token (disabled by default)
   #
-  # PKCEを完全に無効化（テスト用）
   # force_pkce
+  #
+  # PKCEは必須にしないが、code_challengeを送ってきたクライアントにはcode_verifierを求める。
+  # 方式はS256だけを受け付ける(Mastodonと同じ)
+  pkce_code_challenge_methods ['S256']
 
   # Hash access and refresh tokens before persisting them.
   # This will disable the possibility to use +reuse_access_token+

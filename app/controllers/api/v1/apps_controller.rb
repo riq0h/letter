@@ -37,8 +37,7 @@ module Api
           name: client_name,
           redirect_uri: redirect_uris,
           scopes: params[:scopes] || 'read',
-          website: params[:website],
-          confidential: false
+          website: params[:website]
         }
       end
 
