@@ -98,11 +98,17 @@ class CreateActivityOrganizer
   def vote_object?(object_data)
     return true if object_data['type'] == 'Vote'
 
-    # Mastodon形式: Note型でnameとinReplyToを持ち、inReplyTo先がPollを持つ
+    # Mastodon形式: Note型でnameとinReplyToを持ち、inReplyTo先がPollを持ち、nameが選択肢のどれかと同じ。
+    # 選択肢と一致しないnameの返信は、通常の返信として取り込む
     return false unless object_data['name'].present? && object_data['inReplyTo'].present?
 
     target = ActivityPubObject.find_by(ap_id: object_data['inReplyTo'])
-    target&.poll.present?
+    poll = target&.poll
+    return false unless poll.present? && poll.option_titles.include?(object_data['name'])
+
+    # 他サーバの投票への票は、票と判定して捨てる(本文の無い投稿として保存しない)。
+    # 本文のある返信は、票ではなく通常の返信として取り込む
+    target.local? || object_data['content'].blank?
   end
 
   def create_new_object(object_data)
@@ -308,7 +314,9 @@ class CreateActivityOrganizer
     return if object_data['inReplyTo'].blank?
 
     target_object = ActivityPubObject.find_by(ap_id: object_data['inReplyTo'])
-    return unless target_object&.poll
+    # 票を数えるのは自サーバの投票だけ(Mastodonと同じ)。他サーバの投票への票は、そのサーバが数える。
+    # ここで何もせずに返すことで、他サーバの投票への票を捨てている(vote_object? はそれも票と判定する)
+    return unless target_object&.local? && target_object.poll
 
     poll = target_object.poll
     choice_name = object_data['name'] || object_data['content']
@@ -316,7 +324,11 @@ class CreateActivityOrganizer
     return unless choice_index
     return if poll.expired?
 
-    voter = Actor.find_by(ap_id: object_data['attributedTo'])
+    # 投票者は署名した送信者(Mastodonと同じ)。attributedToが送信者以外を指す票は、他人の名義なので数えない
+    attributed_to = ActivityPubOrigin.value_or_id(object_data['attributedTo'])
+    return if attributed_to.present? && attributed_to != @sender&.ap_id
+
+    voter = @sender
     return unless voter
 
     Poll.transaction do
