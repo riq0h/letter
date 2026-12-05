@@ -157,7 +157,9 @@ module Api
         return render_authentication_required unless current_user
         return render_self_action_forbidden('mute') if @account == current_user
 
-        notifications = params[:notifications] != false
+        # 省略時や空のときは通知もミュートする(Mastodonと同じ)。フォームやクエリの "false"・"0" は偽と読む
+        notifications_value = ActiveModel::Type::Boolean.new.cast(params[:notifications])
+        notifications = notifications_value.nil? || notifications_value
         mute = current_user.mutes.find_or_initialize_by(target_actor: @account)
         mute.notifications = notifications
         mute.save!
@@ -309,6 +311,9 @@ module Api
           # 既存のフォロー関係を削除（双方向）
           @account.follows.find_by(target_actor: current_user)&.destroy
           current_user.follows.find_by(target_actor: @account)&.destroy
+
+          # ブロックした相手からの通知も消す(Mastodonと同じ)
+          Notification.where(account: current_user, from_account: @account).delete_all
         end
       end
 

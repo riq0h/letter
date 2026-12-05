@@ -46,6 +46,8 @@ module Api
 
       def create_domain_block(domain)
         current_user.domain_blocks.find_or_create_by!(domain: domain)
+        # ブロックしたサーバの相手からの通知も消す(Mastodonと同じ)
+        Notification.where(account: current_user, from_account: Actor.where('LOWER(actors.domain) = ?', domain)).delete_all
         render json: {}, status: :created
       rescue ActiveRecord::RecordInvalid => e
         render_validation_error(e.record)

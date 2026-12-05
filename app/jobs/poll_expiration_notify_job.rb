@@ -124,7 +124,7 @@ class PollExpirationNotifyJob < ApplicationJob
       activity_id: poll.object.id
     )
 
-    Notification.create!(
+    Notification.safe_create!(
       account: user,
       notification_type: 'poll',
       from_account: poll.object.actor,

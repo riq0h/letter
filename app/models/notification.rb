@@ -128,11 +128,24 @@ class Notification < ApplicationRecord
     # 受信者がローカルユーザでない通知は作成しない（全作成パス共通の防衛線）。
     # 通知APIはローカルユーザしか認証できないため、リモート宛は読まれることがない
     return nil unless attrs[:account]&.local?
+    return nil if dropped?(attrs[:account], attrs[:from_account])
 
     create!(attrs)
   rescue ActiveRecord::RecordNotUnique
     Rails.logger.debug { "Duplicate notification skipped: #{attrs[:notification_type]}" }
     nil
+  end
+
+  # 受信者がこの相手からの通知を受け取らない条件。Mastodonの NotifyService::DropCondition のうち、
+  # ブロック・ミュート・ドメインブロックの判定と同じ。投稿やお気に入りなどの活動そのものは受け取り、
+  # 通知だけを作らない
+  def self.dropped?(recipient, sender)
+    return false if sender.nil? || sender == recipient
+    return true if recipient.blocking?(sender)
+    return true if recipient.mutes.exists?(target_actor: sender, notifications: true)
+
+    # ドメインブロックしたサーバの相手でも、フォローしている相手からの通知は受け取る
+    sender.domain.present? && recipient.domain_blocking?(sender.domain.downcase) && !recipient.following.exists?(sender.id)
   end
 
   private
