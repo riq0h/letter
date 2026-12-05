@@ -86,11 +86,12 @@ class StatusActionOrganizer
       actor: @actor,
       target_ap_id: like_activity.ap_id,
       object_ap_id: nil,
+      raw_data: undo_raw_data(ActivityBuilders::UndoActivityBuilder.like_object(like_activity)),
       published_at: Time.current,
       local: true
     )
 
-    # 元のLikeアクティビティを削除
+    # 送り直しを待っているLikeを止めるため、元のLikeは消す(RedeliverActivityJob#withdrawn?)
     like_activity.destroy
 
     queue_activity_delivery(undo_activity)
@@ -126,16 +127,22 @@ class StatusActionOrganizer
       actor: @actor,
       target_ap_id: announce_activity.ap_id,
       object_ap_id: nil,
+      raw_data: undo_raw_data(ActivityBuilders::UndoActivityBuilder.announce_object(announce_activity)),
       published_at: Time.current,
       local: true
     )
 
-    # 元のAnnounceアクティビティを削除
+    # 送り直しを待っているAnnounceを止めるため、元のAnnounceは消す(RedeliverActivityJob#withdrawn?)
     announce_activity.destroy
 
     queue_activity_delivery(undo_activity)
     Rails.logger.info "🔄 Created Undo Announce activity #{undo_activity.id} for status #{@status.id}"
     success(undo_activity)
+  end
+
+  # 取り消す活動は元のActivityと一緒に消えるので、Undoに埋め込む内容をここで残す
+  def undo_raw_data(undone_object)
+    ActivityBuilders::UndoActivityBuilder.raw_data_for(undone_object)
   end
 
   # ActivityPub IDの生成

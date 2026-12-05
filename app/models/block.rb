@@ -55,7 +55,8 @@ class Block < ApplicationRecord
     SendUnblockJob.perform_later(
       actor.ap_id,
       target_actor.ap_id,
-      target_actor.inbox_url
+      target_actor.inbox_url,
+      block_ap_id: ap_id
     )
   end
 end

@@ -188,6 +188,7 @@ class Follow < ApplicationRecord
       activity_type: 'Undo',
       actor: actor,
       target_ap_id: follow_activity_ap_id,
+      raw_data: ActivityBuilders::UndoActivityBuilder.raw_data_for(ActivityBuilders::UndoActivityBuilder.follow_object(self)),
       published_at: Time.current,
       local: true,
       processed: true

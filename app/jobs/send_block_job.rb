@@ -23,7 +23,7 @@ class SendBlockJob < ApplicationJob
     {
       '@context' => Rails.application.config.activitypub.context_url,
       'type' => 'Block',
-      'id' => generate_block_activity_id(block),
+      'id' => block.ap_id,
       'actor' => block.actor.ap_id,
       'object' => block.target_actor.ap_id,
       'published' => Time.current.iso8601
@@ -67,9 +67,5 @@ class SendBlockJob < ApplicationJob
     else
       Rails.logger.error "💥 Block sending failed permanently for block #{block.id} after 3 attempts"
     end
-  end
-
-  def generate_block_activity_id(_block)
-    ApIdGeneration.generate_ap_id
   end
 end

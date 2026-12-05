@@ -99,6 +99,8 @@ class SendActivityJob < ApplicationJob
       ActivityBuilders::AnnounceActivityBuilder.new(activity).build
     when 'Update'
       build_update_activity_data(activity)
+    when 'Undo'
+      ActivityBuilders::UndoActivityBuilder.new(activity).build
     else
       ActivityBuilders::SimpleActivityBuilder.new(activity).build
     end

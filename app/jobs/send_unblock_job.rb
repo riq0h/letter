@@ -5,7 +5,9 @@ class SendUnblockJob < ApplicationJob
 
   queue_as :default
 
-  def perform(actor_ap_id, target_actor_ap_id, target_inbox_url, attempt = 1)
+  # block_ap_idは送ったBlockのid。受け取る側が元のBlockと突き合わせられるよう、Undoに同じidで埋め込む
+  def perform(actor_ap_id, target_actor_ap_id, target_inbox_url, attempt = 1, block_ap_id: nil)
+    @block_ap_id = block_ap_id
     actor = Actor.find_by(ap_id: actor_ap_id)
     target_actor = Actor.find_by(ap_id: target_actor_ap_id)
 
@@ -32,7 +34,7 @@ class SendUnblockJob < ApplicationJob
       'actor' => actor.ap_id,
       'object' => {
         'type' => 'Block',
-        'id' => generate_block_activity_id,
+        'id' => @block_ap_id || generate_block_activity_id,
         'actor' => actor.ap_id,
         'object' => target_actor.ap_id
       },
@@ -77,7 +79,8 @@ class SendUnblockJob < ApplicationJob
         actor.ap_id,
         target_actor.ap_id,
         target_inbox_url,
-        attempt + 1
+        attempt + 1,
+        block_ap_id: @block_ap_id
       )
     else
       Rails.logger.error '💥 Undo Block sending failed permanently after 3 attempts'

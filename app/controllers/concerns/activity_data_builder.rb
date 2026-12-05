@@ -82,6 +82,6 @@ module ActivityDataBuilder
   end
 
   def add_undo_activity_data(base_data, activity)
-    base_data.merge('object' => activity.target_ap_id)
+    base_data.merge('object' => ActivityBuilders::UndoActivityBuilder.undone_object(activity))
   end
 end
