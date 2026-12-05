@@ -46,7 +46,7 @@ class ObjectsController < ApplicationController
     @object = if id_param.match?(/^\d+$/)
                 scope.find_by(id: id_param)
               else
-                scope.find_by('ap_id LIKE ?', "%/posts/#{ActiveRecord::Base.sanitize_sql_like(id_param)}")
+                scope.find_by("ap_id LIKE ? ESCAPE '\\'", "%/posts/#{ActiveRecord::Base.sanitize_sql_like(id_param)}")
               end
 
     # 非公開投稿(フォロワー限定・DM)は存在を明かさず404

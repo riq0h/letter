@@ -204,7 +204,7 @@ class SearchQuery
       FROM post_search lps
       INNER JOIN objects o ON lps.object_id = o.id
       INNER JOIN actors a ON o.actor_id = a.id
-      WHERE lps.content_plaintext LIKE ?
+      WHERE lps.content_plaintext LIKE ? ESCAPE '\\'
         AND a.local = 1
       ORDER BY lps.object_id DESC
       LIMIT ? OFFSET ?

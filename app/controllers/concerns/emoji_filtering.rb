@@ -36,7 +36,7 @@ module EmojiFiltering
 
     sanitized_q = ActiveRecord::Base.sanitize_sql_like(params[:q])
     search_term = "%#{sanitized_q}%"
-    scope.where('shortcode LIKE ? OR category_id LIKE ?', search_term, search_term)
+    scope.where("shortcode LIKE ? ESCAPE '\\' OR category_id LIKE ? ESCAPE '\\'", search_term, search_term)
   end
 
   def filter_by_domain(scope)

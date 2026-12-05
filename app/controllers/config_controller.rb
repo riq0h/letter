@@ -46,30 +46,31 @@ class ConfigController < ApplicationController
   end
 
   # POST /config/custom_emojis
+  # 自分のサーバの絵文字は画像が必須なので、画像を先に付けてから検証・保存する
   def create_custom_emoji
     emoji_params = custom_emoji_params
     image_file = emoji_params.delete(:image)
 
     @custom_emoji = CustomEmoji.new(emoji_params)
 
-    if @custom_emoji.valid? && image_file.present?
-      begin
-        @custom_emoji.save!
-        @custom_emoji.attach_image_with_folder(
-          io: image_file,
-          filename: image_file.original_filename,
-          content_type: image_file.content_type
-        )
-        redirect_to config_custom_emojis_path, notice: t('custom_emojis.created')
-      rescue StandardError => e
-        Rails.logger.error "Failed to create custom emoji: #{e.message}"
-        @custom_emoji.errors.add(:image, 'アップロードに失敗しました')
-        render :new_custom_emoji, status: :unprocessable_content
-      end
+    if image_file.blank?
+      @custom_emoji.errors.add(:image, '画像を選択してください')
+      return render :new_custom_emoji, status: :unprocessable_content
+    end
+
+    @custom_emoji.attach_image_with_folder(io: image_file, filename: image_file.original_filename,
+                                           content_type: image_file.content_type)
+    if @custom_emoji.save
+      redirect_to config_custom_emojis_path, notice: t('custom_emojis.created')
     else
-      @custom_emoji.errors.add(:image, '画像を選択してください') if image_file.blank?
+      discard_unsaved_emoji_image(@custom_emoji)
       render :new_custom_emoji, status: :unprocessable_content
     end
+  rescue StandardError => e
+    Rails.logger.error "Failed to create custom emoji: #{e.message}"
+    discard_unsaved_emoji_image(@custom_emoji)
+    @custom_emoji.errors.add(:image, 'アップロードに失敗しました')
+    render :new_custom_emoji, status: :unprocessable_content
   end
 
   # GET /config/custom_emojis/:id/edit
@@ -307,7 +308,17 @@ class ConfigController < ApplicationController
   end
 
   def custom_emoji_params
-    params.expect(custom_emoji: %i[shortcode domain image disabled visible_in_picker])
+    params.expect(custom_emoji: %i[shortcode image disabled visible_in_picker category_id])
+  end
+
+  # 保存できなかった絵文字の画像を消す。R2では付けた時点でアップロード済みなので、残すと使われないファイルになる
+  def discard_unsaved_emoji_image(custom_emoji)
+    return if custom_emoji.nil? || custom_emoji.persisted?
+
+    blob = custom_emoji.image.blob if custom_emoji.image.attached?
+    blob.purge if blob&.persisted?
+  rescue StandardError => e
+    Rails.logger.warn "Failed to discard an unsaved emoji image: #{e.message}"
   end
 
   def enable_relay(relay)

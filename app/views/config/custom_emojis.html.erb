@@ -35,7 +35,7 @@
   </div>
 
   <!-- 検索・フィルター -->
-  <div class="mb-6">
+  <div class="mb-6 space-y-4">
     <%= form_with url: config_custom_emojis_path, method: :get, 
                   data: { turbo_frame: "emoji_results" }, 
                   class: "space-y-4" do |form| %>
@@ -114,28 +114,30 @@
         </div>
       <% end %>
       
-      <!-- リモート絵文字発見機能 -->
-      <% if @tab == 'remote' %>
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-4">
-          <%= form_with url: discover_remote_config_custom_emojis_path, method: :post, class: "flex items-center space-x-4 flex-1" do |discovery_form| %>
-            <div class="flex-1 max-w-xs sm:max-w-sm">
-              <%= discovery_form.text_field :domain, 
-                  placeholder: "ドメインから発見（例: mastodon.social）",
-                  class: "w-full form-input" %>
-            </div>
-            <div class="flex-shrink-0">
-              <%= discovery_form.submit "発見", 
-                  class: "btn-secondary whitespace-nowrap" %>
-            </div>
-          <% end %>
+    <% end %>
+
+    <!-- リモート絵文字発見機能(検索フォームの中に入れ子にすると、HTMLでは別のフォームにならない) -->
+    <% if @tab == 'remote' %>
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-4">
+        <%= form_with url: discover_remote_config_custom_emojis_path, method: :post, class: "flex items-center space-x-4 flex-1" do |discovery_form| %>
+          <div class="flex-1 max-w-xs sm:max-w-sm">
+            <%= discovery_form.text_field :domain,
+                id: "discover_domain",
+                placeholder: "ドメインから発見（例: mastodon.social）",
+                class: "w-full form-input" %>
+          </div>
           <div class="flex-shrink-0">
-            <%= button_to "全ドメイン発見", discover_remote_config_custom_emojis_path, 
-                method: :post,
+            <%= discovery_form.submit "発見",
                 class: "btn-secondary whitespace-nowrap" %>
           </div>
+        <% end %>
+        <div class="flex-shrink-0">
+          <%= button_to "全ドメイン発見", discover_remote_config_custom_emojis_path,
+              method: :post,
+              class: "btn-secondary whitespace-nowrap" %>
         </div>
-      <% end %>
-    <% end %>
+      </div>
+<% end %>
   </div>
 
   <!-- 絵文字一覧 -->

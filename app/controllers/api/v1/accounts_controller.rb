@@ -323,7 +323,7 @@ module Api
         # ローカル検索を実行
         sanitized_query = ActiveRecord::Base.sanitize_sql_like(query)
         local_accounts = Actor.where(
-          'username LIKE ? OR display_name LIKE ?',
+          "username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\'",
           "%#{sanitized_query}%", "%#{sanitized_query}%"
         ).limit(limit)
 
