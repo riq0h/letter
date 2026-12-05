@@ -70,5 +70,98 @@ RSpec.describe ActorSerializer do
       expect(attachments).to be_present
       expect(attachments.first).not_to have_key('verified_at')
     end
+
+    it 'defines the terms Mastodon uses for the actor in @context' do
+      definitions = result['@context'].grep(Hash).reduce({}, :merge)
+
+      expect(definitions).to include(
+        'manuallyApprovesFollowers' => 'as:manuallyApprovesFollowers',
+        'featured' => { '@id' => 'toot:featured', '@type' => '@id' }
+      )
+    end
+
+    # cid/v1 は @protected なので、後ろの辞書でその語を定義し直すと、JSON-LDの処理系が文書を拒む
+    it 'does not redefine the protected terms of the Controlled Identifiers context placed before it' do
+      cid_protected_terms = %w[
+        id type alsoKnownAs assertionMethod authentication capabilityDelegation capabilityInvocation
+        controller keyAgreement service verificationMethod JsonWebKey Multikey
+      ]
+      context = result['@context']
+      later_definitions = context[(context.index('https://www.w3.org/ns/cid/v1') + 1)..].grep(Hash).reduce({}, :merge)
+
+      expect(later_definitions.keys & cid_protected_terms).to eq([])
+    end
+  end
+
+  # Mastodonは、値がリンク1つだけで、その文字列全体がhrefと一致するときにだけ、rel="me"で認証する
+  describe 'profile links' do
+    def link_in(url)
+      actor.update!(fields: [{ name: 'Site', value: url }].to_json)
+      fragment = Nokogiri::HTML5.fragment(serializer.to_activitypub['attachment'].first['value'])
+      expect(fragment.children.size).to eq(1)
+      fragment.children.first
+    end
+
+    it 'makes the whole text of the link the same as its href' do
+      link = link_in('https://www.site.example/about?a=1&b=2')
+
+      expect(link.name).to eq('a')
+      expect(link['href']).to eq('https://www.site.example/about?a=1&b=2')
+      expect(link.text).to eq(link['href'])
+      expect(link['rel'].split).to include('me')
+    end
+
+    it 'hides the scheme and the end of a long address' do
+      link = link_in('https://site.example/a/very/long/path/that/goes/on/and/on')
+
+      expect(link.text).to eq('https://site.example/a/very/long/path/that/goes/on/and/on')
+      expect(link.css('span.invisible').map(&:text)).to eq(['https://', 'that/goes/on/and/on'])
+      expect(link.at_css('span.ellipsis').text).to eq('site.example/a/very/long/path/')
+    end
+
+    it 'leaves a value that is not an address as it is' do
+      actor.update!(fields: [{ name: 'Place', value: 'Tokyo' }].to_json)
+
+      expect(serializer.to_activitypub['attachment'].first['value']).to eq('Tokyo')
+    end
+
+    it 'does not turn an address followed by other words into one link' do
+      actor.update!(fields: [{ name: 'Site', value: 'https://site.example and more' }].to_json)
+
+      expect(serializer.to_activitypub['attachment'].first['value']).to eq('https://site.example and more')
+    end
+
+    it 'shows the last character instead of cutting it off when only one would be hidden' do
+      link = link_in("https://site.example/#{'a' * 18}")
+
+      expect(link.css('span.invisible').map(&:text)).to eq(['https://', ''])
+      expect(link.at_css('span.ellipsis')).to be_nil
+    end
+  end
+
+  describe 'custom emojis in the profile' do
+    before do
+      emoji = build(:custom_emoji, shortcode: 'wave')
+      emoji.image.attach(io: StringIO.new('GIF89a'), filename: 'wave.gif', content_type: 'image/gif')
+      emoji.save!
+      actor.update!(display_name: 'Rin :wave:')
+    end
+
+    it 'uses an IRI as the id of the Emoji, the same one GET /emojis/:shortcode answers to' do
+      tag = serializer.to_activitypub['tag'].find { |t| t['type'] == 'Emoji' }
+
+      expect(tag['id']).to eq("#{Rails.application.config.activitypub.base_url}/emojis/wave")
+      expect(tag['icon']['mediaType']).to eq('image/gif')
+    end
+
+    it 'leaves out the media type of an emoji whose image is not stored here' do
+      create(:custom_emoji, :remote, shortcode: 'faraway', image_url: 'https://far.example/emoji/faraway.png')
+      actor.update!(display_name: 'Rin :faraway:')
+
+      tag = serializer.to_activitypub['tag'].find { |t| t['name'] == ':faraway:' }
+
+      expect(tag['icon']).not_to have_key('mediaType')
+      expect(tag['icon']['url']).to eq('https://far.example/emoji/faraway.png')
+    end
   end
 end

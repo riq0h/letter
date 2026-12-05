@@ -4,6 +4,29 @@ class ActorSerializer
   include UrlBuildable
   include TextLinkingHelper
 
+  # アクター文書で使う語の定義(Mastodonのアクター文書と同じ)。alsoKnownAs は前に置く cid/v1 が
+  # 保護された語として定義しているので、ここでは定義し直さない(定義し直すとJSON-LDの処理系が文書を拒む)
+  ACTOR_CONTEXT_TERMS = {
+    'schema' => 'http://schema.org#',
+    'PropertyValue' => 'schema:PropertyValue',
+    'value' => 'schema:value',
+    'toot' => 'http://joinmastodon.org/ns#',
+    'indexable' => 'toot:indexable',
+    'manuallyApprovesFollowers' => 'as:manuallyApprovesFollowers',
+    'featured' => { '@id' => 'toot:featured', '@type' => '@id' },
+    'movedTo' => { '@id' => 'as:movedTo', '@type' => '@id' },
+    'focalPoint' => {
+      '@container' => '@list',
+      '@id' => 'toot:focalPoint'
+    }
+  }.freeze
+
+  # プロフィール欄のURLの先頭のうち、表示では隠す部分と、表示する長さ(MastodonのTextFormatterと同じ)
+  PROFILE_LINK_PREFIX = /\Ahttps?:\/\/(www\.)?/
+  # 値全体が1つのURL(空白を含まない)のときだけリンクにする
+  PROFILE_LINK_VALUE = /\Ahttps?:\/\/\S+\z/
+  PROFILE_LINK_DISPLAY_LENGTH = 30
+
   def initialize(actor)
     @actor = actor
   end
@@ -31,17 +54,7 @@ class ActorSerializer
         'https://w3id.org/security/v1',
         # FEP-521a: Multikey(assertionMethod)用のControlled Identifiersコンテキスト
         'https://www.w3.org/ns/cid/v1',
-        {
-          'schema' => 'http://schema.org#',
-          'PropertyValue' => 'schema:PropertyValue',
-          'value' => 'schema:value',
-          'toot' => 'http://joinmastodon.org/ns#',
-          'indexable' => 'toot:indexable',
-          'focalPoint' => {
-            '@container' => '@list',
-            '@id' => 'toot:focalPoint'
-          }
-        }
+        ACTOR_CONTEXT_TERMS
       ],
       'type' => actor.actor_type || 'Person',
       'id' => actor_url,
@@ -153,9 +166,9 @@ class ActorSerializer
       end
     end
 
-    # EmojiPresenter経由で絵文字を抽出
+    # EmojiPresenter経由で絵文字を抽出し、投稿のtagと同じ形(idは /emojis/:shortcode)で出す
     emojis = EmojiPresenter.extract_emojis_from(text_content)
-    emojis.map(&:to_ap)
+    emojis.map { |emoji| ActivityBuilders::TagBuilder.emoji_tag(emoji) }
   rescue StandardError => e
     Rails.logger.warn "Failed to extract actor emojis for actor #{actor.id}: #{e.message}"
     []
@@ -163,18 +176,27 @@ class ActorSerializer
 
   def format_profile_link_value_for_activitypub(value)
     converted_value = convert_emoji_html_to_shortcode(value)
-    return converted_value unless converted_value.match?(/\Ahttps?:\/\//)
+    return converted_value unless converted_value.match?(PROFILE_LINK_VALUE)
 
-    begin
-      domain = begin
-        URI.parse(converted_value).host
-      rescue StandardError
-        converted_value
-      end
-      %(<a href="#{CGI.escapeHTML(converted_value)}" target="_blank" rel="nofollow noopener noreferrer me">#{CGI.escapeHTML(domain)}</a>)
-    rescue URI::InvalidURIError
-      CGI.escapeHTML(converted_value)
+    shortened_profile_link(converted_value)
+  end
+
+  # Mastodonの TextFormatter.shortened_link と同じ形のリンク。Mastodonは、値がリンク1つだけで、その文字列全体が
+  # hrefと一致するときに限って、リンク先のrel="me"を確かめて認証済みにする。先頭のスキームと長すぎる末尾は
+  # invisibleのspanで隠し、表示は短いまま保つ
+  def shortened_profile_link(url)
+    prefix = url[PROFILE_LINK_PREFIX]
+    display = url[prefix.length, PROFILE_LINK_DISPLAY_LENGTH]
+    suffix = url[(prefix.length + PROFILE_LINK_DISPLAY_LENGTH)..].to_s
+    if suffix.length == 1
+      display += suffix
+      suffix = ''
     end
+
+    %(<a href="#{CGI.escapeHTML(url)}" target="_blank" rel="nofollow noopener me" translate="no">) +
+      %(<span class="invisible">#{CGI.escapeHTML(prefix)}</span>) +
+      %(<span class="#{'ellipsis' if suffix.present?}">#{CGI.escapeHTML(display)}</span>) +
+      %(<span class="invisible">#{CGI.escapeHTML(suffix)}</span></a>)
   end
 
   def get_base_url(_request = nil)

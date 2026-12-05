@@ -10,7 +10,8 @@ module ActivityBuilders
       hashtag_tags + mention_tags + emoji_tags
     end
 
-    # 投稿のtagに載せるEmoji。idは /emojis/:shortcode で同じ内容を返す(EmojisController)
+    # 投稿とアカウントのtagに載せるEmoji。idは /emojis/:shortcode で同じ内容を返す(EmojisController)。
+    # 画像の型は、保存した画像があればその型にし、画像の型と分からなければ載せない
     def self.emoji_tag(emoji)
       {
         'type' => 'Emoji',
@@ -18,10 +19,17 @@ module ActivityBuilders
         'name' => ":#{emoji.shortcode}:",
         'icon' => {
           'type' => 'Image',
-          'mediaType' => 'image/png',
+          'mediaType' => emoji_media_type(emoji),
           'url' => emoji.image_url
-        }
+        }.compact
       }
+    end
+
+    def self.emoji_media_type(emoji)
+      return unless emoji.image.attached?
+
+      content_type = emoji.image.blob.content_type.to_s
+      content_type if content_type.start_with?('image/')
     end
 
     private

@@ -130,19 +130,6 @@ class CustomEmoji < ApplicationRecord
     Rails.logger.debug { "Remote emoji cache enqueue skipped for #{id}: #{e.message}" }
   end
 
-  # ActivityPub表現
-  def to_ap
-    {
-      id: id,
-      type: 'Emoji',
-      name: ":#{shortcode}:",
-      icon: {
-        type: 'Image',
-        url: image_url
-      }
-    }
-  end
-
   private
 
   def normalize_shortcode
