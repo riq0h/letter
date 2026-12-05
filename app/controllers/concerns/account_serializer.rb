@@ -123,7 +123,7 @@ module AccountSerializer
     return [] if account.fields.blank?
 
     begin
-      fields = JSON.parse(account.fields)
+      fields = Array(JSON.parse(account.fields)).grep(Hash)
       fields.map do |field|
         {
           name: sanitize_field_name(field['name'] || ''),
@@ -175,9 +175,21 @@ module AccountSerializer
         language: account_language(account),
         quote_policy: account.setting('posting:default:quote_policy'),
         note: account.note || '',
-        fields: account_fields(account)
+        fields: account_source_fields(account)
       }
     }
+  end
+
+  # 編集用の補足情報。クライアントはこれを編集欄の初期値にして送り返すので、
+  # 表示用(account_fields)のようにHTMLにせず、保存した値をそのまま返す(Mastodonと同じ)
+  def account_source_fields(account)
+    return [] if account.fields.blank?
+
+    Array(JSON.parse(account.fields)).grep(Hash).map do |field|
+      { name: field['name'].to_s, value: field['value'].to_s, verified_at: field['verified_at'] || field['verifiedAt'] }
+    end
+  rescue JSON::ParserError
+    []
   end
 
   def account_language(account)

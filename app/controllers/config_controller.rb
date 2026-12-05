@@ -234,13 +234,15 @@ class ConfigController < ApplicationController
 
     actor_params = params.expect(actor: [:note, :avatar, :header, :display_name, { fields: %i[name value] }])
 
-    # fieldsパラメータの再構成（配列形式からハッシュの配列へ）
-    if params[:actor][:fields].present?
+    # fieldsパラメータの再構成（配列形式からハッシュの配列へ）。
+    # 入力欄は常に1行以上あるので、全行を空にして送られたときは補足情報をすべて消す(空にすると、次に
+    # 開いたときも入力欄が1行出る)
+    if params[:actor].key?(:fields)
       fields_array = []
-      params[:actor][:fields].each do |field|
+      Array(params[:actor][:fields]).each do |field|
         fields_array << { name: field[:name], value: field[:value] } if field[:name].present? || field[:value].present?
       end
-      actor_params[:fields] = fields_array.to_json if fields_array.any?
+      actor_params[:fields] = fields_array.presence&.to_json
     end
 
     # アバター画像の処理

@@ -58,7 +58,8 @@ module FileUploadHandler
 
   def update_account_attributes
     update_default_quote_policy
-    update_params = account_params.except(:avatar, :header, :fields_attributes)
+    update_params = account_params.except(:avatar, :header, :fields_attributes, :locked, :bot)
+    update_params.merge!(locked_and_bot_attributes)
 
     # fields_attributesをfieldsに変換
     if params.key?(:fields_attributes)
@@ -69,13 +70,43 @@ module FileUploadHandler
         }
       end
       fields = mapped_fields.select { |field| field['name'].present? || field['value'].present? }
-      update_params[:fields] = fields.to_json
+      # すべて消したときは空にする(設定画面は、空のときに入力欄を1行出す)
+      update_params[:fields] = fields.presence&.to_json
     end
 
     if current_user.update(update_params)
+      authorize_all_follow_requests if unlocked?
       render json: serialized_account(current_user, is_self: true)
     else
       render_account_update_errors
+    end
+  end
+
+  # クライアントの locked は承認制の列に、bot はアカウントの種類(Service/Person)に保存する
+  # (Mastodonの Account#bot= と同じ)。表示・連合・フォローの承認はこれらの列を見る
+  def locked_and_bot_attributes
+    attributes = {}
+    locked = ActiveModel::Type::Boolean.new.cast(params[:locked])
+    attributes[:manually_approves_followers] = locked unless locked.nil?
+    bot = ActiveModel::Type::Boolean.new.cast(params[:bot])
+    attributes[:actor_type] = bot ? 'Service' : 'Person' unless bot.nil?
+    attributes
+  end
+
+  def unlocked?
+    current_user.saved_change_to_manually_approves_followers? && !current_user.manually_approves_followers
+  end
+
+  # 承認制をやめたら、保留中のフォローリクエストをすべて承認してAcceptを送る(Mastodonと同じ)。
+  # 承認したリクエストの follow_request の通知は消す。1件が失敗しても残りは承認する
+  # (プロフィールは保存済みなので、ここで止まると次の保存では承認制の切り替えが起きず、残りが保留のままになる)
+  def authorize_all_follow_requests
+    current_user.reverse_follows.where(accepted: false).find_each do |follow|
+      follow.accept!
+      Notification.where(account: current_user, notification_type: 'follow_request', activity_type: 'Follow',
+                         activity_id: follow.id.to_s).delete_all
+    rescue StandardError => e
+      Rails.logger.error "Failed to authorize follow request #{follow.id}: #{e.message}"
     end
   end
 

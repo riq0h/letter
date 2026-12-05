@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class ActorActivityDistributor
+  # 変わったら他サーバへUpdateを配る列。どれもActorSerializerの出力に載る
+  PROFILE_ATTRIBUTES = %w[display_name note discoverable manually_approves_followers fields actor_type].freeze
+
   def initialize(actor)
     @actor = actor
   end
@@ -22,7 +25,7 @@ class ActorActivityDistributor
 
   def should_distribute_profile_update?
     return false unless actor.local?
-    return false unless actor.saved_changes.keys.intersect?(%w[display_name note discoverable manually_approves_followers])
+    return false unless actor.saved_changes.keys.intersect?(PROFILE_ATTRIBUTES)
 
     true
   end
