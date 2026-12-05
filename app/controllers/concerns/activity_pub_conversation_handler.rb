@@ -8,7 +8,8 @@ module ActivityPubConversationHandler
   def handle_direct_message_conversation(object, object_data)
     Rails.logger.info "💬 Processing DM conversation for #{object.id}"
 
-    to_addresses = object_data['to'] || []
+    # to は文字列1つのこともある
+    to_addresses = Array.wrap(object_data['to']).grep(String)
     local_recipients = find_local_recipients_from_addresses(to_addresses)
 
     if local_recipients.empty?

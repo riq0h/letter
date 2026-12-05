@@ -6,6 +6,8 @@ require 'timeout'
 # URLからOGP情報を取得してリンクプレビューカードを生成するジョブ
 class FetchLinkPreviewJob < ApplicationJob
   queue_as :default
+  # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
+  self.enqueue_after_transaction_commit = true
 
   # リトライ設定: ネットワークエラーのみ再試行
   retry_on Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, wait: :polynomially_longer, attempts: 3

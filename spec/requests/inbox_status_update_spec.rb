@@ -133,7 +133,7 @@ RSpec.describe 'Updates of a remote post received in the inbox', type: :request 
     end
   end
 
-  # 受け取った投稿の本文は、文字参照を戻してリンクにした形で保存する。編集でも同じ形にして比べる
+  # 受け取った投稿の本文は、届いたまま保存する。編集でも書き換えない
   describe 'the form of the text' do
     let(:document_content) { '<p>It&#39;s a plain note, see https://docs.example/page</p>' }
     let(:status) do
@@ -141,10 +141,10 @@ RSpec.describe 'Updates of a remote post received in the inbox', type: :request 
                                             content: document_content, published_at: 3.hours.ago)
     end
 
-    it 'does not count an update with the same text as an edit, though the saved text differs from the document' do
+    it 'does not count an update with the same text as an edit' do
       owner = create(:actor, username: 'owner', local: true)
       create(:reblog, actor: owner, object: status)
-      expect(status.reload.content).not_to eq(document_content)
+      expect(status.reload.content).to eq(document_content)
 
       expect { deliver(note(content: document_content, updated: 1.hour.ago.iso8601)) }
         .not_to(change { status.reload.content })
@@ -154,14 +154,14 @@ RSpec.describe 'Updates of a remote post received in the inbox', type: :request 
       expect(Notification.where(notification_type: 'update')).not_to exist
     end
 
-    it 'saves the edited text in the same form as the text of a new post' do
+    it 'saves the edited text as it arrived, in the same form as the text of a new post' do
       edited = '<p>It&#39;s an edited note, see https://docs.example/other</p>'
       fresh = create(:activity_pub_object, :remote, actor: author, ap_id: 'https://origin.example/notes/2', content: edited)
 
       deliver(note(content: edited, updated: 1.hour.ago.iso8601))
 
       expect(status.reload.content).to eq(fresh.reload.content)
-      expect(status.content).to include("It's an edited note", '<a href="https://docs.example/other"')
+      expect(status.content).to eq(edited)
       expect(status.status_edits.count).to eq(1)
     end
   end

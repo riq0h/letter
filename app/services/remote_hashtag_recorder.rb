@@ -3,7 +3,8 @@
 # 他サーバの投稿のハッシュタグ(tag の Hashtag)を記録する。受信(Create)と取得(検索・返信の取り込み・
 # ブーストの対象・ピン留め)で同じものを使う。
 # 他サーバの投稿のタグは、本文からは探さず、送った側が tag に書いたものだけを付ける
-# (MastodonのActivityPub::Activity::Create#process_hashtagと同じ)
+# (MastodonのActivityPub::Activity::Create#process_hashtagと同じ)。
+# 保存の失敗は呼び出す側(RemoteStatusImporter)に投げる。ロックの競合なら投稿ごとやり直し、それ以外ならタグだけを付けない
 class RemoteHashtagRecorder
   def initialize(object)
     @object = object
@@ -18,8 +19,6 @@ class RemoteHashtagRecorder
 
       ObjectTag.find_or_create_by(object: @object, tag: tag)
     end
-  rescue StandardError => e
-    Rails.logger.error "Failed to record hashtags of #{@object.ap_id}: #{e.message}"
   end
 
   private

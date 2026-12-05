@@ -5,17 +5,10 @@ require_relative '../../controllers/concerns/activity_pub_visibility_helper'
 
 module Search
   class RemoteResolverService
-    include ActivityPubMediaHandler
     include ActivityPubVisibilityHelper
     include ActivityPubHelper
     include ActivityPubUtilityHelpers
     include SsrfProtection
-    include EmojiTagProcessing
-    include RemoteObjectBuilding
-
-    # 取得した投稿のメンションで、こちらのユーザに通知を作るのは、この時間内に投稿されたものだけ。
-    # 古い投稿を取り込んだときに通知が出ないようにする(Mastodonは6時間以内の投稿だけ通知する。その2倍)
-    MENTION_NOTIFY_WINDOW = 12.hours
 
     def initialize
       @web_finger_service = WebFingerService.new
@@ -143,6 +136,7 @@ module Search
       nil
     end
 
+    # 取得した投稿を保存する。保存するものは、受信した投稿(Create)と同じ(RemoteStatusImporter)
     def create_remote_object(data, is_pinned_only: false)
       return nil unless %w[Note Question].include?(data['type'])
       return nil unless origin_consistent?(data)
@@ -150,8 +144,7 @@ module Search
       actor = resolve_actor_for_object(data)
       return nil unless actor
 
-      remote_id = Letter::Snowflake.generate
-      create_activity_pub_object(data, actor, remote_id, is_pinned_only: is_pinned_only)
+      RemoteStatusImporter.new(data, actor, pinned_only: is_pinned_only).import!
     rescue ActiveRecord::RecordNotUnique
       # レースコンディション: 並行処理で同じap_idのオブジェクトが既に作成された場合
       ActivityPubObject.find_by(ap_id: data['id'])
@@ -185,28 +178,6 @@ module Search
       end
 
       actor
-    end
-
-    def create_activity_pub_object(data, actor, remote_id, is_pinned_only: false)
-      attributes = remote_object_attributes(data, actor).merge(id: remote_id, is_pinned_only: is_pinned_only)
-      notify = notify_mentions?(attributes[:published_at])
-      object = ActivityPubObject.create!(attributes)
-
-      handle_media_attachments(object, data)
-      handle_poll(object, data) if data['type'] == 'Question'
-      # メンションされた人を、受信した投稿(Create)と同じく全員記録する
-      RemoteMentionRecorder.new(object).record(data, notify: notify)
-      # ハッシュタグも、受信した投稿(Create)と同じく tag から記録する
-      RemoteHashtagRecorder.new(object).record(data)
-      # フェッチ経由（検索・ブースト対象・引用/返信の親）の投稿でもカスタム絵文字を取り込む。
-      # Create活動経由の投稿だけが絵文字を持つと表示にばらつきが出るため。
-      process_emoji_tags(data['tag'], domain: actor&.domain)
-      LinkPreviewScheduler.schedule(object, data)
-      object
-    end
-
-    def notify_mentions?(published_at)
-      published_at.nil? || published_at >= MENTION_NOTIFY_WINDOW.ago
     end
 
     def account_query?(query)

@@ -9,6 +9,8 @@
 # フォロワー限定などの投稿も取れるよう、ローカルのアカウントで署名して取得する(Mastodonも署名付きで取得する)
 class FetchForwardedObjectJob < ApplicationJob
   queue_as :default
+  # データベースのロックなどで取り込めなかったときは、時間を置いてやり直す
+  retry_on CreateActivityOrganizer::RetryableFailure, wait: :polynomially_longer, attempts: 5
 
   def perform(object_uri, claimed_actor_uri, relay_id = nil)
     return if ActivityPubObject.exists?(ap_id: object_uri)
@@ -33,6 +35,8 @@ class FetchForwardedObjectJob < ApplicationJob
       'to' => object['to'], 'cc' => object['cc']
     }
     result = CreateActivityOrganizer.call(activity, author, preserve_relay_info: relay_id && Relay.find_by(id: relay_id))
+    raise CreateActivityOrganizer::RetryableFailure, result.error if result.retryable?
+
     Rails.logger.info "🔀 Forwarded object #{object_uri} imported from its origin" if result.success? && result.object
   end
 end

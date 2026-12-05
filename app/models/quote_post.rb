@@ -13,9 +13,12 @@ class QuotePost < ApplicationRecord
   validates :visibility, inclusion: { in: ActivityPubObject::VISIBILITY_LEVELS }
   validates :ap_id, presence: true, uniqueness: true
 
+  # 記録しても通知を作らないとき true(古い投稿を取得して取り込んだときなど)
+  attr_accessor :skip_notification
+
   # コールバック
   before_save :set_default_interaction_policy
-  after_create :notify_quoted_status_author
+  after_create :notify_quoted_status_author, unless: :skip_notification
   # 承認の証明を出せるのは、引用された投稿の作者のサーバだけ
   after_create :create_self_authorization!, if: -> { quoted_object.actor&.local? }
   after_create_commit :request_quote_approval, if: :needs_remote_approval?
@@ -60,9 +63,11 @@ class QuotePost < ApplicationRecord
 
   # 投稿objectがquoted_objectを引用したことを記録する。記録済みならその記録を返す。
   # 他サーバの引用では、引用した投稿(Create)と引用の承認依頼(QuoteRequest)がほぼ同時に届き、
-  # 両方の処理が同じ引用を記録しようとすることがある。その場合は先に記録された方を使う
-  def self.record!(object, quoted_object)
+  # 両方の処理が同じ引用を記録しようとすることがある。その場合は先に記録された方を使う。
+  # notify: false のときは、引用された投稿の作者(こちらのユーザ)への通知を作らない
+  def self.record!(object, quoted_object, notify: true)
     find_by(object: object, quoted_object: quoted_object) || create!(
+      skip_notification: !notify,
       actor: object.actor,
       object: object,
       quoted_object: quoted_object,

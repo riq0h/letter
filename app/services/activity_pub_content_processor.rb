@@ -36,8 +36,7 @@ class ActivityPubContentProcessor
     object.update_column(:content, wrapped_content) if wrapped_content != content
   end
 
-  # 保存する形の本文。URL・メンション・ハッシュタグをリンクにして、段落で包む。
-  # 受け取った投稿の作成でも編集でも、この形で保存する
+  # 保存する形の本文。URL・メンション・ハッシュタグをリンクにして、段落で包む(自分の投稿だけ)
   def linked_content
     return content if content.blank?
 

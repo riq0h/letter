@@ -121,11 +121,10 @@ class RemoteStatusUpdater
     created
   end
 
-  # 本文は、新しく受け取った投稿と同じ形(ActivityPubContentProcessor#linked_content)にしてから比べて保存する。
-  # 手元の本文もその形なので、文書の本文が同じなら変更として数えない
+  # 本文は、新しく受け取った投稿と同じく、届いたまま保存する(書き換えない)。
+  # 手元の本文も届いたままなので、文書の本文が同じなら変更として数えない
   def assign_content(media_changed:)
     @object.content = @data['content'].is_a?(String) ? @data['content'] : ''
-    @object.content = ActivityPubContentProcessor.new(@object).linked_content
     @object.assign_attributes(
       content_plaintext: ActivityPub::HtmlStripper.strip(@object.content),
       summary: @data['summary'],

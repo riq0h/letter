@@ -2,6 +2,8 @@
 
 class PollExpirationNotifyJob < ApplicationJob
   queue_as :default
+  # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
+  self.enqueue_after_transaction_commit = true
   discard_on ActiveRecord::RecordNotFound
 
   def perform(poll_id)

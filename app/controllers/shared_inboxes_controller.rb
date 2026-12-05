@@ -127,6 +127,9 @@ class SharedInboxesController < ApplicationController
     result = CreateActivityOrganizer.call(@activity, @sender)
 
     Rails.logger.error "Create activity failed: #{result.error}" unless result.success?
+    # データベースのロックなどで取り込めなかったときは、相手に送り直してもらう(何も保存していない)
+    return head :service_unavailable if result.retryable?
+
     # アバター未取り込みの送信者は先回りで到達確認(ジョブ・24hに1回)
     @sender&.enqueue_avatar_prefetch if result.success?
     head :accepted

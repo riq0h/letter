@@ -292,6 +292,15 @@ class ActivityPubObject < ApplicationRecord
     auto_link_urls(content)
   end
 
+  # ピン留めとしてだけ取り込んでいた投稿を、通常の投稿にする(作者本人からCreateが届いたとき)。
+  # タイムラインに載る投稿になるので、作成のときと同じくストリーミングで配る
+  def promote_from_pinned_only!
+    return unless is_pinned_only
+
+    update!(is_pinned_only: false)
+    publish_creation_to_streaming if timeline_status?
+  end
+
   # 編集前のスナップショットを作成
   def create_edit_snapshot!
     StatusEdit.create_snapshot(self)

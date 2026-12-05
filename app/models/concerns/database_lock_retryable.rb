@@ -23,11 +23,16 @@ module DatabaseLockRetryable
     begin
       yield
     rescue ActiveRecord::StatementInvalid => e
-      raise unless e.message.include?('database is locked') && retries < max_retries
+      raise unless database_lock_error?(e) && retries < max_retries
 
       retries += 1
       sleep(0.1 * retries)
       retry
     end
+  end
+
+  # ロックの競合による失敗か(少し待ってやり直せば通るはずのもの)
+  def database_lock_error?(error)
+    error.is_a?(ActiveRecord::StatementInvalid) && error.message.include?('database is locked')
   end
 end

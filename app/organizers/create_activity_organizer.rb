@@ -1,21 +1,27 @@
 # frozen_string_literal: true
 
-# ActivityPubのCreateアクティビティ処理を統括するOrganizer
+# ActivityPubのCreateアクティビティ処理を統括するOrganizer。
+# 投稿の保存は、取得した投稿と同じ RemoteStatusImporter で行う(投稿と、それに付くものを1つのトランザクションで保存する)。
+# 手元にある投稿のCreateでは、Mastodon(ActivityPub::Activity::Create#create_status)と同じく作り直さず、
+# 内容も変えない(編集はUpdateで届く)。
 class CreateActivityOrganizer
-  include ActivityPubVisibilityHelper
-  include ActivityPubMediaHandler
-  include ActivityPubConversationHandler
-  include ActivityPubUtilityHelpers
-  include EmojiTagProcessing
   include DatabaseLockRetryable
-  include RemoteObjectBuilding
+
+  # データベースのロックなど、送り直してもらえば取り込めるはずの失敗。ジョブはこれを投げてやり直す
+  class RetryableFailure < StandardError; end
 
   class Result < OrganizerResult
     attr_reader :object
 
-    def initialize(success:, object: nil, error: nil)
+    def initialize(success:, object: nil, error: nil, retryable: false)
       @object = object
+      @retryable = retryable
       super(success: success, error: error)
+    end
+
+    # 送り直してもらえば取り込めるはずの失敗か。受信の処理は、このとき5xxを返して相手に送り直してもらう
+    def retryable?
+      @retryable
     end
   end
 
@@ -39,7 +45,9 @@ class CreateActivityOrganizer
     # 投稿のidは送信者と同じホストでなければならない(他サーバのidを先取り・かたる投稿の排除。
     # Mastodonも同じ確認をしている)
     return failure('Object id is not on the sender host') unless object_on_sender_host?(object_data)
-    return success(nil) if handle_existing_object?(object_data)
+
+    existing = ActivityPubObject.find_by(ap_id: object_data['id'])
+    return handle_existing_object(existing) if existing
 
     # Voteオブジェクトは特別処理
     if vote_object?(object_data)
@@ -47,21 +55,17 @@ class CreateActivityOrganizer
       return success(nil)
     end
 
-    # 新しいオブジェクトを作成
-    object = create_new_object(object_data)
-    return failure('Failed to create object') unless object
+    success(import_object(object_data))
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
+    # 同じ投稿が並行して保存された(取得と受信が重なったときなど)なら、保存済みとして扱う
+    return success(nil) if object_data.is_a?(Hash) && ActivityPubObject.exists?(ap_id: object_data['id'])
 
-    # 関連データの処理
-    process_object_associations(object, object_data)
-    update_related_data(object)
-
-    HomeFeedManager.add_status(object)
-
-    Rails.logger.info "📝 Object created: #{object.id}"
-    success(object)
-  rescue StandardError => e
     Rails.logger.error "Create activity processing failed: #{e.message}"
     failure(e.message)
+  rescue StandardError => e
+    # ロックの競合で保存できなかったときは、何も残っていないので、送り直してもらえば取り込める
+    Rails.logger.error "Create activity processing failed: #{e.message}"
+    failure(e.message, retryable: database_lock_error?(e))
   end
 
   private
@@ -72,8 +76,8 @@ class CreateActivityOrganizer
     Result.new(success: true, object: object)
   end
 
-  def failure(error)
-    Result.new(success: false, error: error)
+  def failure(error, retryable: false)
+    Result.new(success: false, error: error, retryable: retryable)
   end
 
   def valid_create_object?(object_data)
@@ -87,13 +91,16 @@ class CreateActivityOrganizer
     false
   end
 
-  def handle_existing_object?(object_data)
-    if ActivityPubObject.find_by(ap_id: object_data['id'])
-      Rails.logger.warn "⚠️ Object already exists: #{object_data['id']}"
-      true
-    else
-      false
-    end
+  # 手元にある投稿のCreate。作り直さず、内容も変えない。作者本人から届いたときだけ、次の2つを補う。
+  # - ピン留めとしてだけ取り込んでいた投稿(is_pinned_only)は、通常の投稿にする
+  # - フォローしている相手の投稿なら、ホームに無ければ入れる(Mastodonの postprocess_audience_and_deliver と同じ)
+  def handle_existing_object(existing)
+    Rails.logger.info "📝 Object already exists: #{existing.ap_id}"
+    return success(nil) unless existing.actor_id == @sender&.id
+
+    with_database_lock_retry { existing.promote_from_pinned_only! } if existing.is_pinned_only
+    HomeFeedManager.add_status(existing)
+    success(nil)
   end
 
   def vote_object?(object_data)
@@ -112,107 +119,8 @@ class CreateActivityOrganizer
     target.local? || object_data['content'].blank?
   end
 
-  def create_new_object(object_data)
-    # 一過性のDBロック競合で連合投稿を取りこぼさないよう短時間リトライする
-    with_database_lock_retry do
-      ActivityPubObject.create!(build_object_attributes(object_data))
-    end
-  rescue StandardError => e
-    Rails.logger.error "❌ Failed to create object: #{e.message}"
-    nil
-  end
-
-  def build_object_attributes(object_data)
-    attributes = remote_object_attributes(object_data, @sender)
-
-    # リレー経由の投稿の場合はrelay_idを設定
-    attributes[:relay_id] = @preserve_relay_info.id if @preserve_relay_info
-
-    attributes
-  end
-
-  def process_object_associations(object, object_data)
-    handle_media_attachments(object, object_data)
-    handle_mentions(object, object_data)
-    handle_emojis(object, object_data)
-    handle_hashtags(object, object_data)
-    handle_poll(object, object_data) if poll_object?(object_data)
-    handle_quote_post(object, object_data) if quote_post_object?(object_data)
-    handle_direct_message_conversation(object, object_data) if object.visibility == 'direct'
-    # 添付と引用を記録した後に予約する(添付か引用のある投稿では取りに行かない)
-    LinkPreviewScheduler.schedule(object, object_data)
-  end
-
-  def update_related_data(object)
-    update_reply_count_if_needed(object)
-  end
-
-  def poll_object?(object_data)
-    result = object_data['type'] == 'Question' || object_data['oneOf'] || object_data['anyOf']
-    Rails.logger.debug do
-      "poll_object? check: type=#{object_data['type']}, " \
-        "oneOf=#{object_data['oneOf']}, anyOf=#{object_data['anyOf']}, result=#{result}"
-    end
-    result
-  end
-
-  def quote_post_object?(object_data)
-    object_data['quoteUrl'] || object_data['_misskey_quote'] || object_data['quoteUri']
-  end
-
-  # メンションされた人を全員記録する(取得した投稿と同じ処理。RemoteMentionRecorder)
-  def handle_mentions(object, object_data)
-    RemoteMentionRecorder.new(object).record(object_data)
-  end
-
-  def handle_emojis(object, object_data)
-    remote_domain = extract_domain_from_uri(object.ap_id)
-    process_emoji_tags(object_data['tag'], domain: remote_domain)
-  end
-
-  # タグは tag に書かれたものだけを付ける(取得した投稿と同じ処理。RemoteHashtagRecorder)
-  def handle_hashtags(object, object_data)
-    RemoteHashtagRecorder.new(object).record(object_data)
-  end
-
-  def update_reply_count_if_needed(object)
-    return unless object.in_reply_to_ap_id
-
-    UpdateReplyCountJob.perform_later(object.in_reply_to_ap_id)
-  end
-
-  def update_pin_posts_if_needed(actor)
-    return unless actor && !actor.local? && actor.featured_url.present?
-
-    # Solid Cache ベースの重複防止（競合状態対策）
-    cache_key = "pin_posts_job:#{actor.id}"
-    return if Rails.cache.read(cache_key)
-
-    # 最後にpin投稿を更新してから24時間経過している場合のみ更新
-    last_pin_update = actor.pinned_statuses.maximum(:updated_at)
-    if last_pin_update.nil?
-      # Pin投稿が一度も更新されていない場合は最後のオブジェクト作成から6時間制限
-      last_activity = actor.objects.maximum(:created_at)
-      return if last_activity && last_activity < 6.hours.ago
-    elsif last_pin_update > 24.hours.ago
-      return
-    end
-
-    # 既に実行待ちのジョブがある場合は重複を避ける（SQLレベルでフィルタ）
-    existing_job_count = SolidQueue::Job.where(class_name: 'UpdatePinPostsJob')
-                                        .where('created_at > ?', 1.hour.ago)
-                                        .where('arguments LIKE ?', "%#{actor.id}%")
-                                        .count
-
-    return if existing_job_count.positive?
-
-    # キャッシュに記録（1時間）
-    Rails.cache.write(cache_key, true, expires_in: 1.hour)
-
-    Rails.logger.info "🔄 Updating pin posts for #{actor.username}@#{actor.domain} (activity-based)"
-    UpdatePinPostsJob.perform_later(actor.id)
-  rescue StandardError => e
-    Rails.logger.error "❌ Failed to trigger pin posts update for #{actor.username}@#{actor.domain}: #{e.message}"
+  def import_object(object_data)
+    RemoteStatusImporter.new(object_data, @sender, relay: @preserve_relay_info, pushed: true).import!
   end
 
   def handle_vote_activity_only(object_data)
@@ -247,23 +155,5 @@ class CreateActivityOrganizer
     Rails.logger.debug { "Vote already recorded or invalid: #{e.message}" }
   rescue StandardError => e
     Rails.logger.error "Failed to process vote: #{e.message}"
-  end
-
-  def handle_quote_post(object, object_data)
-    # 引用元のURLを取得（Misskey、Fedibird、その他の実装に対応）
-    quoted_url = object_data['quoteUrl'] || object_data['_misskey_quote'] || object_data['quoteUri']
-    return unless quoted_url
-
-    # 引用元の投稿を検索
-    quoted_object = ActivityPubObject.find_by(ap_id: quoted_url)
-    return unless quoted_object
-    # こちらの投稿の引用の許可設定が認めない相手の引用は記録しない(承認の証明も通知も出さない)
-    return if quoted_object.local? && QuotePolicy.new(quoted_object).for(object.actor) == 'denied'
-
-    quote_post = QuotePost.record!(object, quoted_object)
-
-    Rails.logger.info "💬 Quote post recorded: #{quote_post.id} quotes #{quoted_object.ap_id}"
-  rescue StandardError => e
-    Rails.logger.error "❌ Failed to create quote post: #{e.message}"
   end
 end

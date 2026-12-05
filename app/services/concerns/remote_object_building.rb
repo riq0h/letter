@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 # 他サーバの投稿(Note・Question)を保存するときの、属性と投票の組み立て。
-# 受信(Create)と取得(検索・返信の取り込み・ブーストの対象・ピン留め)で同じものを使い、
-# どちらの経路で取り込んでも、返信先・閲覧注意・URL・会話・投票の締切が同じに保存されるようにする
+# 受信(Create)と取得(検索・返信の取り込み・ブーストの対象・ピン留め)のどちらも、RemoteStatusImporter から使う
 module RemoteObjectBuilding
   extend ActiveSupport::Concern
 
@@ -32,24 +31,22 @@ module RemoteObjectBuilding
     }
   end
 
+  # 投票を保存する。選択肢や締切が保存できない形の投票(選択肢が1つ、締切が日時として読めないなど)は、
+  # 投票だけを付けない(投稿は保存する)
   def handle_poll(object, object_data)
     poll_options = object_data['oneOf'] || object_data['anyOf']
     return if poll_options.blank?
 
-    options = poll_options.map do |option|
-      {
-        'title' => option['name'],
-        'votes_count' => option.dig('replies', 'totalItems') || 0
-      }
+    options = Array.wrap(poll_options).grep(Hash).map do |option|
+      votes = option['replies'].is_a?(Hash) ? option['replies']['totalItems'] : nil
+      { 'title' => option['name'], 'votes_count' => votes.is_a?(Integer) ? votes : 0 }
     end
-
-    expires_at = parse_poll_expiry(object_data)
     total_votes = options.sum { |o| o['votes_count'] }
 
     poll = Poll.create!(
       object: object,
       options: options,
-      expires_at: expires_at,
+      expires_at: parse_poll_expiry(object_data),
       multiple: object_data['anyOf'].present?,
       hide_totals: false,
       votes_count: total_votes,
@@ -60,10 +57,9 @@ module RemoteObjectBuilding
 
     Rails.logger.info "📊 Poll created with #{options.count} options for object #{object.id}, poll ID: #{poll.id}"
     poll
-  rescue StandardError => e
-    Rails.logger.error "❌ Failed to create poll: #{e.message}"
-    Rails.logger.error "Poll creation stacktrace: #{e.backtrace.join("\n")}"
-    raise
+  rescue ActiveRecord::RecordInvalid, ArgumentError => e
+    Rails.logger.warn "⚠️ Ignored an invalid poll on #{object.ap_id}: #{e.message}"
+    nil
   end
 
   def parse_poll_expiry(object_data)
