@@ -4,8 +4,6 @@ require 'stringio'
 
 # リモートアクターの作成を担当するサービス
 class ActorCreationService
-  include ActorAttachmentProcessing
-  include ActorIdentityResolver
   include SsrfProtection
 
   # アバター・ヘッダーとして取り込む画像の大きさの上限(Mastodonの8MBの2倍)
@@ -17,21 +15,10 @@ class ActorCreationService
     new.create_from_activitypub_data(actor_data)
   end
 
+  # 保存する項目は、ほかの経路と同じ(RemoteActorRecorder)。アバターとヘッダー画像は、ジョブで取り込んで添付する
   def create_from_activitypub_data(actor_data)
-    attrs = build_actor_attributes(actor_data)
-    actor = Actor.create!(attrs)
-
-    # アバターとヘッダー画像は、ジョブで取り込んで添付する
-    AttachRemoteActorImagesJob.perform_later(actor.id)
-
-    actor
-  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
-    ap_id = actor_data['id']
-    username = actor_data['preferredUsername']
-    domain = URI.parse(ap_id).host
-    resolved = resolve_actor_identity_conflict(ap_id, username, domain, attrs)
-    return resolved if resolved
-
+    RemoteActorRecorder.create!(actor_data, images: true)
+  rescue RemoteActorRecorder::Error => e
     Rails.logger.error "Failed to create remote actor: #{e.message}"
     nil
   end
@@ -44,7 +31,11 @@ class ActorCreationService
 
     IMAGE_FIELDS.each do |attachment_name, field_name|
       image_url = extract_image_url(actor_data, field_name)
-      attach_remote_image(actor, attachment_name, image_url) if image_url
+      if image_url
+        attach_remote_image(actor, attachment_name, image_url)
+      elsif actor_data[field_name].blank?
+        remove_remote_image(actor, attachment_name)
+      end
     end
   rescue StandardError => e
     Rails.logger.warn "Failed to attach images for actor #{actor.ap_id}: #{e.message}"
@@ -59,43 +50,12 @@ class ActorCreationService
     nil
   end
 
-  def build_actor_attributes(actor_data)
-    {
-      **basic_actor_attributes(actor_data),
-      **activitypub_urls(actor_data),
-      **actor_metadata(actor_data)
-    }
-  end
-
-  def basic_actor_attributes(actor_data)
-    {
-      username: actor_data['preferredUsername'],
-      domain: URI.parse(actor_data['id']).host,
-      display_name: decode_actor_display_name(actor_data),
-      note: decode_actor_note(actor_data),
-      ap_id: actor_data['id'],
-      local: false
-    }
-  end
-
-  def activitypub_urls(actor_data)
-    {
-      inbox_url: actor_data['inbox'],
-      outbox_url: actor_data['outbox'],
-      followers_url: actor_data['followers'],
-      following_url: actor_data['following'],
-      public_key: actor_data.dig('publicKey', 'publicKeyPem')
-    }
-  end
-
-  def actor_metadata(actor_data)
-    {
-      actor_type: ActorFetcher.actor_type_of(actor_data['type']) || 'Person',
-      discoverable: actor_data['discoverable'],
-      manually_approves_followers: actor_data['manuallyApprovesFollowers'],
-      raw_data: actor_data.to_json,
-      fields: extract_fields_from_attachments(actor_data).to_json
-    }
+  # 文書から画像が消えていたら、取り込んであった画像も外す(Mastodonと同じ)
+  def remove_remote_image(actor, attachment_name)
+    attachment = actor.public_send(attachment_name)
+    attachment.purge if attachment.attached?
+  rescue StandardError => e
+    Rails.logger.warn "Failed to remove #{attachment_name} for actor #{actor.ap_id}: #{e.message}"
   end
 
   def attach_remote_image(actor, attachment_name, image_url)

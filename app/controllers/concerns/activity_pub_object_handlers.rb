@@ -6,7 +6,6 @@ module ActivityPubObjectHandlers
   extend ActiveSupport::Concern
   include ActivityPubVisibilityHelper
   include ActivityPubMediaHandler
-  include ActorAttachmentProcessing
   include EmojiTagProcessing
 
   private
@@ -16,6 +15,7 @@ module ActivityPubObjectHandlers
     Rails.logger.info '📝 Processing Update activity'
 
     object_data = @activity['object']
+    return head :accepted unless object_data.is_a?(Hash)
 
     # プロフィールの更新は、Personに限らずアカウントの5種類すべて(botのServiceやGroupなど。Mastodonと同じ)
     if ActorFetcher.actor_type?(object_data['type'])
@@ -27,51 +27,20 @@ module ActivityPubObjectHandlers
     head :accepted
   end
 
+  # 送り主自身のプロフィールの更新。保存する項目は、登録・取り直しと同じ(RemoteActorRecorder。
+  # MastodonもUpdateをProcessAccountServiceで処理する)。署名を確かめた本人からの文書なので、
+  # 鍵やinboxもここで入れ替わる。アバター・ヘッダー画像は、受信の処理の中では取りに行かず、ジョブで取り込む
   def update_actor_profile(object_data)
-    # オリジン検証: objectのidがsenderのap_idと一致することを確認
-    if object_data['id'].present? && object_data['id'] != @sender.ap_id
-      Rails.logger.warn "⚠️ Update actor profile rejected: object id #{object_data['id']} does not match sender #{@sender.ap_id}"
+    if object_data['id'] != @sender.ap_id
+      Rails.logger.warn "⚠️ Update actor profile rejected: object id #{object_data['id'].inspect} does not match sender #{@sender.ap_id}"
       return
     end
 
-    update_attrs = {
-      display_name: decode_actor_display_name(object_data),
-      note: decode_actor_note(object_data),
-      raw_data: object_data.to_json
-    }
-
-    # fieldsが存在する場合は更新（エンティティデコード付き）
-    if object_data['attachment'].is_a?(Array)
-      fields = object_data['attachment'].filter_map do |attachment|
-        next unless attachment['type'] == 'PropertyValue'
-
-        {
-          'name' => decode_field_text(attachment['name']),
-          'value' => decode_field_text(attachment['value'])
-        }
-      end
-      update_attrs[:fields] = fields.to_json unless fields.empty?
-    end
-
-    # アカウントの種類(botの切り替えで Person と Service が入れ替わる。Mastodonと同じく反映する)
-    actor_type = ActorFetcher.actor_type_of(object_data['type'])
-    update_attrs[:actor_type] = actor_type if actor_type
-
-    # discoverable設定
-    update_attrs[:discoverable] = object_data['discoverable'] if object_data.key?('discoverable')
-
-    # manuallyApprovesFollowers設定
-    update_attrs[:manually_approves_followers] = object_data['manuallyApprovesFollowers'] if object_data.key?('manuallyApprovesFollowers')
-
-    @sender.update!(update_attrs)
-
-    # 表示名・自己紹介のカスタム絵文字を取り込む(画像を差し替えた絵文字のURLもここで新しくなる)
-    process_emoji_tags(object_data['tag'], domain: @sender.domain)
-
-    # アバター・ヘッダー画像は、受信の処理の中では取りに行かず、ジョブで取り込む
-    AttachRemoteActorImagesJob.perform_later(@sender.id)
-
+    RemoteActorRecorder.update!(@sender, object_data)
     Rails.logger.info "👤 Actor profile updated: #{@sender.username}"
+  rescue RemoteActorRecorder::Error => e
+    # 反映できない更新は記録して受け取りを終える(500を返すと、相手が同じ更新を送り直し続ける)
+    Rails.logger.warn "⚠️ Could not apply profile Update: #{e.message}"
   end
 
   def update_object_content(object_data)

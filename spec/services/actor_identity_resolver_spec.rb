@@ -97,7 +97,7 @@ RSpec.describe ActorIdentityResolver do
       verifier = HttpSignatureVerifier.new(method: 'POST', path: '/inbox', headers: {}, body: '')
       registered = register_meanwhile
 
-      result = verifier.send(:create_remote_actor, ap_id, actor_data, public_key)
+      result = verifier.send(:create_remote_actor, ap_id, actor_data)
 
       expect(result).to eq(registered)
     end

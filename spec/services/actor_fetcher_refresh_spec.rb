@@ -27,8 +27,6 @@ RSpec.describe ActorFetcher do
       # テスト用ドメインは名前解決できずSSRFチェックで弾かれるため無効化
       allow(fetcher).to receive(:validate_url_for_ssrf!).and_return(true)
       allow(ActivityPubHttpClient).to receive(:fetch_verified).with(actor.ap_id).and_return(actor_data)
-      # 画像の実ダウンロードは行わない
-      allow(fetcher).to receive(:reattach_remote_images)
     end
 
     it 'updates profile data and raw_data from the refetched document' do
@@ -39,9 +37,8 @@ RSpec.describe ActorFetcher do
       expect(JSON.parse(actor.raw_data).dig('icon', 'url')).to eq('https://remote.example.com/new-avatar.png')
     end
 
-    it 're-attaches remote images using the fresh data' do
-      expect(fetcher).to receive(:reattach_remote_images).with(actor)
-      fetcher.refresh(actor)
+    it 'queues a job that re-attaches remote images using the fresh data' do
+      expect { fetcher.refresh(actor) }.to have_enqueued_job(AttachRemoteActorImagesJob).with(actor.id)
     end
 
     it 'does not change identity fields (ap_id/username/domain)' do

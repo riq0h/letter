@@ -1,12 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'concerns/actor_attachment_processing'
-require_relative 'concerns/featured_collection_fetching'
-
 class HttpSignatureVerifier
-  include ActorAttachmentProcessing
-  include FeaturedCollectionFetching
-  include ActorIdentityResolver
   include SsrfProtection
   include Rfc9421SignatureVerification
   include SignatureTimeWindow
@@ -180,30 +174,15 @@ class HttpSignatureVerifier
     if actor
       actor.update!(public_key: public_key_data)
     else
-      create_remote_actor(actor_uri, response, public_key_data)
+      create_remote_actor(actor_uri, response)
     end
 
     parse_public_key(public_key_data)
   end
 
-  # actorドキュメントから公開鍵PEMを抽出する。
-  # 旧publicKey.publicKeyPemを優先し、無ければFEP-521aのassertionMethod(Multikey)から
-  # 復元する(publicKeyPemを廃止した実装への追従。RSA/Ed25519対応)
+  # 公開鍵の読み方は、アカウントの登録・更新と同じ(RemoteActorRecorder)
   def extract_public_key_pem(actor_data)
-    pem = actor_data.dig('publicKey', 'publicKeyPem')
-    return pem if pem.present?
-
-    methods = actor_data['assertionMethod']
-    methods = [methods] if methods.is_a?(Hash)
-    return nil unless methods.is_a?(Array)
-
-    methods.each do |m|
-      next unless m.is_a?(Hash) && m['type'] == 'Multikey'
-
-      key = MultikeyCodec.decode(m['publicKeyMultibase'])
-      return key.public_to_pem if key
-    end
-    nil
+    RemoteActorRecorder.public_key_pem(actor_data)
   end
 
   # アクターの文書を取りに行く。転送は各段のURLを確かめながら追い、文書のidと応答したURLが一致することを
@@ -223,40 +202,11 @@ class HttpSignatureVerifier
     data
   end
 
-  # リモートアクター作成
-  def create_remote_actor(actor_uri, actor_data, public_key_data)
-    uri = URI(actor_uri)
-    username = actor_data['preferredUsername'] || File.basename(uri.path)
-    domain = uri.host
-
-    attrs = {
-      ap_id: actor_uri,
-      username: username,
-      domain: domain,
-      display_name: decode_actor_display_name(actor_data),
-      note: decode_actor_note(actor_data),
-      actor_type: ActorFetcher.actor_type_of(actor_data['type']) || 'Person',
-      inbox_url: actor_data['inbox'],
-      outbox_url: actor_data['outbox'],
-      followers_url: actor_data['followers'],
-      following_url: actor_data['following'],
-      featured_url: extract_featured_url(actor_data['featured']),
-      public_key: public_key_data,
-      raw_data: actor_data.to_json,
-      fields: extract_fields_from_attachments(actor_data).to_json,
-      local: false
-    }
-
-    actor = Actor.create!(attrs)
-
-    # Featured Collection（ピン留め投稿）を取得
-    fetch_featured_collection_async(actor)
-
-    actor
-  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
-    resolved = resolve_actor_identity_conflict(actor_uri, username, domain, attrs)
-    return resolved if resolved
-
+  # 署名者を登録する。保存する項目は、ほかの経路と同じ(RemoteActorRecorder)。
+  # アバター・ヘッダーは、ここでは取り込まない(表示のときに元のURLを使い、必要になれば取り込む)
+  def create_remote_actor(actor_uri, actor_data)
+    RemoteActorRecorder.create!(actor_data, uri: actor_uri)
+  rescue RemoteActorRecorder::Error => e
     raise ActivityPub::SignatureError, "Actor creation failed: #{e.message}"
   end
 

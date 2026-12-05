@@ -25,6 +25,7 @@ RSpec.describe ActivityPubObjectHandlers do
       'id' => sender.ap_id,
       'type' => 'Person',
       'name' => 'alice :mastodon:',
+      'inbox' => sender.inbox_url,
       'tag' => [{ 'type' => 'Emoji', 'name' => ':mastodon:', 'icon' => { 'type' => 'Image', 'url' => new_url } }]
     }
   end

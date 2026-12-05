@@ -14,6 +14,7 @@ RSpec.describe 'Profile updates that change the avatar and header', type: :reque
   end
   let(:update) do
     person = { 'id' => remote.ap_id, 'type' => 'Person', 'name' => 'New name', 'preferredUsername' => remote.username,
+               'inbox' => remote.inbox_url,
                'icon' => { 'type' => 'Image', 'url' => 'https://remote.example.com/media/new-avatar.png' },
                'image' => { 'type' => 'Image', 'url' => 'https://remote.example.com/media/new-header.png' } }
     { '@context' => 'https://www.w3.org/ns/activitystreams', 'id' => "#{remote.ap_id}#updates/1", 'type' => 'Update',

@@ -5,7 +5,6 @@ require_relative '../../controllers/concerns/activity_pub_visibility_helper'
 
 module Search
   class RemoteResolverService
-    include ActorAttachmentProcessing
     include ActivityPubMediaHandler
     include ActivityPubVisibilityHelper
     include ActivityPubHelper
@@ -137,35 +136,11 @@ module Search
       return existing_actor if existing_actor
       return nil unless ActorFetcher.actor_type?(data['type'])
 
-      # ActorFetcherを使用してemoji処理も含めて作成
       actor_fetcher = ActorFetcher.new
       actor_fetcher.create_actor_from_data(data['id'], data)
     rescue StandardError => e
       Rails.logger.error "アクター作成エラー: #{e.message}"
       nil
-    end
-
-    def create_actor_record(data, username, domain)
-      Actor.create!(
-        username: username,
-        domain: domain,
-        display_name: data['name'],
-        note: data['summary'],
-        ap_id: data['id'],
-        inbox_url: data['inbox'],
-        outbox_url: data['outbox'],
-        followers_url: data['followers'],
-        following_url: data['following'],
-        featured_url: extract_featured_url(data['featured']),
-        public_key: data.dig('publicKey', 'publicKeyPem'),
-        local: false,
-        locked: data['manuallyApprovesFollowers'] || false,
-        bot: data['type'] == 'Service',
-        discoverable: data['discoverable'] || false,
-        raw_data: data.to_json,
-        fields: extract_fields_from_attachments(data).to_json,
-        actor_type: data['type']
-      )
     end
 
     def create_remote_object(data, is_pinned_only: false)
