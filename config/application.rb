@@ -1,10 +1,11 @@
 require_relative 'boot'
 
-# 環境変数の明示的な読み込み
-if File.exist?(File.expand_path('../.env', __dir__))
-  require 'dotenv'
-  Dotenv.load(File.expand_path('../.env', __dir__))
-end
+# 環境変数の明示的な読み込み。.envを読めないとき(コンテナの中から、ホストのほかのユーザだけが
+# 読める.envを見ている場合)は、composeのenv_fileなどで渡された環境変数だけで動く。
+# dotenvはRailsより先に読み込むので、dotenv-railsのRailtie(.envを無条件に開く)は入らない
+env_file = File.expand_path('../.env', __dir__)
+require 'dotenv'
+Dotenv.load(env_file) if File.readable?(env_file)
 
 require 'rails'
 # Pick the frameworks you want:

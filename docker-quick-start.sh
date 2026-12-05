@@ -94,6 +94,8 @@ if [ ! -f ".env" ]; then
         vapid_public_key=""
     fi
     
+    # .envは秘密の値(SECRET_KEY_BASE・VAPIDの秘密鍵)を持つので、所有者だけが読める形で作る
+    (umask 077 && : > .env)
     cat > .env << EOF
 # ========================================
 # 重要設定
@@ -147,6 +149,7 @@ SECRET_KEY_BASE=$secret_key_base
 PORT=$port
 EOF
     
+    chmod 600 .env
     echo "OK: 環境ファイルが作成されました: .env"
     
     if [ "$rails_env" == "production" ] && [ -z "$secret_key_base" ]; then

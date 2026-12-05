@@ -43,8 +43,14 @@ warn() {
 	echo -e "${YELLOW}[警告]${NC} $1"
 }
 
+# バックアップにはデータベース(アカウントの秘密鍵・アクセストークン)と.envが入る。
+# 作るファイルとディレクトリは、実行したユーザだけが読める形にする
+umask 077
+
 # ディレクトリ作成
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+find "$BACKUP_DIR" -maxdepth 1 -type f -name "letter_backup_*.tar.gz" -exec chmod 600 {} +
 
 # エラーハンドリング
 trap 'error "バックアップが失敗しました (行: $LINENO)"; exit 1' ERR

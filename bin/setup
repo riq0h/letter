@@ -98,7 +98,10 @@ FileUtils.chdir APP_ROOT do
     # S3_ALIAS_HOST=
   ENV
 
-  if File.exist?(".env")
+  if File.exist?(".env") && !File.readable?(".env")
+    # ホストのほかのユーザだけが読める.env(600)をコンテナの中から見ている。値は環境変数で渡されている
+    print_info ".envファイルはこのユーザからは読めません。渡されている環境変数を使います"
+  elsif File.exist?(".env")
     print_success ".envファイルが存在します"
     
     # 必須項目のチェック
@@ -120,7 +123,7 @@ FileUtils.chdir APP_ROOT do
     end
   else
     print_warning ".envファイルが見つかりません。デフォルト設定で作成します"
-    File.write(".env", env_template)
+    File.write(".env", env_template, perm: 0o600)
     print_success ".envファイルを作成しました（#{rails_env}環境用のデフォルト設定）"
     print_info "設定内容:"
     print_info "  - ACTIVITYPUB_DOMAIN: #{domain}"
@@ -372,7 +375,7 @@ FileUtils.chdir APP_ROOT do
   unless ARGV.include?("--skip-server")
     # 7. 環境変数の読み込み
     print_info "7. 環境変数の読み込み..."
-    if File.exist?("bin/load_env.sh")
+    if File.exist?("bin/load_env.sh") && File.readable?(".env")
       env_vars = {}
       File.readlines(".env").each do |line|
         line = line.strip

@@ -68,3 +68,5 @@ DOCKER.md
 /backup/
 /test.sh
 /following_accounts.csv
+**/*.local.sh
+/cookies.txt

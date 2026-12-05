@@ -9,7 +9,7 @@ require 'json'
 require 'time'
 require 'net/http'
 require 'uri'
-require 'tempfile'
+require 'tmpdir'
 
 APP_ROOT = File.expand_path('..', __dir__)
 
@@ -109,9 +109,11 @@ def show_menu
   puts ''
 end
 
-# 環境変数読み込み
+# 環境変数読み込み。.envを読めないとき(コンテナの中から、ホストのほかのユーザだけが読める.envを
+# 見ている場合など)は、このプロセスに渡されている環境変数を使う
 def load_env_vars
   return {} unless File.exist?('.env')
+  return ENV.to_h unless File.readable?('.env')
 
   env_vars = {}
   File.readlines('.env').each do |line|
@@ -124,16 +126,39 @@ def load_env_vars
   env_vars
 end
 
+# rails runnerに渡す環境変数。.envの値は子プロセスの環境として渡し、コマンドラインには並べない
+# (コマンドラインは同じホストのほかのユーザからpsで読める)
+def rails_child_env
+  env = { 'RAILS_ENV' => ENV['RAILS_ENV'] || 'development' }
+  load_env_vars.each do |key, value|
+    next unless key.match?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
+
+    env[key] = value.sub(/\A(["'])(.*)\1\z/, '\2')
+  end
+  env
+end
+
+# Railsの中でコードを実行し、出力と終了状態を返す。コードと値(PARAMS)は、実行するユーザだけが
+# 読める一時ディレクトリのファイルで渡し、終わったら消す。値をコードの文字列に埋め込まない
+def rails_runner(code, params: nil, env: {}, merge_stderr: true)
+  Dir.mktmpdir('letter_manager') do |dir|
+    if params
+      params_file = File.join(dir, 'params.json')
+      File.write(params_file, JSON.dump(params), perm: 0o600)
+      code = "require 'json'\nPARAMS = JSON.parse(File.read(#{params_file.inspect}))\n#{code}"
+    end
+
+    script = File.join(dir, 'script.rb')
+    File.write(script, code, perm: 0o600)
+
+    output = IO.popen(rails_child_env.merge(env), ['bin/rails', 'runner', script],
+                      err: merge_stderr ? %i[child out] : File::NULL, &:read)
+    [output.to_s, $CHILD_STATUS]
+  end
+end
+
 def run_rails_command(code)
-  env_vars = load_env_vars
-  rails_env = ENV['RAILS_ENV'] || 'development'
-  env_string = env_vars.map { |k, v| "#{k}=#{v}" }.join(' ')
-
-  temp_file = "/tmp/rails_temp_#{Random.rand(10_000)}.rb"
-  File.write(temp_file, code)
-
-  result = `RAILS_ENV=#{rails_env} #{env_string} bin/rails runner "#{temp_file}" 2>&1`
-  FileUtils.rm_f(temp_file)
+  result, = rails_runner(code)
 
   # ActivityPub メッセージをフィルタリング
   filtered_lines = result.strip.lines.reject do |line|
@@ -141,35 +166,19 @@ def run_rails_command(code)
       line.strip.empty?
   end
   filtered_lines.join.strip
-ensure
-  FileUtils.rm_f(temp_file)
 end
 
 def run_rails_command_with_params(code, params = {})
-  env_vars = load_env_vars
-  rails_env = ENV['RAILS_ENV'] || 'development'
-  env_string = env_vars.map { |k, v| "#{k}=#{v}" }.join(' ')
-
-  temp_file = "/tmp/rails_temp_#{Random.rand(10_000)}.rb"
-  params_file = "/tmp/rails_params_#{Random.rand(10_000)}.json"
-
-  File.write(params_file, JSON.dump(params))
-
-  full_code = <<~RUBY
-    require 'json'
-    PARAMS = JSON.parse(File.read('#{params_file}'))
-    #{code}
-  RUBY
-
-  File.write(temp_file, full_code)
-
-  result = `RAILS_ENV=#{rails_env} #{env_string} bin/rails runner "#{temp_file}" 2>/dev/null`
-
-  [temp_file, params_file].each { |f| FileUtils.rm_f(f) }
-
+  result, = rails_runner(code, params: params, merge_stderr: false)
   result
-ensure
-  [temp_file, params_file].each { |f| FileUtils.rm_f(f) }
+end
+
+def local_actor_exists?(username)
+  result = run_rails_command_with_params(
+    "puts Actor.exists?(username: PARAMS['username'], local: true) ? 'exists' : 'not_found'",
+    { 'username' => username }
+  )
+  result.lines.map(&:strip).include?('exists')
 end
 
 # a. セットアップ
@@ -280,7 +289,7 @@ def setup_new_installation
     end
   else
     print_warning '.envファイルが見つかりません。テンプレートを作成します'
-    File.write('.env', env_template)
+    File.write('.env', env_template, perm: 0o600)
     print_info '.envファイルを作成しました'
 
     # VAPIDキーを自動生成
@@ -715,7 +724,7 @@ def switch_domain
 
   update_code = <<~RUBY
     begin
-      new_base_url = "#{new_protocol}://#{new_domain}"
+      new_base_url = PARAMS['new_base_url']
       local_actors = Actor.where(local: true)
 
       if local_actors.any?
@@ -748,14 +757,13 @@ def switch_domain
     end
   RUBY
 
-  env_string = "ACTIVITYPUB_DOMAIN='#{new_domain}' ACTIVITYPUB_PROTOCOL='#{new_protocol}'"
-  rails_env = ENV['RAILS_ENV'] || 'development'
   print_info 'データベース更新処理を実行中... (完了までしばらくお待ちください)'
-  
+
   # データベース更新実行
-  update_command = "RAILS_ENV=#{rails_env} #{env_string} bin/rails runner \"#{update_code}\""
-  result = `#{update_command} 2>&1`
-  exit_code = $?.exitstatus
+  result, status = rails_runner(update_code,
+                                params: { 'new_base_url' => "#{new_protocol}://#{new_domain}" },
+                                env: { 'ACTIVITYPUB_DOMAIN' => new_domain, 'ACTIVITYPUB_PROTOCOL' => new_protocol })
+  exit_code = status.exitstatus
   
   # 結果の表示と検証
   puts result unless result.empty?
@@ -921,15 +929,7 @@ def create_account
     end
 
     # ユーザ名重複チェック
-    check_code = "puts Actor.exists?(username: '#{username}', local: true) ? 'exists' : 'available'"
-    result = run_rails_command(check_code)
-    filtered_lines = result.strip.lines.reject do |line|
-      line.strip.start_with?('ActivityPub configured') ||
-        line.strip.empty?
-    end
-    existing_check = filtered_lines[0]&.strip
-
-    if existing_check == 'exists'
+    if local_actor_exists?(username)
       print_error "ユーザ名 '#{username}' は既に存在します"
       next
     end
@@ -940,12 +940,12 @@ def create_account
 
   # パスワードを取得
   loop do
-    password = safe_gets('パスワード (6文字以上): ')
+    password = safe_gets('パスワード (8文字以上): ')
 
     return unless password
 
-    if password.length < 6
-      print_error 'パスワードは6文字以上である必要があります'
+    if password.length < 8
+      print_error 'パスワードは8文字以上である必要があります'
       next
     end
 
@@ -1050,27 +1050,19 @@ def change_password
   return if username.nil? || username.empty?
 
   # ユーザ存在チェック
-  check_code = "puts Actor.exists?(username: '#{username}', local: true) ? 'exists' : 'not_found'"
-  result = run_rails_command(check_code)
-  filtered_lines = result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
-  end
-  check_result = filtered_lines[0]&.strip
-
-  if check_result != 'exists'
+  unless local_actor_exists?(username)
     print_error "ユーザ '#{username}' が見つかりません"
     return
   end
 
   # 新しいパスワードを取得
   loop do
-    new_password = safe_gets('新しいパスワード (6文字以上): ')
+    new_password = safe_gets('新しいパスワード (8文字以上): ')
 
     return unless new_password
 
-    if new_password.length < 6
-      print_error 'パスワードは6文字以上である必要があります'
+    if new_password.length < 8
+      print_error 'パスワードは8文字以上である必要があります'
       next
     end
 
@@ -1122,6 +1114,8 @@ def change_password
     case status
     when 'success'
       print_success detail
+      print_info 'Web(/login)のログインはすべて終了しました。新しいパスワードでログインし直してください'
+      revoke_app_access(username)
     when 'not_found'
       print_error 'ユーザが見つかりません'
     when 'error'
@@ -1131,6 +1125,30 @@ def change_password
     end
 
     return
+  end
+end
+
+# アプリの連携(アクセストークン)をまとめて失効させる。トークンの漏えいを疑ってパスワードを変えた
+# ときは、ここで失効させないと、漏れたトークンは使えるまま残る
+def revoke_app_access(username)
+  puts ''
+  print_info '連携中のアプリのアクセストークンは、まだ有効です'
+  print_info '失効させると、すべてのアプリでログインし直しが必要になります'
+  answer = safe_gets('すべてのアクセストークンを失効させますか？ (y/N): ')
+  return unless answer && answer.downcase == 'y'
+
+  revoke_code = <<~RUBY
+    actor = Actor.find_by(username: PARAMS['username'], local: true)
+    puts "revoked|\#{actor.revoke_access!}" if actor
+  RUBY
+
+  result = run_rails_command_with_params(revoke_code, { 'username' => username })
+  line = result.lines.map(&:strip).find { |l| l.start_with?('revoked|') }
+
+  if line
+    print_success "#{line.split('|', 2).last}件のアクセストークンを失効させ、プッシュ通知の購読を削除しました"
+  else
+    print_error 'アクセストークンの失効に失敗しました'
   end
 end
 
@@ -1224,6 +1242,7 @@ def perform_account_deletion(identifier)
 
       # パラメータ化されたクエリで依存レコードを削除
       delete_tables = {
+        'web_sessions' => 'actor_id',
         'web_push_subscriptions' => 'actor_id',
         'bookmarks' => 'actor_id',
         'favourites' => 'actor_id',
@@ -1307,10 +1326,10 @@ def delete_account_by_identifier(identifier)
   account_info_code = <<~RUBY
     begin
       # IDまたはユーザ名でアクターを検索
-      if '#{identifier}'.match?(/^\\d+$/)
-        actor = Actor.find_by(id: '#{identifier}')
+      if PARAMS['identifier'].match?(/^\\d+$/)
+        actor = Actor.find_by(id: PARAMS['identifier'])
       else
-        actor = Actor.find_by(username: '#{identifier}', local: true)
+        actor = Actor.find_by(username: PARAMS['identifier'], local: true)
       end
     #{'  '}
       unless actor
@@ -1340,7 +1359,7 @@ def delete_account_by_identifier(identifier)
     end
   RUBY
 
-  info_result = run_rails_command(account_info_code)
+  info_result = run_rails_command_with_params(account_info_code, { 'identifier' => identifier.to_s })
   info_lines = info_result.strip.lines.reject do |line|
     line.strip.start_with?('ActivityPub configured') ||
       line.strip.empty?
@@ -1531,10 +1550,7 @@ def create_oauth_token
     end
 
     # ユーザ存在チェック
-    user_check_code = "puts Actor.exists?(username: '#{username}', local: true) ? 'exists' : 'not_found'"
-    user_check = run_rails_command(user_check_code).strip
-
-    if user_check == 'not_found'
+    unless local_actor_exists?(username)
       print_error "ユーザ '#{username}' が見つかりません"
       print_info '既存のローカルユーザを確認してください'
       puts ''
@@ -1564,7 +1580,7 @@ def create_oauth_token
 
   # トークン生成
   token_code = <<~RUBY
-    username = '#{@token_username}'
+    username = PARAMS['username']
 
     begin
       actor = Actor.find_by(username: username, local: true)
@@ -1626,7 +1642,7 @@ def create_oauth_token
     end
   RUBY
 
-  result = run_rails_command(token_code)
+  result = run_rails_command_with_params(token_code, { 'username' => @token_username })
   puts ''
 
   # 結果解析
@@ -1703,45 +1719,14 @@ def generate_vapid_keys
   puts ''
 
   begin
-    # opensslコマンドを使用してVAPIDキーを生成
+    # P-256の鍵を作り、PEMをBase64(改行なし)にして.envに書ける1行にする。
+    # 読む側(WebPushDelivery・VapidKeyHelper)はBase64を解いたPEMを鍵として読む
     print_info '1. 秘密鍵を生成中...'
+    private_key = OpenSSL::PKey::EC.generate('prime256v1')
+    private_key_b64 = Base64.strict_encode64(private_key.to_pem)
 
-    # 一時ファイル名
-    private_key_file = "/tmp/vapid_private_key_#{Random.rand(10_000)}.pem"
-    public_key_file = "/tmp/vapid_public_key_#{Random.rand(10_000)}.pem"
-
-    # 秘密鍵を生成 (P-256楕円曲線)
-    raise '秘密鍵の生成に失敗しました' unless system("openssl ecparam -genkey -name prime256v1 -noout -out #{private_key_file} 2>/dev/null")
-
-    # 公開鍵を生成
     print_info '2. 公開鍵を生成中...'
-    raise '公開鍵の生成に失敗しました' unless system("openssl ec -in #{private_key_file} -pubout -out #{public_key_file} 2>/dev/null")
-
-    # Base64エンコード（URLセーフ）でキーを抽出
-    print_info '3. キーをBase64エンコード中...'
-
-    # Rubyの標準ライブラリを使用してより確実にキーを抽出
-    require 'openssl'
-
-    # PEMファイルから秘密鍵を読み込み
-    private_key_pem = File.read(private_key_file)
-    private_key = OpenSSL::PKey::EC.new(private_key_pem)
-
-    # 秘密鍵のバイナリデータを取得（32バイト）
-    private_key_bn = private_key.private_key
-    private_key_bytes = private_key_bn.to_s(2).rjust(32, "\x00")
-    private_key_b64 = Base64.urlsafe_encode64(private_key_bytes).delete('=')
-
-    # 公開鍵のバイナリデータを取得（64バイト、0x04プレフィックスを除く）
-    public_key_point = private_key.public_key
-    public_key_bytes = public_key_point.to_bn.to_s(2)[1..] # 最初の0x04バイトを除去
-    public_key_b64 = Base64.urlsafe_encode64(public_key_bytes).delete('=')
-
-    # 一時ファイルを削除
-    FileUtils.rm_f(private_key_file)
-    FileUtils.rm_f(public_key_file)
-
-    raise 'キーの抽出に失敗しました' if private_key_b64.empty? || public_key_b64.empty?
+    public_key_b64 = Base64.strict_encode64(private_key.public_to_pem)
 
     puts ''
     print_header '生成されたVAPIDキーペア'
@@ -1762,7 +1747,8 @@ def generate_vapid_keys
 
       if response && response.downcase == 'y'
         # バックアップを作成
-        FileUtils.cp('.env', '.env.backup')
+        File.write('.env.backup', File.read('.env'), perm: 0o600)
+        File.chmod(0o600, '.env.backup')
         print_info '.envファイルのバックアップを作成しました: .env.backup'
 
         # 既存のVAPIDキーを削除して新しいキーを追加
@@ -1790,11 +1776,6 @@ def generate_vapid_keys
   rescue StandardError => e
     print_error "VAPIDキー生成に失敗しました: #{e.message}"
     print_info "詳細: #{e.backtrace.first}" if e.backtrace
-
-    # 一時ファイルをクリーンアップ
-    [private_key_file, public_key_file].each do |file|
-      File.delete(file) if file && File.exist?(file)
-    end
   end
 end
 
@@ -2514,15 +2495,15 @@ def process_follow_list(csv_path, actor)
     
     follow_code = <<~RUBY
       begin
-        actor = Actor.find(#{actor.id})
-        follow_result = actor.follow!('#{account_address.gsub("'", "\\'")}')
+        actor = Actor.find(PARAMS['actor_id'])
+        follow_result = actor.follow!(PARAMS['account'])
         puts follow_result ? 'SUCCESS' : 'ERROR:Follow failed'
       rescue => e
         puts "EXCEPTION:\\\#{e.message}"
       end
     RUBY
     
-    result = run_rails_command(follow_code)
+    result = run_rails_command_with_params(follow_code, { 'actor_id' => actor.id, 'account' => account_address })
     filtered_result = result.strip.lines.reject do |line|
       line.strip.start_with?('ActivityPub configured') || line.strip.empty?
     end.first&.strip

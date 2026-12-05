@@ -149,3 +149,10 @@ npm-debug.log*
 /backup/
 /test.sh
 /following_accounts.csv
+# 手元だけで使うスクリプト、curlのCookie(curl -c cookies.txt でセッションのCookieが書かれる)
+*.local.sh
+/cookies.txt
+# マイグレーションから作られるスキーマの書き出し
+/db/structure.sql
+/db/queue_structure.sql
+/db/cache_structure.sql

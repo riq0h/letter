@@ -193,8 +193,11 @@ main() {
     # ファイル権限を修正（bin/setupが作成するファイルのみ）
     chmod 755 . 2>/dev/null || true
     mkdir -p config storage tmp/pids log 2>/dev/null || true
-    touch .env .env.template config/cache.yml config/queue.yml 2>/dev/null || true
-    chmod 644 .env .env.template config/cache.yml config/queue.yml 2>/dev/null || true
+    # .envは秘密の値(SECRET_KEY_BASE・VAPIDの秘密鍵など)を持つ。無ければ所有者だけが読める形で作り、
+    # あるものの権限は変えない
+    [ -e .env ] || (umask 077 && touch .env) 2>/dev/null || true
+    touch .env.template config/cache.yml config/queue.yml 2>/dev/null || true
+    chmod 644 .env.template config/cache.yml config/queue.yml 2>/dev/null || true
     
     # bundlerの環境を設定
     export BUNDLE_GEMFILE=/app/Gemfile
