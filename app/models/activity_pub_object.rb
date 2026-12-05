@@ -233,10 +233,16 @@ class ActivityPubObject < ApplicationRecord
   end
 
   # FEP-7888: この投稿が属する会話のcontext URI。
-  # ルートがローカルなら自前のコレクションURL、リモートならルートが宣言したcontextを継承
+  # ルートがローカルなら自前のコレクションURL、リモートならルートが宣言したcontextを継承。
+  # 辿り着いたローカルの投稿がまだ返信なら(返信先が手元に無いなど)、会話の始まりが分からないので出さない。
+  # 自分の投稿を始まりとする別の会話として宣言すると、contextで会話をまとめる実装では別のスレッドになる
   def fep7888_context_uri
     root = thread_root
-    return "#{Rails.application.config.activitypub.base_url}/contexts/#{root.id}" if root.local?
+    if root.local?
+      return nil if root.reply?
+
+      return "#{Rails.application.config.activitypub.base_url}/contexts/#{root.id}"
+    end
 
     ctx = begin
       JSON.parse(root.raw_data || '{}')['context']

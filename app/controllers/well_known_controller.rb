@@ -36,12 +36,14 @@ class WellKnownController < ApplicationController
 
   private
 
+  # acct:ユーザ名@ドメイン(acct: は省いてもよい)か、アカウントのURL。どちらも大文字小文字を区別しない
+  # (MastodonのWebfingerResourceと同じ)
   def find_actor_by_resource(resource)
     case resource
-    when /^acct:/
-      find_actor_by_acct(resource)
-    when /^http/
+    when /\Ahttps?:\/\//i
       find_actor_by_url(resource)
+    when /@/
+      find_actor_by_acct(resource)
     end
   end
 
@@ -49,7 +51,7 @@ class WellKnownController < ApplicationController
     username, domain = parse_acct_resource(resource)
     return nil unless domain_matches?(domain)
 
-    Actor.find_by(username: username, local: true)
+    find_local_actor(username)
   end
 
   def parse_acct_resource(resource)
@@ -57,47 +59,52 @@ class WellKnownController < ApplicationController
     identifier ? [identifier.username, identifier.domain] : []
   end
 
+  # アカウントのURL(/users/ユーザ名 か /@ユーザ名)。読めないURLは見つからないものとして扱う
   def find_actor_by_url(resource)
     uri = URI.parse(resource)
     return nil unless host_matches?(uri.host)
 
-    extract_actor_from_path(uri.path) || Actor.find_by(ap_id: resource, local: true)
+    username = uri.path.to_s[/\A\/(?:users\/|@)([A-Za-z0-9_.-]+)\/?\z/, 1]
+    username && find_local_actor(username)
+  rescue URI::InvalidURIError
+    nil
+  end
+
+  def find_local_actor(username)
+    return nil if username.blank?
+
+    Actor.local.find_by(username: username) || Actor.local.where('LOWER(username) = ?', username.downcase).first
   end
 
   def domain_matches?(domain)
+    return false if domain.blank?
+
     request_domain = request&.host
     config_domain = Rails.application.config.activitypub.domain
-    domain == request_domain || domain == config_domain
+    [request_domain, config_domain].compact.any? { |candidate| candidate.casecmp?(domain) }
   end
 
   def host_matches?(host)
+    return false if host.blank?
+
     request_host = request&.host
     config_host = Rails.application.config.activitypub.domain.split(':').first
-    host == request_host || host == config_host
-  end
-
-  def extract_actor_from_path(path)
-    return nil unless path =~ /^\/@(\w+)$/
-
-    username = ::Regexp.last_match(1)
-    Actor.find_by(username: username, local: true)
+    [request_host, config_host].compact.any? { |candidate| candidate.casecmp?(host) }
   end
 
   def build_webfinger_response(actor)
     domain = Rails.application.config.activitypub.domain
     actor_url = "#{base_url}/users/#{actor.username}"
-    profile_url = "#{base_url}/users/#{actor.username}"
+    # Webのプロフィールのページ(Mastodonと同じく、aliasesとprofile-pageにはこのURLを載せる)
+    profile_url = "#{base_url}/@#{actor.username}"
     subject = "acct:#{actor.username}@#{domain}"
-
-    # ログでドメイン設定を確認
-    Rails.logger.info "WebFinger: domain=#{domain}, base_url=#{base_url}"
 
     {
       subject: subject,
       aliases: [
-        actor_url,
-        profile_url
-      ].compact,
+        profile_url,
+        actor_url
+      ],
       properties: {
         'http://schema.org/name' => actor.display_name || actor.username,
         'http://ostatus.org/schema/1.0/domain' => domain
@@ -118,17 +125,22 @@ class WellKnownController < ApplicationController
           type: 'text/html',
           href: profile_url
         },
-        {
-          rel: 'http://ostatus.org/schema/1.0/subscribe',
-          template: "#{base_url}/authorize_interaction?uri={uri}"
-        },
+        # 他サーバからのフォローを受けるページ(http://ostatus.org/schema/1.0/subscribe)は持たないので、載せない。
+        # 載せると、他サーバの「フォロー」の画面からこちらの存在しないページへ案内されてしまう
         {
           rel: 'http://webfinger.net/rel/avatar',
-          type: 'image/png',
+          type: avatar_content_type(actor),
           href: actor.avatar_url
         }.compact_blank
       ].compact
     }
+  end
+
+  # 保存したアバターの形式。アバターが無いときに出す既定の画像はPNG
+  def avatar_content_type(actor)
+    return 'image/png' unless actor.avatar.attached?
+
+    actor.avatar.blob&.content_type.presence
   end
 
   def build_host_meta_response

@@ -6,14 +6,17 @@ module ActivityBuilders
       @activity = activity
     end
 
+    # 宛先(to)は、活動(Create)と投票(Note)の両方に投票の作者を入れる(MastodonのActivityPub::VoteSerializerと同じ)
     def build
       vote_data = parse_vote_data
+      poll_author = target_actor_ap_id
 
       {
         '@context' => Rails.application.config.activitypub.context_url,
         'id' => @activity.ap_id,
         'type' => 'Create',
         'actor' => @activity.actor.ap_id,
+        'to' => poll_author,
         'published' => @activity.published_at.iso8601,
         'object' => {
           'type' => 'Note',
@@ -21,7 +24,7 @@ module ActivityBuilders
           'attributedTo' => @activity.actor.ap_id,
           'name' => vote_data['vote_name'],
           'inReplyTo' => @activity.target_ap_id,
-          'to' => target_actor_ap_id
+          'to' => poll_author
         }
       }
     end

@@ -6,6 +6,13 @@
 class SendQuoteRequestJob < ApplicationJob
   class DeliveryFailed < StandardError; end
 
+  # 埋め込む投稿で使う語(投稿の文書のcontext)に、QuoteRequestを足したもの
+  CONTEXT = [
+    'https://www.w3.org/ns/activitystreams',
+    ActivityPubObjectSerializer::POST_CONTEXT.grep(Hash).reduce({}, :merge)
+                                             .merge('QuoteRequest' => 'https://w3id.org/fep/044f#QuoteRequest')
+  ].freeze
+
   queue_as :default
 
   # 相手サーバが応答しない・5xxなどの一時的な失敗は、間を空けて送り直す
@@ -27,14 +34,16 @@ class SendQuoteRequestJob < ApplicationJob
 
   private
 
+  # 引用した投稿(instrument)は、文書ごと埋め込む(MastodonのQuoteRequestSerializerの allow_post_inlining と同じ)。
+  # フォロワー限定の投稿は相手のサーバから取りに来られないので、埋め込まないと相手が承認できない
   def payload(quote_post)
     {
-      '@context' => ProcessQuoteRequestJob::CONTEXT,
+      '@context' => CONTEXT,
       'id' => quote_post.quote_request_ap_id,
       'type' => 'QuoteRequest',
       'actor' => quote_post.actor.ap_id,
       'object' => quote_post.quoted_object.ap_id,
-      'instrument' => quote_post.object.ap_id
+      'instrument' => ActivityPubObjectSerializer.new(quote_post.object).to_activitypub.except('@context')
     }
   end
 end

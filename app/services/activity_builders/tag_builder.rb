@@ -38,7 +38,8 @@ module ActivityBuilders
       @object.tags.map do |tag|
         {
           'type' => 'Hashtag',
-          'href' => "#{Rails.application.config.activitypub.base_url}/tags/#{tag.name}",
+          # 本文のタグのリンクと同じく、名前はURLに使える形にして入れる(日本語のタグなど)
+          'href' => "#{Rails.application.config.activitypub.base_url}/tags/#{ERB::Util.url_encode(tag.name)}",
           'name' => "##{tag.display_name || tag.name}"
         }
       end
