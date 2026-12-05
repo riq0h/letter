@@ -8,6 +8,7 @@ module ActivityPubFollowHandlers
   # Follow Activity処理
   def handle_follow_activity
     Rails.logger.info '👥 Processing Follow request'
+    return head(:accepted) unless addressed_to_target_actor?
 
     existing_follow = find_existing_follow
 
@@ -40,6 +41,17 @@ module ActivityPubFollowHandlers
       actor: @sender,
       target_actor: @target_actor
     )
+  end
+
+  # Follow・Blockの相手(object)が、このinboxで扱うこちらのユーザ(@target_actor)か。個人のinboxでは
+  # URLのユーザ、共有inboxでは object から求めたアカウントが @target_actor になる。Mastodonも object の
+  # アカウントを相手にし、こちらのユーザでなければ何もしない
+  def addressed_to_target_actor?
+    object_uri = ActivityPubOrigin.value_or_id(@activity['object'])
+    return true if @target_actor&.local? && object_uri.present? && object_uri == @target_actor.ap_id
+
+    Rails.logger.info "⏭️ Ignored #{@activity['type']} for #{object_uri.inspect} (not #{@target_actor&.ap_id.inspect})"
+    false
   end
 
   def create_follow_request

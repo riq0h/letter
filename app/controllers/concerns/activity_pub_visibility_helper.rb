@@ -7,6 +7,18 @@ module ActivityPubVisibilityHelper
   # Fedify製のサーバ(Hollo等)は as:Public で送ってくる。Mastodonも3つとも公開として扱う
   PUBLIC_COLLECTION_URIS = %w[https://www.w3.org/ns/activitystreams#Public as:Public Public].freeze
 
+  # Createで届いた投稿(object)。投稿に宛先(to・cc)が書かれていなければ、活動(Create)の宛先を使う
+  # (MastodonのActivityPub::Parser::StatusParser#audience_to・audience_cc と同じ)
+  def self.with_activity_audience(activity)
+    object_data = activity['object']
+    return object_data unless object_data.is_a?(Hash)
+
+    missing = %w[to cc].select { |key| object_data[key].nil? && !activity[key].nil? }
+    return object_data if missing.empty?
+
+    object_data.merge(missing.index_with { |key| activity[key] })
+  end
+
   private
 
   def determine_visibility(object_data)

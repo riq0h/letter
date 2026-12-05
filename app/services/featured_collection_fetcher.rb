@@ -58,6 +58,19 @@ class FeaturedCollectionFetcher
     object if object && object.actor_id == actor.id && !object.direct?
   end
 
+  # 受信した Add のピン留めを1件加える(Mastodon の ActivityPub::Activity::Add と同じ)。
+  # まだ無い投稿はここで取りに行くので、手元に無い投稿ではジョブ(FetchPinnedStatusJob)から呼ぶ
+  def add_pin(actor, uri)
+    object = resolve_pinned_status(actor, uri)
+    return if object.nil? || PinnedStatus.exists?(actor: actor, object: object)
+
+    PinnedStatus.create!(actor: actor, object: object, position: PinnedStatus.next_position_for(actor))
+    Rails.logger.info "📌 Pinned status added: #{actor.username}@#{actor.domain} pinned #{object.ap_id}"
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    # 同じピン留めが同時に記録された
+    nil
+  end
+
   private
 
   def fetched_cache_key(actor)

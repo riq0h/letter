@@ -44,9 +44,11 @@ class CreateActivityOrganizer
   def call
     Rails.logger.info '📝 Processing Create activity'
 
-    object_data = @activity['object']
+    object_data = ActivityPubVisibilityHelper.with_activity_audience(@activity)
 
     return failure('Invalid object in Create activity') unless valid_create_object?(object_data)
+    # 削除が先に届いていた投稿は作らない(MastodonのActivityPub::Activity::Create と同じ)
+    return success(nil) if DeleteArrivedFirst.recorded?(@sender, object_data['id'])
     # 投稿のidは送信者と同じホストでなければならない(他サーバのidを先取り・かたる投稿の排除。
     # Mastodonも同じ確認をしている)
     return failure('Object id is not on the sender host') unless object_on_sender_host?(object_data)

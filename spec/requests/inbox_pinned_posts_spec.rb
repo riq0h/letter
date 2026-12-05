@@ -4,6 +4,8 @@ require 'rails_helper'
 
 # 他サーバから届くピン留めの追加・解除(featured コレクションへの Add・Remove)
 RSpec.describe 'Pinned posts from other servers', type: :request do
+  include ActiveJob::TestHelper
+
   let(:sender) do
     create(:actor, :remote, username: 'alice', ap_id: 'https://remote.example.com/users/alice',
                             featured_url: 'https://remote.example.com/users/alice/collections/featured')
@@ -87,9 +89,34 @@ RSpec.describe 'Pinned posts from other servers', type: :request do
       allow_any_instance_of(ActorFetcher).to receive(:validate_url_for_ssrf!).and_return(true)
 
       expect { deliver('Add', note_uri) }.not_to have_enqueued_job(UpdatePinPostsJob)
+      perform_enqueued_jobs(only: FetchPinnedStatusJob)
 
       expect(response).to have_http_status(:accepted)
       expect(Actor.exists?(ap_id: other_uri)).to be(false)
+      expect(pinned_notes).to be_empty
+    end
+
+    it 'fetches an unknown post of the sender in a job, not while receiving, and pins it' do
+      note_uri = "#{sender.ap_id}/statuses/9"
+      allow(ActivityPubHttpClient).to receive(:fetch_verified).with(note_uri).and_return(
+        'id' => note_uri, 'type' => 'Note', 'attributedTo' => sender.ap_id, 'content' => 'x',
+        'published' => Time.current.iso8601, 'to' => ['https://www.w3.org/ns/activitystreams#Public']
+      )
+
+      expect { deliver('Add', note_uri) }.to have_enqueued_job(FetchPinnedStatusJob).with(sender.id, note_uri)
+      expect(response).to have_http_status(:accepted)
+      expect(ActivityPubHttpClient).not_to have_received(:fetch_verified)
+      expect(pinned_notes).to be_empty
+
+      perform_enqueued_jobs(only: FetchPinnedStatusJob)
+
+      expect(pinned_notes.map(&:ap_id)).to eq([note_uri])
+    end
+
+    it 'does not fetch a post on another server' do
+      expect { deliver('Add', 'https://elsewhere.example/statuses/1') }.not_to have_enqueued_job(FetchPinnedStatusJob)
+
+      expect(response).to have_http_status(:accepted)
       expect(pinned_notes).to be_empty
     end
   end

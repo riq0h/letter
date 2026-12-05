@@ -33,6 +33,11 @@ module ActivityPubAnnounceHandlers
   end
 
   def create_or_update_announce(target_object)
+    unless announceable?(target_object)
+      Rails.logger.info "📢 Ignored Announce of a post outside its audience: #{target_object.ap_id} by #{@sender.ap_id}"
+      return
+    end
+
     if target_object.actor.local?
       # 自分の投稿へのAnnounce → フル処理（通知+Activityレコード+フィード）
       return if announce_already_exists?(target_object)
@@ -121,6 +126,13 @@ module ActivityPubAnnounceHandlers
   def handle_followed_actor_reblog(_object_ap_id)
     # リモートフェッチが必要なのでバックグラウンドジョブに委譲（スレッドブロック防止）
     ReblogFetchJob.perform_later(@activity, @sender.id)
+  end
+
+  # ブーストを受け付けるのは、公開・未収載の投稿と、ブーストした本人の投稿だけ
+  # (MastodonのActivityPub::Activity::Announce#announceable?と同じ)。フォロワー限定やDMのブーストを
+  # 受け付けると、宛先の外の人のブーストが記録され、通知とブースト数に出てしまう
+  def announceable?(target_object)
+    target_object.actor_id == @sender.id || target_object.publicly_accessible?
   end
 
   def followed_sender?

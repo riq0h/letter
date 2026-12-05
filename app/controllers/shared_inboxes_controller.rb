@@ -61,11 +61,11 @@ class SharedInboxesController < ApplicationController
   def extract_target_actor_uri
     case @activity['type']
     when 'Follow', 'Block'
-      @activity['object']
+      ActivityPubOrigin.value_or_id(@activity['object'])
     when 'Accept', 'Reject'
       # Accept/Rejectの場合、objectの中のFollowのobjectが対象アクター
       follow_activity = @activity['object']
-      follow_activity.is_a?(Hash) ? follow_activity['object'] : nil
+      follow_activity.is_a?(Hash) ? ActivityPubOrigin.value_or_id(follow_activity['object']) : nil
     end
   end
 

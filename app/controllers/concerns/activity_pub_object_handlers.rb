@@ -136,13 +136,18 @@ module ActivityPubObjectHandlers
     return handle_quote_authorization_revoked(object_id) if revoked_quote_authorization?(object_id)
 
     object = ActivityPubObject.find_by(ap_id: object_id)
+    # 投稿より先に削除が届いても、後から届いたCreateで投稿を作らないよう覚えておく
+    DeleteArrivedFirst.record!(@sender, object_id) if ActivityPubOrigin.same_host?(object_id, @sender.ap_id)
 
     if authorized_to_delete?(object)
       HomeFeedManager.remove_by_object(object.id)
       object.destroy!
       Rails.logger.info "🗑️ Object deleted: #{object_id}"
+    elsif object
+      Rails.logger.warn "⚠️ Delete of #{object_id} by #{@sender.ap_id}, who is not its author"
     else
-      Rails.logger.warn "⚠️ Object not found or unauthorized: #{object_id}"
+      # 持っていない投稿の削除は珍しくない(削除をフォロワーのサーバへ広く送る実装が多い)
+      Rails.logger.debug { "🗑️ Delete of an object we do not have: #{object_id}" }
     end
 
     head :accepted

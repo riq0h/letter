@@ -13,7 +13,7 @@ module ActivityPubHandlers
   def handle_block_activity
     Rails.logger.info '🚫 Processing Block activity'
 
-    return head :accepted unless @target_actor&.local?
+    return head :accepted unless addressed_to_target_actor?
 
     existing_block = Block.find_by(
       actor: @sender,

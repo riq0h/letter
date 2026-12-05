@@ -13,12 +13,17 @@ class ReblogFetchJob < ApplicationJob
     return unless object_ap_id
 
     target_object = find_or_fetch_target(object_ap_id)
-    return unless target_object
+    return unless target_object && announceable?(target_object)
 
     create_lightweight_reblog(target_object)
   end
 
   private
+
+  # 公開・未収載の投稿と、ブーストした本人の投稿だけ(MastodonのActivityPub::Activity::Announce#announceable?と同じ)
+  def announceable?(target_object)
+    target_object.actor_id == @sender.id || target_object.publicly_accessible?
+  end
 
   def extract_object_ap_id
     object = @activity['object']

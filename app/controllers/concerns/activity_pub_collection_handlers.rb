@@ -6,17 +6,19 @@ module ActivityPubCollectionHandlers
   private
 
   # Add Activity処理（ピン留め）
-  # 送り主本人の投稿だけをピン留めにする(Mastodonと同じ)。他人の投稿の作者のアクターは作らない
+  # 送り主本人の投稿だけをピン留めにする(Mastodonと同じ)。他人の投稿の作者のアクターは作らない。
+  # 手元に無い投稿は、受信の処理の中では取りに行かず(その間、受信のスレッドが塞がるため)、ジョブで取り込む
   def handle_add_activity
     return head(:accepted) unless featured_collection_target?
 
     object_ap_id = extract_activity_object_id(@activity['object'])
     return head(:accepted) unless object_ap_id
 
-    object = FeaturedCollectionFetcher.new.resolve_pinned_status(@sender, object_ap_id)
-    return head(:accepted) unless object
-
-    create_pinned_status(@sender, object)
+    if ActivityPubObject.exists?(ap_id: object_ap_id)
+      FeaturedCollectionFetcher.new.add_pin(@sender, object_ap_id)
+    elsif ActivityPubOrigin.same_host?(object_ap_id, @sender.ap_id)
+      FetchPinnedStatusJob.perform_later(@sender.id, object_ap_id)
+    end
     head :accepted
   end
 
@@ -39,20 +41,6 @@ module ActivityPubCollectionHandlers
   def featured_collection_target?
     target = ActivityPubOrigin.value_or_id(@activity['target'])
     target.present? && target == @sender.featured_url
-  end
-
-  def create_pinned_status(actor, object)
-    return if PinnedStatus.exists?(actor: actor, object: object)
-
-    PinnedStatus.create!(
-      actor: actor,
-      object: object,
-      position: PinnedStatus.next_position_for(actor)
-    )
-
-    Rails.logger.info "📌 Pinned status added: #{actor.username}@#{actor.domain} pinned #{object.ap_id}"
-  rescue StandardError => e
-    Rails.logger.error "Failed to create pinned status: #{e.message}"
   end
 
   def destroy_pinned_status(actor, object)
