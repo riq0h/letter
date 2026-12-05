@@ -120,8 +120,7 @@ module ActivityPubVerification
     Rails.logger.debug { "🔍 Verifying signature for actor: #{actor_uri}" }
 
     # keyIdを抽出して検証対象のアクターURIを決定
-    signature_header = request.headers['Signature']
-    key_id = extract_key_id_from_signature(signature_header)
+    key_id = signature_key_id
 
     return verify_relay_signature(key_id, actor_uri) if relay_activity?
 
@@ -227,18 +226,19 @@ module ActivityPubVerification
     return true if active_relays.any? { |relay| relay.actor_uri == @activity['actor'] }
 
     # 2. リレー経由の投稿（HTTP SignatureのkeyIdでリレーを判定）
-    signature_header = request.headers['Signature']
-    return false unless signature_header
-
-    key_id = extract_key_id_from_signature(signature_header)
+    key_id = signature_key_id
     return false unless key_id
 
     active_relays.any? { |relay| strict_relay_keyid_check(key_id, relay) }
   end
 
-  def extract_key_id_from_signature(signature_header)
-    match = signature_header.match(/keyId="([^"]*)"/)
-    match&.[](1)
+  # 署名に使われた鍵のID。RFC9421の署名(Signature-Inputヘッダがある)では、その keyid パラメータに書かれている。
+  # 旧draft形式では、Signatureヘッダの keyId に書かれている。検証(HttpSignatureVerifier)と同じ形式の判別をする
+  def signature_key_id
+    signature_input = request.headers['Signature-Input']
+    return signature_input[/;\s*keyid="([^"]*)"/, 1] if signature_input.present?
+
+    request.headers['Signature'].to_s[/keyId="([^"]*)"/, 1]
   end
 
   def strict_relay_keyid_check(key_id, relay)

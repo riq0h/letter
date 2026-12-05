@@ -73,6 +73,39 @@ RSpec.describe ActivityPubVerification, type: :controller do
       end
     end
 
+    context 'when an RFC9421 signature names the key of a forwarder' do
+      before do
+        request.headers['Signature-Input'] =
+          %(sig1=("@method" "@target-uri" "content-digest");created=#{Time.current.to_i};keyid="#{forwarder_uri}#main-key")
+        request.headers['Signature'] = 'sig1=:abc123:'
+        allow(verifier).to receive(:verify!).and_return(true)
+      end
+
+      it 'verifies the forwarder, not the actor, and marks the activity as forwarded' do
+        controller.send(:verify_signature)
+
+        expect(verifier).to have_received(:verify!).with(forwarder_uri)
+        expect(verifier).not_to have_received(:verify!).with(actor_uri)
+        expect(controller.instance_variable_get(:@forwarded_by)).to eq(forwarder_uri)
+      end
+    end
+
+    context 'when an RFC9421 signature names the key of the actor' do
+      before do
+        request.headers['Signature-Input'] =
+          %(sig1=("@method" "@target-uri" "content-digest");created=#{Time.current.to_i};keyid="#{actor_uri}#main-key")
+        request.headers['Signature'] = 'sig1=:abc123:'
+        allow(verifier).to receive(:verify!).and_return(true)
+      end
+
+      it 'verifies the actor' do
+        controller.send(:verify_signature)
+
+        expect(verifier).to have_received(:verify!).with(actor_uri)
+        expect(controller.instance_variable_get(:@forwarded_by)).to be_nil
+      end
+    end
+
     context 'when relay activity' do
       let(:relay_uri) { 'https://relay.example.com/actor' }
 
@@ -120,6 +153,35 @@ RSpec.describe ActivityPubVerification, type: :controller do
       assign_context(['https://example.com/unknown-context.jsonld'])
       controller.send(:check_json_ld_context)
       expect(Rails.logger).to have_received(:warn).with(/does not include ActivityStreams/)
+    end
+  end
+
+  describe '#relay_activity?' do
+    let(:relay_uri) { 'https://relay.example.com/actor' }
+
+    before do
+      Relay.create!(inbox_url: 'https://relay.example.com/inbox', actor_uri: relay_uri, state: 'accepted')
+      controller.instance_variable_set(:@activity, { 'type' => 'Announce', 'actor' => 'https://remote.example.com/users/alice' })
+    end
+
+    it 'recognises the relay by the keyid of an RFC9421 signature' do
+      request.headers['Signature-Input'] =
+        %(sig1=("@method" "@target-uri" "content-digest");created=#{Time.current.to_i};keyid="#{relay_uri}#main-key")
+      request.headers['Signature'] = 'sig1=:abc123:'
+
+      expect(controller.send(:relay_activity?)).to be true
+    end
+
+    it 'recognises the relay by the keyId of a draft signature' do
+      request.headers['Signature'] = format(signature_template, key_id: "#{relay_uri}#main-key")
+
+      expect(controller.send(:relay_activity?)).to be true
+    end
+
+    it 'does not take another signer for the relay' do
+      request.headers['Signature'] = format(signature_template, key_id: 'https://other.example.com/actor#main-key')
+
+      expect(controller.send(:relay_activity?)).to be false
     end
   end
 end
