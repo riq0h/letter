@@ -27,7 +27,7 @@ module Streaming
       return error(500, 'This server cannot take over the connection') unless @env['rack.hijack']
       return error(503, 'Too many connections') if Hub.instance.full?
 
-      Connection.new(@env, user: user, scopes: scopes, protocol: protocol_token).start
+      Connection.new(@env, user: user, token: token, protocol: protocol_token).start
       [-1, {}, []]
     end
 

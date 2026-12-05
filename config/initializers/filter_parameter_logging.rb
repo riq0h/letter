@@ -4,5 +4,8 @@
 # Use this to limit dissemination of sensitive information.
 # See the ActiveSupport::ParameterFilter documentation for supported notations and behaviors.
 Rails.application.config.filter_parameters += [
-  :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc
+  :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
+  # Web Pushの鍵(subscription[keys][auth]・[p256dh])と、OAuthの認可コード(code)。
+  # 上の部分一致には掛からないので、名前の完全一致で隠す
+  /\A(auth|p256dh|code)\z/
 ]

@@ -81,6 +81,9 @@ class Actor < ApplicationRecord
            dependent: :delete_all,
            inverse_of: false
 
+  # Web(/login)のログインの記録
+  has_many :web_sessions, dependent: :delete_all
+
   # バリデーション
   validates :username, presence: true, format: { with: /\A[a-zA-Z0-9_.-]+\z/ }
   validates :ap_id, presence: true, uniqueness: true, if: -> { !local? || !new_record? }
@@ -110,6 +113,19 @@ class Actor < ApplicationRecord
   before_save -> { self.outbox_url ||= '' }, unless: :local?
   before_create :set_admin_for_local_users, if: :local?
   after_update :distribute_profile_update, if: :should_distribute_profile_update?
+  # パスワードを変えたら、それまでのログインを終わらせる(MastodonのUser#change_password!と同じ)
+  after_update -> { web_sessions.delete_all }, if: :saved_change_to_password_digest?
+
+  # すべてのアプリの連携を終わらせる。認可コードとアクセストークンを失効させ、そのトークンの
+  # プッシュ通知の購読を消す(MastodonのUser#revoke_access!と同じ)。開いているストリーミングの
+  # 接続はStreaming::Hubが切る。失効させたトークンの数を返す
+  def revoke_access!
+    now = Time.current
+    access_grants.where(revoked_at: nil).update_all(revoked_at: now)
+    revoked = access_tokens.where(revoked_at: nil).update_all(revoked_at: now)
+    WebPushSubscription.where(access_token_id: access_tokens.select(:id)).delete_all
+    revoked
+  end
 
   def setting(key)
     preferences[key.to_s]

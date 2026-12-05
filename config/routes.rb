@@ -40,7 +40,7 @@ Rails.application.routes.draw do
 
   # OAuth 2.0 Routes
   use_doorkeeper do
-    controllers tokens: 'oauth/tokens'
+    controllers tokens: 'oauth/tokens', authorized_applications: 'oauth/authorized_applications'
   end
 
   # ================================

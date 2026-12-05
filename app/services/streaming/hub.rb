@@ -8,6 +8,9 @@ module Streaming
     # Listeners::TTLより十分短くする
     MARK_INTERVAL = 20
     TRIM_INTERVAL = 60
+    # 失効したトークンの接続を切るまでの間隔。失効はほかのプロセス(別のPumaワーカー・管理ツール)でも
+    # 起きるので、接続を持つプロセスがトークンを確かめ直す
+    TOKEN_CHECK_INTERVAL = 5
     BATCH_SIZE = 200
     MAX_SESSIONS = 50
 
@@ -81,6 +84,21 @@ module Streaming
       end
     end
 
+    # トークンが失効した(取り消された・期限が切れた・消された)接続を切る。Mastodonは失効のときに
+    # そのトークンのストリーミングを切る(AccessTokenExtension#push_to_streaming_api)
+    def close_revoked_sessions
+      current = sessions.select(&:access_token_id)
+      return if current.empty?
+
+      usable = Doorkeeper::AccessToken.where(id: current.map(&:access_token_id).uniq).select(&:accessible?).map(&:id)
+      current.each do |session|
+        next if usable.include?(session.access_token_id)
+
+        Rails.logger.info "📡 Closing streaming connection of revoked token #{session.access_token_id}"
+        session.close
+      end
+    end
+
     def stop
       @stopped = true
     end
@@ -124,6 +142,7 @@ module Streaming
 
     def tick
       Rails.application.executor.wrap do
+        close_revoked_sessions if due?(:tokens, TOKEN_CHECK_INTERVAL)
         dispatch_pending
         mark_listeners if due?(:mark, MARK_INTERVAL)
         StreamingEvent.trim if due?(:trim, TRIM_INTERVAL)

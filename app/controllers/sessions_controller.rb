@@ -80,11 +80,13 @@ class SessionsController < ApplicationController
     return_to = session[:return_to]
     reset_session
     session[:current_user_id] = actor.id
-    session[:logged_in_at] = Time.current
+    session[:web_session_id] = WebSession.activate(actor)
     session[:return_to] = return_to if return_to
   end
 
+  # ログインの記録を消すので、このCookieの複製も使えなくなる(Mastodonと同じ)
   def logout_user
+    WebSession.deactivate(session[:web_session_id])
     reset_session
   end
 

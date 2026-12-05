@@ -27,6 +27,7 @@ class HttpSignatureVerifier
 
     signature_params = parse_signature_header
     return false unless signature_params
+    return false unless signature_strong_enough?(signature_params)
     return false unless validate_date_header(signature_params)
     return false unless verify_digest_header
 
@@ -71,15 +72,37 @@ class HttpSignatureVerifier
     actor.created_at < 24.hours.ago
   end
 
+  # 署名が守っている範囲の確認(MastodonのSignedRequest::HttpSignature#verify_signature_strength!と同じ)。
+  # 時刻(dateか(created))、宛先((request-target)かdigest)、GETならhost、POSTならdigestが
+  # 署名の対象に入っていなければ受け付けない。入っていないものは、署名を保ったまま差し替えられる
+  def signature_strong_enough?(signature_params)
+    signed = signed_header_names(signature_params)
+    reason = if !signed.intersect?(%w[date (created)])
+               'the Date header or (created) pseudo-header must be signed'
+             elsif !signed.intersect?(%w[(request-target) digest])
+               'the Digest header or (request-target) pseudo-header must be signed'
+             elsif method == 'GET' && signed.exclude?('host')
+               'the Host header must be signed for a GET request'
+             elsif method == 'POST' && signed.exclude?('digest')
+               'the Digest header must be signed for a POST request'
+             end
+    return true unless reason
+
+    Rails.logger.warn "🔐 Signature rejected: #{reason} (headers: #{signature_params['headers']})"
+    false
+  end
+
   # 署名の有効期間(Mastodonと同じ規則をやや寛容な数値で、SignatureTimeWindow参照)。
-  # hs2019で(created)/(expires)パラメータがあればそれを、無ければDateヘッダを作成時刻とする
+  # 作成時刻には署名の対象になっている値を使う。(created)/(expires)が署名されていればそのパラメータを、
+  # そうでなければDateヘッダを見る
   def validate_date_header(signature_params = {})
-    created_at = if signature_params['created'].present?
+    signed = signed_header_names(signature_params)
+    created_at = if signed.include?('(created)') && signature_params['created'].present?
                    Time.at(signature_params['created'].to_i).utc
                  elsif (date_header = find_header_value('date'))
                    Time.httpdate(date_header).utc
                  end
-    expires_at = (Time.at(signature_params['expires'].to_i).utc if signature_params['expires'].present?)
+    expires_at = (Time.at(signature_params['expires'].to_i).utc if signed.include?('(expires)') && signature_params['expires'].present?)
 
     signature_time_window_valid?(created_at, expires_at)
   rescue ArgumentError
@@ -98,9 +121,16 @@ class HttpSignatureVerifier
         return false
       end
 
-      # SHA-256=base64(sha256(body)) 形式を検証
-      expected_digest = "SHA-256=#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(body))}"
-      unless ActiveSupport::SecurityUtils.secure_compare(digest_header, expected_digest)
+      # 「SHA-256=値」を探す。複数のアルゴリズムが「,」で並んでいてもよく、アルゴリズム名の
+      # 大文字小文字は問わない(Mastodonと同じ)
+      offered = digest_header.to_s.split(',').to_h { |part| part.strip.split('=', 2).then { |name, value| [name.to_s.downcase, value.to_s] } }
+      unless offered.key?('sha-256')
+        Rails.logger.warn "Digest header has no SHA-256 value (offered: #{offered.keys.join(', ')})"
+        return false
+      end
+
+      expected_digest = Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(body))
+      unless ActiveSupport::SecurityUtils.secure_compare(offered['sha-256'], expected_digest)
         Rails.logger.warn 'Digest header does not match request body'
         return false
       end
@@ -110,6 +140,10 @@ class HttpSignatureVerifier
   end
 
   private
+
+  def signed_header_names(signature_params)
+    signature_params['headers'].to_s.downcase.split
+  end
 
   # Signature header解析
   def parse_signature_header

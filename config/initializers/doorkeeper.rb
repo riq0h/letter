@@ -6,10 +6,8 @@ Doorkeeper.configure do
   orm :active_record
 
   resource_owner_authenticator do
-    user = if session[:current_user_id]
-             Actor.find_by(id: session[:current_user_id], local: true)
-           end
-    
+    user = WebSession.actor_for(session)
+
     unless user
       # OAuth認証中であることを示すためにreturn_toに現在のURLを保存
       session[:return_to] = request.original_url

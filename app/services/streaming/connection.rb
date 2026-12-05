@@ -15,7 +15,7 @@ module Streaming
     # websocket-driverが使う
     attr_reader :env, :url
 
-    def initialize(env, user:, scopes:, protocol:, hub: Hub.instance)
+    def initialize(env, user:, token:, protocol:, hub: Hub.instance)
       @env = env
       @url = "wss://#{env['HTTP_HOST']}#{env['PATH_INFO']}"
       @user = user
@@ -24,7 +24,8 @@ module Streaming
       @outbox = Thread::Queue.new
       @monitor = Monitor.new
       @closed = false
-      @session = Session.new(user: user, scopes: scopes, transport: self, on_change: -> { hub.subscriptions_changed })
+      @session = Session.new(user: user, scopes: token.scopes.to_a, transport: self, access_token_id: token.id,
+                             on_change: -> { hub.subscriptions_changed })
     end
 
     def start

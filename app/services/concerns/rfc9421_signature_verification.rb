@@ -22,6 +22,7 @@ module Rfc9421SignatureVerification
       Rails.logger.warn "🔐 RFC9421 rejected: unparsable Signature-Input #{find_header_value('signature-input').to_s[0, 200].inspect}"
       return false
     end
+    return false unless rfc9421_strong_enough?(input)
     return false unless rfc9421_times_valid?(input)
     return false unless supported_rfc9421_alg?(input)
     return false unless verify_content_digest
@@ -85,6 +86,25 @@ module Rfc9421SignatureVerification
     return nil if header.blank?
 
     header[/#{Regexp.escape(label)}=:([A-Za-z0-9+\/=]+):/, 1]
+  end
+
+  # 署名が守っている範囲の確認(MastodonのSignedRequest::HttpMessageSignature#verify_signature_strength!
+  # にあたる)。createdパラメータが無い署名は、有効期間を判定できないので受け付けない。メソッドと宛先、
+  # POSTなら本文のダイジェストが署名の対象に入っていなければ受け付けない。
+  # 宛先は@target-uriのほか、@path・@request-targetでもよい
+  def rfc9421_strong_enough?(input)
+    components = input[:components]
+    reason = if input[:created].nil?
+               'the created parameter must be present'
+             elsif components.exclude?('@method') || !components.intersect?(%w[@target-uri @path @request-target])
+               'the @method and @target-uri derived components must be signed'
+             elsif method == 'POST' && components.exclude?('content-digest')
+               'the Content-Digest header must be signed for a POST request'
+             end
+    return true unless reason
+
+    Rails.logger.warn "🔐 RFC9421 rejected: #{reason} (components: #{components.join(' ')})"
+    false
   end
 
   def rfc9421_times_valid?(input)

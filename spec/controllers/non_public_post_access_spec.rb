@@ -27,6 +27,7 @@ RSpec.describe 'Non-public post access' do # rubocop:disable RSpec/DescribeClass
 
     it 'shows a DM page to its author without public caching' do
       session[:current_user_id] = owner.id
+      session[:web_session_id] = WebSession.activate(owner)
 
       get :show_html, params: { username: owner.username, id: direct_post.id }
 
@@ -36,6 +37,7 @@ RSpec.describe 'Non-public post access' do # rubocop:disable RSpec/DescribeClass
 
     it 'never renders the publicly cached embed for non-public posts, even for the author' do
       session[:current_user_id] = owner.id
+      session[:web_session_id] = WebSession.activate(owner)
 
       get :embed, params: { username: owner.username, id: direct_post.id }
 

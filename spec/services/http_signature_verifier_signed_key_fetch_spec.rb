@@ -47,7 +47,8 @@ RSpec.describe HttpSignatureVerifier do
 
   it 'treats a key that cannot be fetched as a failed verification, not as an error of this server' do
     allow(verifier).to receive_messages(parse_signature_header: { 'keyId' => "#{actor_uri}#main-key" },
-                                        validate_date_header: true, verify_digest_header: true)
+                                        signature_strong_enough?: true, validate_date_header: true,
+                                        verify_digest_header: true)
     allow(http).to receive(:request).and_return(response(404))
     allow(Rails.logger).to receive(:warn)
     allow(Rails.logger).to receive(:error)

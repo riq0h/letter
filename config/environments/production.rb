@@ -1,6 +1,7 @@
 require "active_support/core_ext/integer/time"
 require_relative "../../lib/persistent_logger"
 require_relative "../../lib/trusted_proxy_list"
+require_relative "../../lib/host_allowlist"
 
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
@@ -107,12 +108,10 @@ Rails.application.configure do
     'Permissions-Policy' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
   }
 
-  # Enable DNS rebinding protection and other `Host` header attacks.
-  # config.hosts = [
-  #   "example.com",     # Allow requests from example.com
-  #   /.*\.example\.com/ # Allow requests from subdomains like `www.example.com`
-  # ]
-  #
-  # Skip DNS rebinding protection for the default health check endpoint.
-  # config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
+  # 受け付けるHostヘッダを、このサーバのドメインに限る(Mastodonのconfig/initializers/1_hosts.rbと同じ)。
+  # ページングのLinkヘッダやog:urlなどはリクエストのHostから作るので、ほかのHostは403で断る。
+  # 別名でも受けるときは、ALTERNATE_DOMAINSに「,」区切りで並べる
+  config.hosts.concat(HostAllowlist.hosts)
+  # コンテナの中からのヘルスチェック(Hostはlocalhost)は確かめない
+  config.host_authorization = { exclude: ->(request) { HostAllowlist.excluded?(request) } }
 end

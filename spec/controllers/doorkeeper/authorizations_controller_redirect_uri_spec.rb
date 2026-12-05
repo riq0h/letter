@@ -16,7 +16,10 @@ RSpec.describe Doorkeeper::AuthorizationsController, type: :controller do
       response_mode: 'form_post', scope: 'read' }
   end
 
-  before { session[:current_user_id] = owner.id }
+  before do
+    session[:current_user_id] = owner.id
+    session[:web_session_id] = WebSession.activate(owner)
+  end
 
   context 'when the registered redirect_uri is javascript:' do
     before { application.update_column(:redirect_uri, 'javascript://app.example/%0Aalert(1)') }

@@ -15,10 +15,11 @@ module Streaming
       'conversation' => %w[direct]
     }.freeze
 
-    attr_reader :user
+    attr_reader :user, :access_token_id
 
-    def initialize(user:, scopes:, transport:, on_change: nil)
+    def initialize(user:, scopes:, transport:, access_token_id: nil, on_change: nil)
       @user = user
+      @access_token_id = access_token_id
       @scopes = scopes
       @transport = transport
       @on_change = on_change
@@ -60,6 +61,9 @@ module Streaming
         @transport.send_text({ stream: subscription.name, event: name, payload: payload }.to_json)
       end
     end
+
+    # 接続を切る(トークンが失効したときにHubが呼ぶ)
+    delegate :close, to: :@transport
 
     private
 

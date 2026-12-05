@@ -30,7 +30,7 @@ class ApplicationController < ActionController::Base
     if defined?(@current_user)
       @current_user
     else
-      @current_user = Actor.find_by(id: session[:current_user_id], local: true)
+      @current_user = WebSession.actor_for(session)
     end
   end
 
