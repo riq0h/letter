@@ -9,15 +9,8 @@ class MediaAttachmentCreationService
     @processing_status = processing_status
   end
 
-  # 許可されるMIMEタイプ
-  ALLOWED_IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp image/heic image/heif image/avif].freeze
-  ALLOWED_VIDEO_TYPES = %w[video/mp4 video/webm video/quicktime video/ogg].freeze
-  ALLOWED_AUDIO_TYPES = %w[audio/mpeg audio/ogg audio/wav audio/flac audio/aac audio/mp4].freeze
-  ALLOWED_MIME_TYPES = (ALLOWED_IMAGE_TYPES + ALLOWED_VIDEO_TYPES + ALLOWED_AUDIO_TYPES).freeze
-
-  # ファイルサイズ制限（MediaAttachmentモデルの定数を参照）
-  MAX_IMAGE_SIZE = MediaAttachment::MAX_IMAGE_SIZE
-  MAX_VIDEO_SIZE = MediaAttachment::MAX_VIDEO_SIZE
+  # 受け付ける形式と大きさの上限は、MediaAttachmentモデルの検証と同じものを使う
+  ALLOWED_MIME_TYPES = MediaAttachment::UPLOADABLE_MIME_TYPES
 
   # 画像と動画は、メタデータを取り除いて書き出し直したファイルを保存する。
   # 幅・高さ・blurhashは、保存するファイル(回転を済ませたもの)から求める
@@ -56,7 +49,7 @@ class MediaAttachmentCreationService
     raise ArgumentError, "File type not allowed: #{effective_type}" unless ALLOWED_MIME_TYPES.include?(effective_type)
 
     # ファイルサイズ制限
-    max_size = effective_type.start_with?('video/') ? MAX_VIDEO_SIZE : MAX_IMAGE_SIZE
+    max_size = MediaAttachment.max_size_for(MediaTypeDetector.determine(effective_type))
     return unless file.size > max_size
 
     raise ArgumentError, "File too large: #{file.size} bytes (max: #{max_size} bytes)"

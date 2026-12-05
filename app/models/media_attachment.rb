@@ -12,12 +12,27 @@ class MediaAttachment < ApplicationRecord
   AUDIO_FORMATS = %w[mp3 ogg wav flac m4a].freeze
   DOCUMENT_FORMATS = %w[pdf txt doc docx].freeze
 
-  # MIMEサブタイプとファイル拡張子のマッピング（一致しない場合）
-  MIME_SUBTYPE_ALIASES = {
-    'quicktime' => 'mov',
-    'x-msvideo' => 'avi',
-    'mpeg' => 'mp3',
-    'x-flac' => 'flac'
+  # 画像・動画・音声として扱う形式(MIMEタイプ)。アップロードで受け付ける形式も、他サーバの添付を
+  # どの種類として扱うかも、この一覧で決める。動画と音声は、Mastodonの VIDEO_MIME_TYPES・AUDIO_MIME_TYPES と同じ
+  # (Mastodonが音声に含めている video/x-ms-asf は除く)。audio/opus は Opus の音声の名前で、ファイルの判定が
+  # この名前になったときも受け付けるために足している(Mastodonは Opus を audio/ogg として受け付ける)
+  IMAGE_MIME_TYPES = %w[image/jpeg image/png image/gif image/webp image/heic image/heif image/avif].freeze
+  VIDEO_MIME_TYPES = %w[video/mp4 video/webm video/quicktime video/ogg].freeze
+  AUDIO_MIME_TYPES = %w[
+    audio/wave audio/wav audio/x-wav audio/x-pn-wave audio/vnd.wave audio/ogg audio/vorbis audio/mpeg audio/mp3
+    audio/webm audio/flac audio/aac audio/m4a audio/x-m4a audio/mp4 audio/3gpp audio/opus
+  ].freeze
+  UPLOADABLE_MIME_TYPES = (IMAGE_MIME_TYPES + VIDEO_MIME_TYPES + AUDIO_MIME_TYPES).freeze
+  # 他サーバの添付でだけ受け付ける書き方(正式でない名前と、アップロードでは受け付けない形式)
+  REMOTE_ONLY_MIME_TYPES = {
+    'image' => %w[image/jpg],
+    'video' => %w[video/mov video/avi video/x-msvideo],
+    'audio' => %w[audio/x-flac]
+  }.freeze
+  SUPPORTED_MIME_TYPES = {
+    'image' => (IMAGE_MIME_TYPES + REMOTE_ONLY_MIME_TYPES['image']).freeze,
+    'video' => (VIDEO_MIME_TYPES + REMOTE_ONLY_MIME_TYPES['video']).freeze,
+    'audio' => (AUDIO_MIME_TYPES + REMOTE_ONLY_MIME_TYPES['audio']).freeze
   }.freeze
 
   MAX_IMAGE_SIZE = 50.megabytes
@@ -27,6 +42,16 @@ class MediaAttachment < ApplicationRecord
 
   # 浮動小数点比較用の許容範囲
   FLOAT_TOLERANCE = 0.01
+
+  # その種類のファイルの大きさの上限
+  def self.max_size_for(media_type)
+    case media_type
+    when 'image' then MAX_IMAGE_SIZE
+    when 'video' then MAX_VIDEO_SIZE
+    when 'audio' then MAX_AUDIO_SIZE
+    else MAX_DOCUMENT_SIZE
+    end
+  end
 
   # === バリデーション ===
   validates :media_type, presence: true, inclusion: { in: MEDIA_TYPES }
@@ -95,8 +120,11 @@ class MediaAttachment < ApplicationRecord
 
   # 形式が、そのメディアの種類として扱えるものか
   def supported_format?
-    format = content_type.to_s.split(';').first.to_s.strip.downcase.split('/').last.to_s
-    valid_formats_for_media_type.include?(MIME_SUBTYPE_ALIASES.fetch(format, format))
+    mime_type = content_type.to_s.split(';').first.to_s.strip.downcase
+    supported = SUPPORTED_MIME_TYPES[media_type]
+    return supported.include?(mime_type) if supported
+
+    DOCUMENT_FORMATS.include?(mime_type.split('/').last.to_s)
   end
 
   # blurhashが単色の代替値のまま(相手サーバが送ってこなかった場合など)なら、
@@ -320,24 +348,11 @@ class MediaAttachment < ApplicationRecord
   end
 
   def validate_file_size_by_type
-    max_size = max_size_for_media_type
+    max_size = self.class.max_size_for(media_type)
 
     return unless file_size > max_size
 
     errors.add(:file_size, "is too large for #{media_type} files (max: #{max_size / 1.megabyte}MB)")
-  end
-
-  def max_size_for_media_type
-    case media_type
-    when 'image'
-      MAX_IMAGE_SIZE
-    when 'video'
-      MAX_VIDEO_SIZE
-    when 'audio'
-      MAX_AUDIO_SIZE
-    else
-      MAX_DOCUMENT_SIZE
-    end
   end
 
   # 相手サーバの添付は、扱えない形式でも捨てずにファイルとして残す(Mastodonが種類不明の添付として残すのと同じ)。
@@ -353,19 +368,6 @@ class MediaAttachment < ApplicationRecord
     return if remote_url.present? || supported_format?
 
     errors.add(:content_type, "#{content_type} is not supported for #{media_type} files")
-  end
-
-  def valid_formats_for_media_type
-    case media_type
-    when 'image'
-      IMAGE_FORMATS
-    when 'video'
-      VIDEO_FORMATS
-    when 'audio'
-      AUDIO_FORMATS
-    else
-      DOCUMENT_FORMATS
-    end
   end
 
   def generate_placeholder_blurhash
