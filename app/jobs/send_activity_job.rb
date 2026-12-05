@@ -5,7 +5,7 @@ class SendActivityJob < ApplicationJob
 
   queue_as :default
 
-  retry_on Net::OpenTimeout, Net::ReadTimeout, wait: :exponentially_longer, attempts: 3
+  retry_on Net::OpenTimeout, Net::ReadTimeout, wait: :polynomially_longer, attempts: 3
   discard_on ActiveRecord::RecordNotFound
 
   # 同時に配送するinbox数。応答しないサーバの待ち時間で全体が直列に積み上がらないよう並列化する

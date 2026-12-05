@@ -5,7 +5,8 @@ class SendFollowJob < ApplicationJob
 
   queue_as :default
 
-  # SolidQueueの重複制約エラーを回避するため、retry_onを使わない
+  # 送信に失敗したら、試行回数を引数に持たせた新しいジョブを30秒後に積む(3回まで)。
+  # 2回目の前に相手のアクター情報を取り直すため、retry_on ではなく自前で数えている
 
   def perform(follow, attempt = 1)
     follow_activity = build_follow_activity(follow)

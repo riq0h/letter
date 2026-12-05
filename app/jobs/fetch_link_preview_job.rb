@@ -8,7 +8,7 @@ class FetchLinkPreviewJob < ApplicationJob
   queue_as :default
 
   # リトライ設定: ネットワークエラーのみ再試行
-  retry_on Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, wait: :exponentially_longer, attempts: 3
+  retry_on Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, wait: :polynomially_longer, attempts: 3
 
   def perform(url, activity_pub_object_id = nil)
     Rails.logger.info "🔗 Fetching link preview for: #{url}"

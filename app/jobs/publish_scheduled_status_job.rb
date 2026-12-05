@@ -3,7 +3,7 @@
 class PublishScheduledStatusJob < ApplicationJob
   queue_as :default
 
-  retry_on StandardError, wait: :exponentially_longer, attempts: 3
+  retry_on StandardError, wait: :polynomially_longer, attempts: 3
 
   def perform(scheduled_status_id)
     scheduled_status = ScheduledStatus.find_by(id: scheduled_status_id)

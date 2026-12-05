@@ -5,7 +5,7 @@ class RemoteImageCacheJob < ApplicationJob
   queue_as :default
 
   # リトライ設定: ネットワークエラーのみ再試行
-  retry_on Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, wait: :exponentially_longer, attempts: 3
+  retry_on Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, wait: :polynomially_longer, attempts: 3
 
   def perform(media_attachment_id)
     media_attachment = MediaAttachment.find_by(id: media_attachment_id)
