@@ -30,13 +30,11 @@ class ActivityPubContentProcessor
     extract_hashtags
     process_links
 
-    if content.include?('<') && content.include?('>')
-      normalized_content = normalize_html_structure(content)
-      normalized_content = decode_html_entities(normalized_content)
-      linked_content = link_html(normalized_content)
-    else
-      linked_content = link_plain_text(strip_tags_to_plain_text(content))
-    end
+    linked_content = if html_content?
+                       link_html(normalized_html_content)
+                     else
+                       link_plain_text(strip_tags_to_plain_text(content))
+                     end
     # ActivityPub標準に従ってpタグで囲む
     wrapped_content = wrap_content_in_p(linked_content)
     object.update_column(:content, wrapped_content) if wrapped_content != content
@@ -126,22 +124,24 @@ class ActivityPubContentProcessor
     end
   end
 
+  # リンクにするのと同じ形にした本文から探す。付けるタグとリンクが食い違わないようにする
   def extract_hashtags
-    # ハッシュタグ抽出ロジック
-    return unless content.include?('#')
+    return unless content.match?(/[#＃]/)
 
-    # HTMLタグ内の#（href属性等）を除外してスキャン
-    text_for_scanning = if content.include?('<') && content.include?('>')
-                          content.gsub(/<[^>]+>/, '')
-                        else
-                          content
-                        end
+    tag_names = if html_content?
+                  HashtagExtractor.extract_hashtags_from_html(normalized_html_content)
+                else
+                  HashtagExtractor.extract_hashtags(strip_tags_to_plain_text(content))
+                end
+    tag_names.each { |tag_name| create_hashtag(tag_name) }
+  end
 
-    # HTML実体参照内の#を除外（&#39; → #39が誤検出されるのを防ぐ）
-    hashtag_pattern = /(?<!&)#([\w\u0080-\uFFFF][\w\u0080-\uFFFF-]*)/
-    text_for_scanning.scan(hashtag_pattern) do |tag_name|
-      create_hashtag(tag_name.first)
-    end
+  def html_content?
+    content.include?('<') && content.include?('>')
+  end
+
+  def normalized_html_content
+    decode_html_entities(normalize_html_structure(content))
   end
 
   def process_links

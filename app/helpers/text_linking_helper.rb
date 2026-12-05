@@ -5,15 +5,13 @@ module TextLinkingHelper
   # 全角＜＞もURLの区切りとして扱う。www.で始まるURLも対象にする
   URL_PATTERN = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
   MENTION_PATTERN = /@([a-zA-Z0-9_.-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
-  # 文字列の先頭(HTMLではタグやリンクの直後)か、空白の後の # だけをハッシュタグにする
-  HASHTAG_PATTERN = /(?<=\A|\s)#([\w\u0080-\uFFFF][\w\u0080-\uFFFF-]*)/
   # リンクにしてよいテキスト。リンクの内側と、中身がそのまま出力される要素の内側は除く
   LINKABLE_TEXT_XPATH = 'descendant-or-self::text()[not(ancestor::a or ancestor::script or ancestor::style or ancestor::textarea or ' \
                         'ancestor::title or ancestor::xmp or ancestor::iframe or ancestor::noembed or ' \
                         'ancestor::noframes or ancestor::noscript or ancestor::plaintext)]'
 
-  # リンクにした部分。テキストのままの部分(String)と区別する
-  LinkMarkup = Struct.new(:html)
+  # リンクにした部分。テキストのままの部分(String)と区別する。source はリンクにした元の文字列
+  LinkMarkup = Struct.new(:html, :source)
 
   def auto_link_urls(text)
     return ''.html_safe if text.blank?
@@ -144,12 +142,14 @@ module TextLinkingHelper
   end
 
   # テキストを、そのままの部分(String)とリンクにした部分(LinkMarkup)の並びに分ける。
-  # URL → メンション → ハッシュタグの順に、まだリンクになっていない部分だけを調べるので、
-  # URLの中の @user@host や # が別のリンクになることはない
-  def link_segments(text)
+  # URL → メンション → ハッシュタグの順に、まだリンクになっていない部分だけをリンクにするので、
+  # URLの中の @user@host や # が別のリンクになることはない。
+  # ハッシュタグは、投稿に付けるタグと同じく HashtagExtractor が文字列全体で見つけたもの(hashtags)を使う。
+  # 区切った断片の先頭(URL・メンションの直後)を行頭とみなさないため
+  def link_segments(text, hashtags = HashtagExtractor.extract_hashtags_with_indices(text))
     segments = split_link_segments([text], URL_PATTERN) { |match| url_link_markup(ERB::Util.html_escape(match[0])) }
     segments = split_link_segments(segments, MENTION_PATTERN) { |match| mention_link_markup(match[1], match[2]) }
-    split_link_segments(segments, HASHTAG_PATTERN) { |match| hashtag_link_markup(match[1]) }
+    split_hashtag_segments(segments, hashtags)
   end
 
   def split_link_segments(segments, pattern)
@@ -160,10 +160,49 @@ module TextLinkingHelper
       last = 0
       segment.scan(pattern) do
         match = Regexp.last_match
-        pieces << segment[last...match.begin(0)] << LinkMarkup.new(yield(match))
+        pieces << segment[last...match.begin(0)] << LinkMarkup.new(yield(match), match[0])
         last = match.end(0)
       end
       pieces << segment[last..]
+    end
+  end
+
+  # そのままの部分のうち、hashtags(文字列全体での位置)に収まるハッシュタグだけをリンクにする。
+  # URL・メンションのリンクと重なるものはリンクにしない
+  def split_hashtag_segments(segments, hashtags)
+    offset = 0
+    segments.flat_map do |segment|
+      if segment.is_a?(LinkMarkup)
+        offset += segment.source.length
+        next [segment]
+      end
+
+      first = offset
+      offset += segment.length
+      split_hashtags(segment, hashtags_within(hashtags, first, segment.length))
+    end
+  end
+
+  def split_hashtags(text, hashtags)
+    pieces = []
+    last = 0
+    hashtags.each do |hashtag|
+      from, to = hashtag[:indices]
+      pieces << text[last...from] << LinkMarkup.new(hashtag_link_markup(hashtag[:hashtag]), text[from...to])
+      last = to
+    end
+    pieces << text[last..]
+  end
+
+  # first から length 文字の範囲に収まるハッシュタグを、その範囲の中での位置にして返す
+  def hashtags_within(hashtags, first, length)
+    return [] if first.nil?
+
+    hashtags.filter_map do |hashtag|
+      from, to = hashtag[:indices]
+      next if from < first || to > first + length
+
+      { hashtag: hashtag[:hashtag], indices: [from - first, to - first] }
     end
   end
 
@@ -171,8 +210,15 @@ module TextLinkingHelper
     segments.map { |segment| segment.is_a?(LinkMarkup) ? segment.html : ERB::Util.html_escape(segment) }.join
   end
 
+  # ハッシュタグは木全体の文字(HashtagExtractor)で探す。テキストノードの先頭(リンクやタグの直後)を
+  # 行頭とみなさず、名前がタグをまたぐものはリンクにしない
   def link_text_nodes(fragment)
-    rewrite_linkable_text(fragment) { |text| link_segments(text) }
+    text, offsets = HashtagExtractor.text_with_node_offsets(fragment)
+    hashtags = HashtagExtractor.extract_hashtags_with_indices(text)
+
+    rewrite_linkable_text(fragment) do |content, node|
+      link_segments(content, hashtags_within(hashtags, offsets[node.pointer_id], content.length))
+    end
   end
 
   # リンクの外のテキストにある文字列を、HTMLに置き換える。replacements は「探す文字列 => 置き換えるHTML」。
@@ -184,13 +230,13 @@ module TextLinkingHelper
     rewrite_linkable_text(fragment) { |text| split_link_segments([text], pattern) { |match| replacements[match[0]] } }
   end
 
-  # リンクにしてよいテキストノードごとにブロックを呼び、返ってきた並び(String と LinkMarkup)で置き換える。
-  # 1か所でも置き換えたらtrue
+  # リンクにしてよいテキストノードごとにブロックを呼び(文字とノードを渡す)、返ってきた並び(String と LinkMarkup)で
+  # 置き換える。1か所でも置き換えたらtrue
   def rewrite_linkable_text(fragment)
     changed = false
 
     fragment.xpath(LINKABLE_TEXT_XPATH).each do |node|
-      segments = yield(node.content)
+      segments = yield(node.content, node)
       next if segments.none?(LinkMarkup)
 
       node.replace(Nokogiri::HTML5.fragment(render_link_segments(segments)).children)
@@ -215,8 +261,7 @@ module TextLinkingHelper
   end
 
   def hashtag_link_markup(tag_name)
-    normalized = tag_name.unicode_normalize(:nfkc).downcase
-    tag_url = "#{Rails.application.config.activitypub.base_url}/tags/#{ERB::Util.url_encode(normalized)}"
+    tag_url = "#{Rails.application.config.activitypub.base_url}/tags/#{ERB::Util.url_encode(Tag.normalize(tag_name))}"
     %(<a href="#{tag_url}" class="mention hashtag" rel="tag">#<span>#{CGI.escapeHTML(tag_name)}</span></a>)
   end
 

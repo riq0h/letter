@@ -193,13 +193,12 @@ class CreateActivityOrganizer
   def handle_hashtags(object, object_data)
     # Array()だと単一Hashのtagがペア配列化されハッシュタグを取りこぼすためArray.wrapを使う
     tags = Array.wrap(object_data['tag'])
-    hashtag_tags = tags.select { |t| t.is_a?(Hash) && t['type'] == 'Hashtag' && t['name'].present? }
+    hashtag_tags = tags.select { |t| t.is_a?(Hash) && t['type'] == 'Hashtag' && t['name'].is_a?(String) }
 
     hashtag_tags.each do |hashtag_tag|
-      tag_name = hashtag_tag['name'].delete_prefix('#')
-      next if tag_name.blank?
-
-      tag = Tag.find_or_create_by_display_name(tag_name)
+      # 名前はMastodonと同じく、拒まずに正規化して受け取る(先頭の#やタグに使えない文字は落とす)。
+      # 正規化しても名前にならないもの(数字だけなど)は付けない
+      tag = Tag.find_or_create_by_display_name(hashtag_tag['name'])
       next unless tag
 
       ObjectTag.find_or_create_by(object: object, tag: tag)

@@ -9,14 +9,14 @@ module StatusParamsHandler
     permitted_params = permit_status_params
     transformed_params = transform_param_keys(permitted_params)
     process_reply_to_id(transformed_params)
-    extract_media_and_mentions(transformed_params)
+    extract_media_and_poll(transformed_params)
     apply_default_visibility(transformed_params)
     transformed_params
   end
 
   def permit_status_params
     params.permit(:status, :text, :in_reply_to_id, :sensitive, :spoiler_text, :visibility, :language,
-                  media_ids: [], mentions: [],
+                  media_ids: [],
                   poll: [:expires_in, :multiple, :hide_totals, { options: [] }])
   end
 
@@ -48,9 +48,8 @@ module StatusParamsHandler
     in_reply_to&.ap_id
   end
 
-  def extract_media_and_mentions(transformed_params)
+  def extract_media_and_poll(transformed_params)
     @media_ids = transformed_params.delete('media_ids')
-    @mentions = transformed_params.delete('mentions')
     transformed_params.delete('poll')
   end
 

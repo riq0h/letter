@@ -32,6 +32,8 @@ module Api
 
         tag_name = normalize_tag_name(params[:id])
         tag = find_or_create_tag(tag_name)
+        # タグの名前にならないもの(数字だけなど)は作れないので、Mastodonと同じく404にする
+        return render_not_found('Tag') unless tag.persisted?
 
         # フォロー関係を作成（重複チェック付き）
         current_user.followed_tags.find_or_create_by(tag: tag)

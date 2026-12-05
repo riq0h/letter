@@ -11,7 +11,6 @@ module Api
       include StatusEditHandler
       include StatusCreationHandler
       include StatusParamsHandler
-      include MentionProcessor
 
       # 同期リプライバックフィルの時間予算(スレッド表示の許容追加レイテンシ)
       REPLIES_QUICK_BUDGET_SECONDS = 2.5
@@ -84,8 +83,6 @@ module Api
               render_validation_error(@status)
               raise ActiveRecord::Rollback
             end
-
-            process_mentions_and_tags
 
             # 公式引用パラメータで指定された引用関係を記録
             QuotePost.record!(@status, @quoted_status) if @quoted_status

@@ -3,7 +3,6 @@
 # テキストコンテンツを表すValueObject
 # ハッシュタグ、メンション、カスタム絵文字の抽出機能を提供
 class Content
-  HASHTAG_REGEX = /#([a-zA-Z0-9_\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]+)/
   MENTION_REGEX = /@([a-zA-Z0-9_.-]+)(?:@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))?/
 
   attr_reader :text, :hashtags, :mentions, :custom_emojis
@@ -73,8 +72,14 @@ class Content
 
   private
 
+  # 編集履歴の本文はHTMLなので、表示される文字から探す
   def extract_hashtags
-    text.scan(HASHTAG_REGEX).flatten.map(&:downcase).uniq
+    tag_names = if text.include?('<') && text.include?('>')
+                  HashtagExtractor.extract_hashtags_from_html(text)
+                else
+                  HashtagExtractor.extract_hashtags(text)
+                end
+    tag_names.map { |tag_name| Tag.normalize(tag_name) }.uniq
   end
 
   def extract_mentions

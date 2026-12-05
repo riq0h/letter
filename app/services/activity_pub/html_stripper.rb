@@ -51,27 +51,5 @@ module ActivityPub
 
       mentions.uniq
     end
-
-    # ハッシュタグ抽出
-    def self.extract_hashtags(html_content)
-      return [] if html_content.blank?
-
-      hashtags = []
-
-      # #hashtag パターン（日本語ハッシュタグにも対応）
-      html_content.scan(/#([a-zA-Z0-9_\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]+)/) do |tag|
-        hashtags << tag[0]
-      end
-
-      # <a href="..." class="hashtag">#tag</a> パターン
-      hashtag_pattern =
-        /<a[^>]+href=["']([^"']+)["'][^>]*class=["'][^"']*hashtag[^"']*["'][^>]*>
-        \#([a-zA-Z0-9_\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]+)<\/a>/ix
-      html_content.scan(hashtag_pattern) do |href, tag|
-        hashtags << { href: href, tag: tag }
-      end
-
-      hashtags.uniq
-    end
   end
 end

@@ -58,6 +58,18 @@ RSpec.describe Content do
       content = described_class.new('Hello world')
       expect(content.hashtags).to be_empty
     end
+
+    it 'does not take URL fragments or numbers only' do
+      content = described_class.new('https://example.com/page#section #123 #abc')
+      expect(content.hashtags).to eq(['abc'])
+    end
+
+    it 'reads the linked hashtags of an HTML body, and not the escaped apostrophe' do
+      content = described_class.new(
+        '<p>It&#39;s <a href="https://letter.example/tags/ruby" class="mention hashtag" rel="tag">#<span>Ruby</span></a></p>'
+      )
+      expect(content.hashtags).to eq(['ruby'])
+    end
   end
 
   describe '#extract_mentions' do

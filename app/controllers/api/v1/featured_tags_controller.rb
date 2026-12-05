@@ -23,6 +23,8 @@ module Api
 
         # タグを作成または取得
         tag = Tag.find_or_create_by(name: tag_name)
+        # タグの名前にならないもの(数字だけなど)は作れない(Mastodonと同じく422)
+        return render_validation_error(tag) unless tag.persisted?
 
         # 既にfeaturedされているかチェック
         existing_featured_tag = current_user.featured_tags.find_by(tag: tag)

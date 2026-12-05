@@ -1,12 +1,29 @@
 # frozen_string_literal: true
 
 class Tag < ApplicationRecord
+  # ハッシュタグの規則。組み立てはMastodon(v5.0.0)のTagと同じにする。
+  # 名前は単語の文字と区切り文字からなり、区切り文字は先頭と末尾に置けない。数字だけの名前(#123)はタグにしない。
+  # letterでは'-'も区切り文字に加え、「#foo-bar」を1つのタグにする(Mastodonの区切り文字に'-'は無い)。
+  # '-'は文字クラスの中で範囲の記号にならないよう、\を付けて書く
+  HASHTAG_SEPARATORS = "_\u00B7\u30FB\u200c\\-"
+  HASHTAG_FIRST_SEQUENCE_CHUNK_ONE = "[[:word:]_][[:word:]#{HASHTAG_SEPARATORS}]*[[:alpha:]#{HASHTAG_SEPARATORS}]".freeze
+  HASHTAG_FIRST_SEQUENCE_CHUNK_TWO = "[[:word:]#{HASHTAG_SEPARATORS}]*[[:word:]_]".freeze
+  HASHTAG_FIRST_SEQUENCE = "(#{HASHTAG_FIRST_SEQUENCE_CHUNK_ONE}#{HASHTAG_FIRST_SEQUENCE_CHUNK_TWO})".freeze
+  HASHTAG_LAST_SEQUENCE = '([[:word:]_]*[[:alpha:]][[:word:]_]*)'
+  HASHTAG_NAME_PAT = "#{HASHTAG_FIRST_SEQUENCE}|#{HASHTAG_LAST_SEQUENCE}".freeze
+
+  # 直前が行頭か空白(全角スペースを含む)の#・＃だけをハッシュタグにする。
+  # URLの#断片(page#section)や「issue#12」「C#で」、実体参照(&#39;)の#はタグにならない
+  HASHTAG_RE = /(?<=^|[[:space:]])[#＃](#{HASHTAG_NAME_PAT})/
+  HASHTAG_NAME_RE = /\A(#{HASHTAG_NAME_PAT})\z/i
+  HASHTAG_INVALID_CHARS_RE = /[^[:alnum:]\u0E47-\u0E4E#{HASHTAG_SEPARATORS}]/
+
   has_many :object_tags, dependent: :destroy
   has_many :objects, through: :object_tags, class_name: 'ActivityPubObject'
   has_many :usage_histories, class_name: 'TagUsageHistory', dependent: :destroy
 
   validates :name, presence: true, uniqueness: { case_sensitive: false }, length: { maximum: 100 }
-  validates :name, format: { with: /\A[\w\u0080-\uFFFF][\w\u0080-\uFFFF-]*\z/ }
+  validates :name, format: { with: HASHTAG_NAME_RE }
 
   before_validation :normalize_name
 
@@ -14,16 +31,32 @@ class Tag < ApplicationRecord
   scope :popular, -> { order(usage_count: :desc) }
   scope :recent, -> { order(updated_at: :desc) }
 
-  # display_nameを保持しつつ正規化された名前でfind_or_create
-  # バリデーション失敗時はnilを返す（呼び出し元でnilチェック必須）
+  # MastodonのHashtagNormalizerと同じく、全角・半角をそろえて小文字にし、タグに使えない文字を落とす
+  # (アクセント記号を外してASCIIにそろえる処理はしない)
+  def self.normalize(name)
+    strip_invalid_chars(name.to_s.unicode_normalize(:nfkc).downcase)
+  end
+
+  # 正規化した名前で探すか作り、元の表記はdisplay_nameに残す。
+  # 正規化してもタグの名前にならないとき(数字だけ・空など)や、保存できなかったときはnilを返す
   def self.find_or_create_by_display_name(original_name)
-    normalized = original_name.unicode_normalize(:nfkc).strip.downcase
+    normalized = normalize(original_name)
+    return nil unless HASHTAG_NAME_RE.match?(normalized)
+
     tag = find_or_create_by(name: normalized)
     return nil unless tag.persisted?
 
-    tag.update_column(:display_name, original_name) if tag.display_name.blank? && original_name != normalized
+    display_name = strip_invalid_chars(original_name.to_s)
+    new_display_name = tag.display_name.blank? && display_name != normalized && normalize(display_name) == normalized
+    tag.update_column(:display_name, display_name) if new_display_name
     tag
   end
+
+  # Mastodonでは'-'もタグに使えない文字として落ちる。letterは名前の途中の'-'だけを残すので、端の'-'は落とす
+  def self.strip_invalid_chars(name)
+    name.gsub(HASHTAG_INVALID_CHARS_RE, '').gsub(/\A-+|-+\z/, '')
+  end
+  private_class_method :strip_invalid_chars
 
   def to_param
     name
