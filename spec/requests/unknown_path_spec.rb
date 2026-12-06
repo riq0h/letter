@@ -19,8 +19,12 @@ RSpec.describe 'Requests to paths that do not exist', type: :request do
   end
 
   it 'still asks for a CSRF token on forms that exist' do
-    post '/login', params: { username: 'someone', password: 'wrong' }
+    owner = create(:actor, local: true, password: 'correct-horse-battery')
+
+    post '/login', params: { username: owner.username, password: 'correct-horse-battery' }
 
     expect(response).to have_http_status(:unprocessable_content)
+    get '/config'
+    expect(response).to redirect_to('/login')
   end
 end

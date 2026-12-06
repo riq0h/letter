@@ -28,7 +28,9 @@ RSpec.describe 'URL Structure', type: :request do
     it 'serves HTML for frontend URLs with browsers' do
       get "/@#{actor.username}"
 
-      expect(response.status).to be_between(200, 299).or be_between(400, 499)
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq('text/html')
+      expect(response.body).to include("@#{actor.username}")
     end
 
     it 'serves ActivityPub JSON for frontend URLs with ActivityPub clients' do
@@ -62,7 +64,9 @@ RSpec.describe 'URL Structure', type: :request do
     it 'serves HTML for frontend URLs with browsers' do
       get "/@#{actor.username}/#{activity_pub_object.id}"
 
-      expect(response.status).to be_between(200, 299).or be_between(400, 499)
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq('text/html')
+      expect(response.body).to include(activity_pub_object.content)
     end
   end
 

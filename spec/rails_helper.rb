@@ -6,6 +6,9 @@ require_relative '../config/environment'
 abort('The Rails environment is running in production mode!') if Rails.env.production?
 require 'rspec/rails'
 
+# spec/support の共通の準備(外への通信の遮断・キャッシュの切り替えなど)を読み込む
+Rails.root.glob('spec/support/**/*.rb').sort.each { |file| require file }
+
 begin
   ActiveRecord::Migration.maintain_test_schema!
 rescue ActiveRecord::PendingMigrationError => e
@@ -36,6 +39,8 @@ RSpec.configure do |config|
     # テスト用の設定を確実に読み込む
     Rails.application.config.activitypub.domain = 'test.example.com'
     Rails.application.config.activitypub.base_url = 'https://test.example.com'
+    # モデルやサービスがURLヘルパーで作るURL(メディアのプロキシなど)も、同じホストにそろえる
+    Rails.application.routes.default_url_options = { host: 'test.example.com', protocol: 'https' }
 
     # レイアウトが参照するビルド済みアセットのプレースホルダを用意する
     # （tailwindcss:build未実行の環境でもレイアウトを描画するspecが落ちないように）

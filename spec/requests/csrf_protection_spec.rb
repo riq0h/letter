@@ -31,6 +31,19 @@ RSpec.describe 'CSRF protection', type: :request do
     expect(response).to have_http_status(:found)
   end
 
+  it 'does not save the settings submitted without the token, even from a logged-in browser' do
+    get '/login'
+    token = Nokogiri::HTML5(response.body).at_css('input[name="authenticity_token"]')['value']
+    post '/login', params: credentials.merge(authenticity_token: token)
+    InstanceConfig.set('instance_name', 'Before')
+
+    patch '/config', params: { config: { instance_name: 'After' }, actor: { display_name: 'Changed' } }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(InstanceConfig.find_by(config_key: 'instance_name').value).to eq('Before')
+    expect(Actor.find_by(username: 'owner').display_name).not_to eq('Changed')
+  end
+
   it 'still accepts activities posted to the shared inbox without a token' do
     remote = create(:actor, :remote)
     allow(HttpSignatureVerifier).to receive(:new).and_return(instance_double(HttpSignatureVerifier, verify!: true))
