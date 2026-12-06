@@ -30,12 +30,17 @@ class Poll < ApplicationRecord
   before_save :calculate_vote_counts
 
   # 他サーバの Question の選択肢(oneOf か anyOf の項目)を、題名と票数の組にして文書の順に上限の数まで返す。
-  # 選択肢の形(Hash)でない項目は除き、票数が整数でなければ0にする。取り込むときも、票数の更新を受けたときも使う
+  # 題名は name を読み、無ければ content を読む(Mastodonの ActivityPub::Parser::PollParser#options と同じ)。
+  # 題名の無い項目と、選択肢の形(Hash)でない項目は除き、票数が整数でなければ0にする。
+  # 取り込むときも、票数の更新を受けたときも使う
   def self.options_from_activitypub(object_data)
     items = object_data['oneOf'] || object_data['anyOf']
-    Array.wrap(items).grep(Hash).first(MAX_REMOTE_OPTIONS).map do |item|
+    Array.wrap(items).grep(Hash).first(MAX_REMOTE_OPTIONS).filter_map do |item|
+      title = [item['name'], item['content']].find { |text| text.is_a?(String) && text.present? }
+      next unless title
+
       votes = item['replies'].is_a?(Hash) ? item['replies']['totalItems'] : nil
-      { 'title' => item['name'], 'votes_count' => votes.is_a?(Integer) ? votes : 0 }
+      { 'title' => title, 'votes_count' => votes.is_a?(Integer) ? votes : 0 }
     end
   end
 
