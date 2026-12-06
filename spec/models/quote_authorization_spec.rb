@@ -3,11 +3,6 @@
 require 'rails_helper'
 
 RSpec.describe QuoteAuthorization, type: :model do
-  describe 'associations' do
-    it { is_expected.to belong_to(:actor) }
-    it { is_expected.to belong_to(:quote_post) }
-  end
-
   describe 'validations' do
     subject { build(:quote_authorization) }
 

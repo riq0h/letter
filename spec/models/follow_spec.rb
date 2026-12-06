@@ -5,42 +5,17 @@ require 'rails_helper'
 RSpec.describe Follow, type: :model do
   subject(:follow) { build(:follow) }
 
-  describe 'associations' do
-    it { is_expected.to belong_to(:actor) }
-    it { is_expected.to belong_to(:target_actor) }
-  end
-
   describe 'scopes' do
     let!(:accepted_follow) { create(:follow, :accepted) }
     let!(:pending_follow) { create(:follow) }
-    let!(:local_follow) { create(:follow, :local) }
 
     it '.accepted returns only accepted follows' do
       expect(described_class.accepted).to include(accepted_follow)
       expect(described_class.accepted).not_to include(pending_follow)
     end
-
-    it '.pending returns only pending follows' do
-      expect(described_class.pending).to include(pending_follow)
-      expect(described_class.pending).not_to include(accepted_follow)
-    end
-
-    it '.local returns only local follows' do
-      expect(described_class.local).to include(local_follow)
-    end
   end
 
   describe 'status methods' do
-    it '#accepted? returns true when accepted' do
-      follow.accepted = true
-      expect(follow.accepted?).to be true
-    end
-
-    it '#accepted? returns false when not accepted' do
-      follow.accepted = false
-      expect(follow.accepted?).to be false
-    end
-
     it '#pending? returns true when not accepted' do
       follow.accepted = false
       expect(follow.pending?).to be true

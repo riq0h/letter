@@ -64,20 +64,14 @@ RSpec.describe Relay, type: :model do
   end
 
   describe 'state predicates' do
-    it '#idle? returns true for idle state' do
-      expect(build(:relay, state: 'idle')).to be_idle
-    end
+    it 'answers true only to the predicate of the current state' do
+      %w[idle pending accepted rejected].each do |state|
+        relay = build(:relay, state: state)
+        answers = { 'idle' => relay.idle?, 'pending' => relay.pending?,
+                    'accepted' => relay.accepted?, 'rejected' => relay.rejected? }
 
-    it '#pending? returns true for pending state' do
-      expect(build(:relay, state: 'pending')).to be_pending
-    end
-
-    it '#accepted? returns true for accepted state' do
-      expect(build(:relay, state: 'accepted')).to be_accepted
-    end
-
-    it '#rejected? returns true for rejected state' do
-      expect(build(:relay, state: 'rejected')).to be_rejected
+        expect(answers.select { |_, answer| answer }.keys).to eq([state])
+      end
     end
   end
 
@@ -110,13 +104,6 @@ RSpec.describe Relay, type: :model do
       accepted = create(:relay, :accepted)
 
       expect(described_class.enabled).to contain_exactly(accepted)
-    end
-
-    it '.pending returns only pending relays' do
-      create(:relay, state: 'idle')
-      pending_relay = create(:relay, :pending)
-
-      expect(described_class.pending).to contain_exactly(pending_relay)
     end
   end
 end

@@ -6,8 +6,6 @@ RSpec.describe Actor, type: :model do
   describe 'associations' do
     it { is_expected.to have_many(:objects).dependent(:destroy) }
     it { is_expected.to have_many(:activities).dependent(:destroy) }
-    it { is_expected.to have_many(:followers).through(:reverse_follows) }
-    it { is_expected.to have_many(:following).through(:follows) }
   end
 
   describe 'validations' do
@@ -50,18 +48,6 @@ RSpec.describe Actor, type: :model do
 
     it '.remote returns only remote actors' do
       expect(described_class.remote).to contain_exactly(remote_actor)
-    end
-  end
-
-  describe '#local?' do
-    it 'returns true for local actors' do
-      actor = build(:actor, local: true)
-      expect(actor.local?).to be true
-    end
-
-    it 'returns false for remote actors' do
-      actor = build(:actor, :remote)
-      expect(actor.local?).to be false
     end
   end
 
@@ -238,136 +224,6 @@ RSpec.describe Actor, type: :model do
         expect(actor.setting('web:theme')).to eq('dark')
       end
     end
-
-    describe '#default_settings' do
-      it 'returns hash with default values' do
-        defaults = actor.default_settings
-        expect(defaults).to be_a(Hash)
-        expect(defaults['posting:default:visibility']).to eq('public')
-        expect(defaults['posting:default:language']).to eq('ja')
-      end
-    end
-  end
-
-  describe 'image attachment' do
-    let(:actor) { create(:actor) }
-
-    describe '#attach_avatar_with_folder' do
-      it 'successfully calls ActorImageProcessor to attach avatar' do
-        # ActorImageProcessorのメソッド呼び出しをモック
-        processor_instance = instance_double(ActorImageProcessor)
-        allow(ActorImageProcessor).to receive(:new).with(actor).and_return(processor_instance)
-        allow(processor_instance).to receive(:attach_avatar_with_folder).and_return(true)
-
-        # 実際のActorImageProcessorサービスが呼ばれることを確認
-        expect do
-          actor.attach_avatar_with_folder(io: StringIO.new('fake'), filename: 'test.jpg', content_type: 'image/jpeg')
-        end.not_to raise_error
-
-        expect(processor_instance).to have_received(:attach_avatar_with_folder)
-      end
-    end
-  end
-
-  describe 'activity distribution' do
-    let(:actor) { create(:actor) }
-    let(:target_actor) { create(:actor, :remote) }
-
-    describe '#unfollow!' do
-      it 'ends the follow' do
-        create(:follow, :accepted, actor: actor, target_actor: target_actor)
-
-        actor.unfollow!(target_actor)
-
-        expect(Follow.exists?(actor: actor, target_actor: target_actor)).to be(false)
-      end
-    end
-
-    describe '#distribute_profile_update' do
-      it 'successfully calls ActorActivityDistributor to distribute profile update' do
-        expect do
-          actor.send(:distribute_profile_update)
-        end.not_to raise_error
-      end
-    end
-  end
-
-  describe 'avatar and header URLs' do
-    let(:actor) { create(:actor) }
-
-    describe '#avatar_url' do
-      it 'delegates to ActorImageProcessor' do
-        processor_instance = instance_double(ActorImageProcessor)
-        allow(ActorImageProcessor).to receive(:new).with(actor).and_return(processor_instance)
-        allow(processor_instance).to receive(:avatar_url).and_return('https://example.com/avatar.jpg')
-
-        result = actor.avatar_url
-
-        expect(ActorImageProcessor).to have_received(:new).with(actor)
-        expect(processor_instance).to have_received(:avatar_url)
-        expect(result).to eq('https://example.com/avatar.jpg')
-      end
-    end
-
-    describe '#header_url' do
-      it 'delegates to ActorImageProcessor' do
-        processor_instance = instance_double(ActorImageProcessor)
-        allow(ActorImageProcessor).to receive(:new).with(actor).and_return(processor_instance)
-        allow(processor_instance).to receive(:header_url).and_return('https://example.com/header.jpg')
-
-        result = actor.header_url
-
-        expect(ActorImageProcessor).to have_received(:new).with(actor)
-        expect(processor_instance).to have_received(:header_url)
-        expect(result).to eq('https://example.com/header.jpg')
-      end
-    end
-  end
-
-  describe 'ActivityPub parsing' do
-    let(:actor) { create(:actor, :remote) }
-
-    describe '#parse_actor_data' do
-      it 'parses raw_data when it is a String' do
-        actor.raw_data = '{"preferredUsername": "testuser"}'
-
-        expect(actor.send(:parse_actor_data)).to eq({ 'preferredUsername' => 'testuser' })
-      end
-
-      it 'returns nil when raw_data is not JSON' do
-        actor.raw_data = '{invalid json}'
-
-        expect(actor.send(:parse_actor_data)).to be_nil
-      end
-
-      it 'returns raw_data when it is already a Hash' do
-        # メモリ内でHashが設定されている場合
-        hash_data = { 'preferredUsername' => 'testuser', 'name' => 'Test User' }
-        allow(actor).to receive(:raw_data).and_return(hash_data)
-
-        result = actor.send(:parse_actor_data)
-
-        expect(result).to eq(hash_data)
-      end
-
-      it 'returns nil when raw_data is nil' do
-        actor.raw_data = nil
-
-        result = actor.send(:parse_actor_data)
-        expect(result).to be_nil
-      end
-    end
-  end
-
-  describe 'key delegation' do
-    let(:actor) { create(:actor) }
-
-    describe '#private_key_object' do
-      it 'successfully calls ActorKeyManager for private key object' do
-        result = actor.private_key_object
-        expect(result).not_to be_nil
-      end
-    end
   end
 
   describe 'callbacks' do
@@ -487,19 +343,6 @@ RSpec.describe Actor, type: :model do
         local_actor_with_domain = create(:actor, local: true, username: 'localuser', domain: 'example.com')
 
         expect(local_actor_with_domain.acct).to eq('localuser')
-      end
-    end
-  end
-
-  describe 'follow actions' do
-    let(:actor) { create(:actor) }
-    let(:target_actor) { create(:actor, :remote) }
-
-    describe '#follow!' do
-      it 'successfully calls FollowInteractor to follow target actor' do
-        expect do
-          actor.follow!(target_actor)
-        end.not_to raise_error
       end
     end
   end

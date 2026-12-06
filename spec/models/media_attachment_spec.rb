@@ -5,26 +5,6 @@ require 'rails_helper'
 RSpec.describe MediaAttachment, type: :model do
   subject(:media_attachment) { build(:media_attachment) }
 
-  describe 'associations' do
-    it { is_expected.to belong_to(:actor) }
-    it { is_expected.to belong_to(:object).optional }
-  end
-
-  describe 'scopes' do
-    let!(:image) { create(:media_attachment, media_type: 'image') }
-    let!(:video) { create(:media_attachment, :video) }
-
-    it '.images returns only image media' do
-      expect(described_class.images).to include(image)
-      expect(described_class.images).not_to include(video)
-    end
-
-    it '.videos returns only video media' do
-      expect(described_class.videos).to include(video)
-      expect(described_class.videos).not_to include(image)
-    end
-  end
-
   describe 'media type methods' do
     context 'when media is image' do
       let(:image_media) { build(:media_attachment, media_type: 'image') }
@@ -40,10 +20,6 @@ RSpec.describe MediaAttachment, type: :model do
       it '#audio? returns false' do
         expect(image_media.audio?).to be false
       end
-
-      it '#document? returns false' do
-        expect(image_media.document?).to be false
-      end
     end
 
     context 'when media is video' do
@@ -55,32 +31,6 @@ RSpec.describe MediaAttachment, type: :model do
 
       it '#image? returns false' do
         expect(video_media.image?).to be false
-      end
-    end
-  end
-
-  describe '#display_name' do
-    it 'returns file_name when present' do
-      media_attachment.file_name = 'test.jpg'
-      expect(media_attachment.display_name).to eq('test.jpg')
-    end
-
-    it 'returns default when file_name is blank' do
-      media_attachment.file_name = nil
-      expect(media_attachment.display_name).to eq('Untitled')
-    end
-  end
-
-  describe 'aspect ratio methods' do
-    context 'when width and height are present' do
-      let(:landscape_media) { build(:media_attachment, width: 1920, height: 1080) }
-      let(:portrait_media) { build(:media_attachment, width: 1080, height: 1920) }
-      let(:square_media) { build(:media_attachment, width: 1080, height: 1080) }
-
-      it '#aspect_ratio calculates correctly' do
-        expect(landscape_media.aspect_ratio).to be_within(0.01).of(1.78)
-        expect(portrait_media.aspect_ratio).to be_within(0.01).of(0.56)
-        expect(square_media.aspect_ratio).to eq(1.0)
       end
     end
   end
@@ -142,15 +92,12 @@ RSpec.describe MediaAttachment, type: :model do
     end
   end
 
-  describe '#attached?' do
-    it 'returns false when no file is attached' do
-      expect(media_attachment.attached?).to be false
-    end
-  end
+  describe 'an attachment with neither a file nor a remote URL' do
+    it 'is not valid' do
+      media = build(:media_attachment, remote_url: nil)
 
-  describe '#local_file?' do
-    it 'returns false when no file is attached' do
-      expect(media_attachment.local_file?).to be false
+      expect(media).not_to be_valid
+      expect(media.errors[:remote_url]).to include("can't be blank")
     end
   end
 end

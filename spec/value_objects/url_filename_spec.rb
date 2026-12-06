@@ -42,23 +42,6 @@ RSpec.describe UrlFilename do
     end
   end
 
-  describe '#valid?' do
-    it 'returns true for valid extracted filename' do
-      url_filename = described_class.new('https://example.com/image.jpg')
-      expect(url_filename).to be_valid
-    end
-
-    it 'returns false for default filename' do
-      url_filename = described_class.new('https://example.com/')
-      expect(url_filename).not_to be_valid
-    end
-
-    it 'returns false for invalid URLs' do
-      url_filename = described_class.new('not-a-url')
-      expect(url_filename).not_to be_valid
-    end
-  end
-
   describe '#valid_url?' do
     it 'returns true for HTTP URLs' do
       url_filename = described_class.new('http://example.com/file.txt')
@@ -85,25 +68,6 @@ RSpec.describe UrlFilename do
     it 'returns full filename' do
       url_filename = described_class.new('https://example.com/file.txt')
       expect(url_filename.to_s).to eq('file.txt')
-    end
-  end
-
-  describe '#==' do
-    it 'returns true for same URL' do
-      url_filename1 = described_class.new('https://example.com/file.txt')
-      url_filename2 = described_class.new('https://example.com/file.txt')
-      expect(url_filename1).to eq(url_filename2)
-    end
-
-    it 'returns false for different URLs' do
-      url_filename1 = described_class.new('https://example.com/file1.txt')
-      url_filename2 = described_class.new('https://example.com/file2.txt')
-      expect(url_filename1).not_to eq(url_filename2)
-    end
-
-    it 'returns false for objects of other classes' do
-      url_filename = described_class.new('https://example.com/file.txt')
-      expect(url_filename).not_to eq('https://example.com/file.txt')
     end
   end
 

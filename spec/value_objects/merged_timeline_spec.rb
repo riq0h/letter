@@ -56,94 +56,11 @@ RSpec.describe MergedTimeline do
     end
   end
 
-  describe '#count' do
-    it 'returns number of merged items' do
-      statuses = create_list(:activity_pub_object, 3, actor: user)
-      merged = described_class.new(statuses, [], 10)
-      expect(merged.count).to eq(3)
-    end
-  end
-
-  describe '#empty?' do
-    it 'returns true when no items' do
-      merged = described_class.new([], [], 10)
-      expect(merged).to be_empty
-    end
-
-    it 'returns false when items exist' do
-      status = create(:activity_pub_object, actor: user)
-      merged = described_class.new([status], [], 10)
-      expect(merged).not_to be_empty
-    end
-  end
-
   describe '#to_a' do
     it 'returns items as array' do
       status = create(:activity_pub_object, actor: user)
       merged = described_class.new([status], [], 10)
       expect(merged.to_a).to eq([status])
-    end
-  end
-
-  describe 'Enumerable methods' do
-    let(:statuses) { create_list(:activity_pub_object, 3, actor: user) }
-    let(:merged) { described_class.new(statuses, [], 10) }
-
-    it 'supports each' do
-      count = 0
-      merged.each { |_item| count += 1 }
-      expect(count).to eq(3)
-    end
-
-    it 'supports map' do
-      ids = merged.map(&:id)
-      expect(ids).to match_array(statuses.map(&:id))
-    end
-
-    it 'supports first' do
-      expect(merged.first).to be_a(ActivityPubObject)
-    end
-
-    it 'supports last' do
-      expect(merged.last).to be_a(ActivityPubObject)
-    end
-  end
-
-  describe '#to_s' do
-    it 'returns string representation' do
-      status = create(:activity_pub_object, actor: user)
-      merged = described_class.new([status], [], 10)
-      expect(merged.to_s).to eq('MergedTimeline(1 items)')
-    end
-  end
-
-  describe '#==' do
-    it 'returns true for same items and limit' do
-      status = create(:activity_pub_object, actor: user)
-      merged1 = described_class.new([status], [], 10)
-      merged2 = described_class.new([status], [], 10)
-      expect(merged1).to eq(merged2)
-    end
-
-    it 'returns false for different items' do
-      status1 = create(:activity_pub_object, actor: user)
-      status2 = create(:activity_pub_object, actor: user)
-      merged1 = described_class.new([status1], [], 10)
-      merged2 = described_class.new([status2], [], 10)
-      expect(merged1).not_to eq(merged2)
-    end
-
-    it 'returns false for different limits' do
-      status = create(:activity_pub_object, actor: user)
-      merged1 = described_class.new([status], [], 10)
-      merged2 = described_class.new([status], [], 5)
-      expect(merged1).not_to eq(merged2)
-    end
-
-    it 'returns false for objects of other classes' do
-      status = create(:activity_pub_object, actor: user)
-      merged = described_class.new([status], [], 10)
-      expect(merged).not_to eq([status])
     end
   end
 

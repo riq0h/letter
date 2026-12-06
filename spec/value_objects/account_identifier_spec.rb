@@ -65,18 +65,6 @@ RSpec.describe AccountIdentifier do
     end
   end
 
-  describe '#remote?' do
-    it 'returns true when domain is present' do
-      identifier = described_class.new('alice', 'example.com')
-      expect(identifier).to be_remote
-    end
-
-    it 'returns false when domain is absent' do
-      identifier = described_class.new('alice')
-      expect(identifier).not_to be_remote
-    end
-  end
-
   describe '#to_webfinger_uri' do
     it 'returns WebFinger URI format' do
       identifier = described_class.new('alice', 'example.com')

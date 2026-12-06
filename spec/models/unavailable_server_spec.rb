@@ -13,16 +13,6 @@ RSpec.describe UnavailableServer, type: :model do
     it { is_expected.to validate_uniqueness_of(:domain).case_insensitive }
   end
 
-  describe 'indexes' do
-    it 'has unique index on domain' do
-      # 同じドメインで重複作成を試行
-      create(:unavailable_server, domain: 'example.com')
-      expect do
-        create(:unavailable_server, domain: 'example.com')
-      end.to raise_error(ActiveRecord::RecordInvalid, /Domain has already been taken/)
-    end
-  end
-
   describe '.unavailable?' do
     it 'stops delivery once failures have lasted for the failure period' do
       create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)

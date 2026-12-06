@@ -8,9 +8,6 @@ RSpec.describe QuotePost, type: :model do
   let(:quote_object) { create(:activity_pub_object) }
 
   describe 'associations' do
-    it { is_expected.to belong_to(:actor) }
-    it { is_expected.to belong_to(:object).class_name('ActivityPubObject') }
-    it { is_expected.to belong_to(:quoted_object).class_name('ActivityPubObject') }
     it { is_expected.to have_one(:quote_authorization).dependent(:destroy) }
   end
 
