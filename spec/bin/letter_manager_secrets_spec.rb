@@ -2,6 +2,7 @@
 
 require 'rails_helper'
 require 'tmpdir'
+require Rails.root.join('lib/letter_manager/operations').to_s
 
 # 管理ツール(bin/letter_manager.rb)が秘密の値をほかのユーザから読める形で扱わないこと
 RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
@@ -31,13 +32,15 @@ RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
 
     before do
       write_env(%(ACTIVITYPUB_DOMAIN=letter.example\nR2_SECRET_ACCESS_KEY="s3cret value $x"\n# comment\nRAILS_ENV=production\n))
-      allow(IO).to receive(:popen) do |env, argv, **options|
+      allow(Process).to receive(:spawn) do |env, *argv, **options|
         dir = File.dirname(argv.last)
         calls << { env: env, argv: argv, options: options, dir: dir, dir_mode: File.stat(dir).mode & 0o777,
                    files: Dir.children(dir).index_with { |name| File.read(File.join(dir, name)) },
                    modes: Dir.children(dir).map { |name| File.stat(File.join(dir, name)).mode & 0o777 } }
-        "ActivityPub configured\nexists\n"
+        options[3].write("__LETTER_MANAGER_RESULT__ {\"exists\":true}\n")
+        4242
       end
+      allow(Process).to receive(:wait2).and_return([4242, status])
     end
 
     it 'passes the values of .env as the environment, not on the command line' do
@@ -51,7 +54,7 @@ RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
     end
 
     it 'keeps the script and the parameters in a private directory and removes them afterwards' do
-      tool.send(:run_rails_command_with_params, "puts PARAMS['password']", { 'password' => 'correct-horse-battery' })
+      tool.send(:run_operation, 'change_password', 'username' => 'owner', 'password' => 'correct-horse-battery')
 
       call = calls.first
       expect(call[:dir_mode]).to eq(0o700)
@@ -66,7 +69,7 @@ RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
 
       call = calls.first
       expect(call[:files]['script.rb']).not_to include('system')
-      expect(JSON.parse(call[:files]['params.json'])).to eq('username' => "x') || system('id') || ('")
+      expect(JSON.parse(call[:files]['params.json'])).to eq('name' => 'account_exists', 'params' => { 'username' => "x') || system('id') || ('" })
     end
 
     it 'uses the environment it was given when .env cannot be read' do
@@ -93,26 +96,26 @@ RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
     it 'offers to revoke the access tokens after the change' do
       allow(tool).to receive(:local_actor_exists?).and_return(true)
       allow(tool).to receive(:safe_gets).and_return('owner', 'correct-horse-battery', 'correct-horse-battery', 'y')
-      codes = []
-      allow(tool).to receive(:run_rails_command_with_params) do |code, _params|
-        codes << code
-        codes.size == 1 ? "success\nchanged\n" : "revoked|3\n"
+      names = []
+      allow(tool).to receive(:run_operation) do |name, _params|
+        names << name
+        name == 'change_password' ? { 'status' => 'changed' } : { 'status' => 'revoked', 'count' => 3 }
       end
       allow(tool).to receive(:print_success)
 
       tool.send(:change_password)
 
-      expect(codes.last).to include('revoke_access!')
+      expect(names).to eq(%w[change_password revoke_access])
       expect(tool).to have_received(:print_success).with(/3件のアクセストークンを失効/)
     end
 
     it 'leaves the tokens when the answer is no' do
-      allow(tool).to receive_messages(local_actor_exists?: true, run_rails_command_with_params: "success\nchanged\n")
+      allow(tool).to receive_messages(local_actor_exists?: true, run_operation: { 'status' => 'changed' })
       allow(tool).to receive(:safe_gets).and_return('owner', 'correct-horse-battery', 'correct-horse-battery', 'n')
 
       tool.send(:change_password)
 
-      expect(tool).to have_received(:run_rails_command_with_params).once
+      expect(tool).to have_received(:run_operation).once
     end
   end
 
@@ -120,18 +123,11 @@ RSpec.describe 'bin/letter_manager.rb' do # rubocop:disable RSpec/DescribeClass
     it 'deletes an account that has logged in on the web' do
       actor = create(:actor, local: true)
       WebSession.activate(actor)
-      output = +''
-      allow($stdout).to receive(:write) { |*text| output << text.join }
-      allow(tool).to receive(:run_rails_command).and_return("0\n")
-      allow(tool).to receive(:run_rails_command_with_params) do |code, params|
-        stub_const('PARAMS', params)
-        eval(code) # rubocop:disable Security/Eval
-        output.dup
+      allow(tool).to receive(:run_operation) do |name, params|
+        LetterManager::Operations.call(name, JSON.parse(JSON.generate(params)))
       end
 
-      tool.send(:perform_account_deletion, actor.id)
-
-      expect(output).to include('deleted|')
+      expect(tool.send(:perform_account_deletion, actor.id)).to be(true)
       expect(Actor.exists?(actor.id)).to be(false)
       expect(WebSession.where(actor_id: actor.id)).to be_empty
     end

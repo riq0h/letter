@@ -109,7 +109,7 @@ ACTIVITYPUB_DOMAIN=$domain
 VAPID_PUBLIC_KEY=$vapid_public_key
 VAPID_PRIVATE_KEY=$vapid_private_key
 
-# ActivityPubではHTTPSでなければ通信できません$(if [ "$rails_env" == "production" ]; then echo ""; else echo "（ローカル開発時は空欄可）"; fi)
+# ActivityPubではHTTPSでなければ通信できません$(if [ "$rails_env" == "production" ]; then echo ""; else echo "（ローカル開発では http）"; fi)
 ACTIVITYPUB_PROTOCOL=$protocol
 
 # Rails環境設定
@@ -205,7 +205,7 @@ case $choice in
         echo "  ログ表示: $DOCKER_COMPOSE $COMPOSE_FILES logs -f"
         echo "  停止: $DOCKER_COMPOSE $COMPOSE_FILES down"
         echo "  再起動: $DOCKER_COMPOSE $COMPOSE_FILES restart"
-        echo "  管理ツール: $DOCKER_COMPOSE $COMPOSE_FILES exec web rails runner bin/letter_manager.rb"
+        echo "  管理ツール: $DOCKER_COMPOSE $COMPOSE_FILES exec web bin/letter_manager.rb"
         ;;
     2)
         echo "INFO: letterをバックグラウンドで開始中..."
@@ -217,7 +217,7 @@ case $choice in
         echo "  ログ表示: $DOCKER_COMPOSE $COMPOSE_FILES logs -f"
         echo "  停止: $DOCKER_COMPOSE $COMPOSE_FILES down"
         echo "  再起動: $DOCKER_COMPOSE $COMPOSE_FILES restart"
-        echo "  管理ツール: $DOCKER_COMPOSE $COMPOSE_FILES exec web rails runner bin/letter_manager.rb"
+        echo "  管理ツール: $DOCKER_COMPOSE $COMPOSE_FILES exec web bin/letter_manager.rb"
         ;;
     3)
         echo "INFO: letterをビルド中..."
@@ -235,7 +235,7 @@ case $choice in
         ;;
     6)
         echo "INFO: 統合管理ツールを起動中..."
-        $DOCKER_COMPOSE exec web rails runner bin/letter_manager.rb
+        $DOCKER_COMPOSE $COMPOSE_FILES exec web bin/letter_manager.rb
         ;;
     7)
         echo "letterのコンテナとイメージを削除します。"

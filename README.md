@@ -8,7 +8,7 @@
 
 letterはRails8およびSQLite、Hotwireで構成されるミニマルなActivityPub実装であり、一般的に作成された電子書簡を速やかに公衆送信することができます。この実装系は以下の特徴を備えています。
 
-・1インスタンス2アカウント制限  
+・1インスタンス1アカウント(1人で使うサーバ)  
 ・サードパーティクライアントの利用を前提とした軽量な設計  
 ・RedisやSidekiqを廃し、Solid QueueおよびSolid Cable、Solid Cacheで構成された外部非依存のバックエンド  
 ・マイクロブログの復権を意識した平易かつ高速なフロントエンド  
@@ -40,7 +40,7 @@ bin/letter_manager.rb
 ```
 
 ```
-docker compose exec web rails runner bin/letter_manager.rb
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec web bin/letter_manager.rb
 ```
 
 ## スクリーンショット

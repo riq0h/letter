@@ -1,31 +1,46 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+# letter の統合管理ツール。本番では、サーバのコンテナの中で動かす:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml exec web bin/letter_manager.rb
+# サーバとジョブのワーカーの起動・停止は、コンテナの起動コマンド(bin/docker-start)が受け持つので、ここでは行わない。
+# アカウントなどの操作は、操作ごとに Rails(bin/rails runner)を起動して lib/letter_manager/operations.rb の
+# 決まった操作を行わせ、その結果だけを読む
+
 require 'English'
+require 'date'
 require 'fileutils'
-require 'openssl'
-require 'base64'
 require 'json'
-require 'time'
 require 'net/http'
-require 'uri'
 require 'tmpdir'
+require 'uri'
 
 APP_ROOT = File.expand_path('..', __dir__)
+require File.join(APP_ROOT, 'lib/letter_manager/vapid_keys')
 
-# Actorクラス
-class SimpleActor
-  attr_accessor :id, :username
+# rails runner で操作の結果を書く行の頭に付ける目印
+RESULT_PREFIX = '__LETTER_MANAGER_RESULT__ '
+# 本番のサーバを再起動するコマンド(ホストで実行する)
+RESTART_COMMAND = 'docker compose -f docker-compose.yml -f docker-compose.prod.yml restart web'
 
-  def initialize(id, username)
-    @id = id
-    @username = username
-  end
-end
+MENU_ACTIONS = {
+  'a' => :create_account,
+  'b' => :change_password,
+  'c' => :delete_account,
+  'd' => :create_oauth_token,
+  'e' => :show_status,
+  'f' => :generate_vapid_keys,
+  'g' => :migrate_to_r2,
+  'h' => :manage_remote_image_cache,
+  'i' => :process_follow_csv
+}.freeze
 
-def system!(*)
-  system(*, exception: true)
-end
+VAPID_PROBLEMS = {
+  'missing' => '設定されていません(Web Push は使えません)',
+  'unreadable' => 'サーバが読める形式(PEMをBase64にした1行)ではありません。f) で作り直してください',
+  'not_private' => 'VAPID_PRIVATE_KEY が秘密鍵ではありません',
+  'mismatch' => 'VAPID_PUBLIC_KEY が VAPID_PRIVATE_KEY と対になっていません'
+}.freeze
 
 def print_header(message)
   puts '========================================'
@@ -49,28 +64,6 @@ def print_info(message)
   puts "ℹ️ #{message}"
 end
 
-def docker_environment?
-  File.exist?('/.dockerenv')
-end
-
-def show_docker_restart_help
-  print_warning 'Docker環境では、このツールからサーバを再起動できません'
-  puts 'ホスト側で次のどちらかを実行してください:'
-  puts '   • 本番: docker compose -f docker-compose.yml -f docker-compose.prod.yml restart web'
-  puts '   • 開発: docker compose restart web'
-end
-
-def show_docker_file_help(context = 'ファイル')
-  return unless docker_environment?
-  
-  puts ''
-  print_info "🐳 Docker環境: #{context}アクセスのヒント"
-  puts '📁 ホストファイルにアクセスするには:'
-  puts '   • ボリュームマウント: -v /host/path:/app/mount'
-  puts '   • ファイルコピー: docker cp /host/file container:/app/'
-  puts '   • コンテナ内パス: /app/mount/filename'
-end
-
 def show_logo
   puts ''
   puts ' ██╗      ███████╗ ████████╗ ████████╗ ███████╗ ██████╗'
@@ -85,25 +78,20 @@ end
 def show_menu
   print_header '統合管理メニュー'
   puts ''
-  puts 'サーバ管理:'
-  puts '  a) セットアップ'
-  puts '  b) サーバ起動・再起動'
-  puts '  c) ドメイン設定確認'
-  puts '  d) ドメイン切り替え'
-  puts ''
   puts 'アカウント管理:'
-  puts '  e) アカウント作成・管理'
-  puts '  f) パスワード変更'
-  puts '  g) アカウント削除'
-  puts '  h) OAuthトークン生成'
+  puts '  a) アカウント作成'
+  puts '  b) パスワード変更'
+  puts '  c) アカウント削除'
+  puts '  d) OAuthトークン生成'
   puts ''
   puts 'システム管理:'
-  puts '  i) VAPIDキー手動生成'
-  puts '  j) ローカルの画像をR2に移行する'
-  puts '  k) リモート画像キャッシュ管理'
+  puts '  e) 状態の確認'
+  puts '  f) VAPIDキー生成'
+  puts '  g) ローカルの画像をR2に移行する'
+  puts '  h) リモート画像キャッシュ管理'
   puts ''
   puts 'データ管理:'
-  puts '  l) CSVファイルからフォロー処理'
+  puts '  i) CSVファイルからフォロー'
   puts ''
   puts '  x) 終了'
   puts ''
@@ -138,993 +126,254 @@ def rails_child_env
   env
 end
 
-# Railsの中でコードを実行し、出力と終了状態を返す。コードと値(PARAMS)は、実行するユーザだけが
-# 読める一時ディレクトリのファイルで渡し、終わったら消す。値をコードの文字列に埋め込まない
-def rails_runner(code, params: nil, env: {}, merge_stderr: true)
+# Railsの中でコードを実行し、[コードが $stdout に書いた内容, 終了状態, Railsのログ] を返す。
+# コードの $stdout はファイル記述子3のパイプにつなぎ、Railsのログとは分けて読む(本番のログは標準出力に出て、
+# 起動時の「ActivityPub configured …」「VAPID keys configured …」などが混ざる)。ログと標準エラー出力は
+# 一時ファイルに書き、失敗したときに末尾を見せる。ブロックを渡すと、$stdout の行を1行ずつ渡す。
+# コードと値(PARAMS)は、実行するユーザだけが読める一時ディレクトリのファイルで渡し、終わったら消す。
+# 値をコードの文字列に埋め込まない
+def rails_runner(code, params: nil, env: {})
   Dir.mktmpdir('letter_manager') do |dir|
+    prelude = +"$stdout = IO.new(3, 'w')\n$stdout.sync = true\n"
     if params
       params_file = File.join(dir, 'params.json')
       File.write(params_file, JSON.dump(params), perm: 0o600)
-      code = "require 'json'\nPARAMS = JSON.parse(File.read(#{params_file.inspect}))\n#{code}"
+      prelude << "require 'json'\nPARAMS = JSON.parse(File.read(#{params_file.inspect}))\n"
     end
-
     script = File.join(dir, 'script.rb')
-    File.write(script, code, perm: 0o600)
+    File.write(script, prelude + code, perm: 0o600)
+    log_file = File.join(dir, 'rails.log')
 
-    output = IO.popen(rails_child_env.merge(env), ['bin/rails', 'runner', script],
-                      err: merge_stderr ? %i[child out] : File::NULL, &:read)
-    [output.to_s, $CHILD_STATUS]
+    output = +''
+    status = nil
+    reader, writer = IO.pipe
+    reader.set_encoding(Encoding::UTF_8)
+    begin
+      pid = Process.spawn(rails_child_env.merge(env), 'bin/rails', 'runner', script,
+                          3 => writer, out: [log_file, 'w', 0o600], err: %i[child out], chdir: APP_ROOT)
+      writer.close
+      reader.each_line do |line|
+        output << line
+        yield line if block_given?
+      end
+      _, status = Process.wait2(pid)
+    ensure
+      writer.close unless writer.closed?
+      reader.close
+      # 途中で中断した(Ctrl-C など)ときも、子プロセスの終わりは受け取っておく
+      Process.detach(pid) if pid && status.nil?
+    end
+    [output, status, File.exist?(log_file) ? File.read(log_file) : '']
   end
 end
 
+# Railsの中でコードを実行し、コードが表示した内容を返す
 def run_rails_command(code)
-  result, = rails_runner(code)
+  output, = rails_runner(code)
+  output.strip
+end
 
-  # ActivityPub メッセージをフィルタリング
-  filtered_lines = result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
+# 管理ツールの操作(lib/letter_manager/operations.rb)を、Railsの中で1つ行う。値は名前つきで渡し、
+# 結果のハッシュを返す。操作の途中経過の行は、そのまま表示する。
+# 結果を読めなかったときは、'error' に理由を、'log' にRailsのログの末尾を入れて返す
+def run_operation(name, params = {})
+  code = <<~RUBY
+    require #{File.join(APP_ROOT, 'lib/letter_manager/operations').inspect}
+    result = begin
+      LetterManager::Operations.call(PARAMS['name'], PARAMS['params'], progress: ->(text) { puts text })
+    rescue StandardError => e
+      { 'error' => "\#{e.class}: \#{e.message}" }
+    end
+    payload = begin
+      JSON.generate(result)
+    rescue JSON::GeneratorError, EncodingError => e
+      JSON.generate('error' => "結果を書き出せませんでした: \#{e.class}")
+    end
+    puts "#{RESULT_PREFIX}\#{payload}"
+  RUBY
+
+  result = nil
+  _, status, log = rails_runner(code, params: { 'name' => name, 'params' => params }) do |line|
+    if line.start_with?(RESULT_PREFIX)
+      result = JSON.parse(line.delete_prefix(RESULT_PREFIX))
+    else
+      puts line
+    end
   end
-  filtered_lines.join.strip
+  return result if result
+
+  { 'error' => "Railsでの実行に失敗しました(終了コード: #{status&.exitstatus.inspect})", 'log' => log.lines.last(20).join }
 end
 
-def run_rails_command_with_params(code, params = {})
-  result, = rails_runner(code, params: params, merge_stderr: false)
-  result
+# 操作が失敗したことを、理由とRailsのログの末尾とともに表示する
+def operation_failed(result)
+  print_error(result['error'] || "予期しない結果です: #{result.inspect}")
+  return if result['log'].to_s.strip.empty?
+
+  puts 'Railsのログ(末尾):'
+  puts result['log']
 end
 
+def display_name_or_unset(account)
+  account['display_name'].to_s.empty? ? '未設定' : account['display_name']
+end
+
+def print_accounts(accounts)
+  accounts.each do |account|
+    puts "  - ID: #{account['id']}, ユーザ名: #{account['username']} (#{display_name_or_unset(account)}), " \
+         "作成日: #{account['created_at']}"
+  end
+end
+
+# このサーバのアカウントの一覧。調べられなかったときは理由を表示して nil
+def fetch_local_accounts
+  result = run_operation('local_accounts')
+  return result['accounts'] if result['accounts']
+
+  operation_failed(result)
+  nil
+end
+
+# このサーバにそのユーザ名のアカウントがあるか。調べられなかったときは理由を表示して nil
 def local_actor_exists?(username)
-  result = run_rails_command_with_params(
-    "puts Actor.exists?(username: PARAMS['username'], local: true) ? 'exists' : 'not_found'",
-    { 'username' => username }
-  )
-  result.lines.map(&:strip).include?('exists')
+  result = run_operation('account_exists', 'username' => username)
+  return result['exists'] == true if result.key?('exists')
+
+  operation_failed(result)
+  nil
 end
 
-# a. セットアップ
-def setup_new_installation
-  puts ''
-  print_header 'セットアップスクリプト'
-  print_info "実行時刻: #{Time.now}"
-  puts ''
-
-  # 環境ファイルの設定
-  print_info '1. 環境ファイルの確認...'
-  
-  # 実行時のRAILS_ENVを確認
-  current_rails_env = ENV['RAILS_ENV'] || 'development'
-  is_production = current_rails_env == 'production'
-  
-  # 環境に応じた設定値を決定
-  domain = is_production ? 'your-domain.example.com' : 'localhost'
-  protocol = is_production ? 'https' : ''
-  queue_in_puma = is_production ? 'false' : 'true'
-  
-  env_template = <<~ENV
-    # ========================================
-    # 重要設定
-    # ========================================
-
-    # ActivityPub上で使用するドメインを設定します。一度使ったものは再利用できません
-    #{is_production ? '# 本番環境では実際のドメインを設定してください' : '# ローカル開発環境の場合は localhost のまま使用できます'}
-    ACTIVITYPUB_DOMAIN=#{domain}
-
-    # WebPushを有効化するために必要なVAPID
-    #{is_production ? '# 本番環境では必ず rails webpush:generate_vapid_key で生成してください' : '# 開発環境では空欄のまま使用できます（WebPush機能は使用できません）'}
-    VAPID_PUBLIC_KEY=
-    VAPID_PRIVATE_KEY=
-
-    # ActivityPubではHTTPSでなければ通信できません#{is_production ? '' : '（ローカル開発時は空欄可）'}
-    ACTIVITYPUB_PROTOCOL=#{protocol}
-
-    # Rails環境設定
-    # development: 開発環境
-    # production: 本番環境
-    RAILS_ENV=#{current_rails_env}
-
-    # ========================================
-    # 開発環境設定
-    # ========================================
-
-    # Solid QueueワーカーをPuma内で起動するか
-    # true: Puma内でワーカー起動（単一プロセス、開発環境向け）
-    # false: 独立プロセスでワーカー起動（本格運用向け、production環境推奨）
-    SOLID_QUEUE_IN_PUMA=#{queue_in_puma}
-
-    # ========================================
-    # オブジェクトストレージ設定（オプション）
-    # ========================================
-
-    # 画像などのファイルをS3互換ストレージに保存する場合は true に設定
-    S3_ENABLED=false
-    # S3_ENDPOINT=
-    # S3_BUCKET=
-    # R2_ACCESS_KEY_ID=
-    # R2_SECRET_ACCESS_KEY=
-    # S3_ALIAS_HOST=
-  ENV
-
-  if File.exist?('.env')
-    print_success '.envファイルが存在します'
-
-    env_content = File.read('.env')
-    missing_keys = []
-
-    %w[ACTIVITYPUB_DOMAIN VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY].each do |key|
-      missing_keys << key unless env_content.match?(/^#{key}=.+/)
-    end
-
-    if missing_keys.any?
-      print_warning "以下の必須設定が不足しています: #{missing_keys.join(', ')}"
-
-      # VAPIDキーが不足している場合は自動生成
-      vapid_missing = missing_keys.any? { |key| key.include?('VAPID') }
-
-      if vapid_missing
-        puts ''
-        print_info 'VAPIDキーが不足しています。自動生成します...'
-        generate_vapid_keys
-        print_success 'VAPIDキーを自動生成しました'
-
-        # .envファイルを再読み込みして再チェック
-        env_content = File.read('.env')
-        missing_keys = []
-        %w[ACTIVITYPUB_DOMAIN VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY].each do |key|
-          missing_keys << key unless env_content.match?(/^#{key}=.+/)
-        end
-      end
-
-      if missing_keys.any?
-        print_warning "まだ不足している設定があります: #{missing_keys.join(', ')}"
-        print_info 'サンプル設定を .env.template として作成します'
-        File.write('.env.template', env_template)
-        puts ''
-        print_error '設定完了後、再度このスクリプトを実行してください'
-        return
-      else
-        print_success 'すべての必須設定が完了しました'
-      end
-    else
-      print_success '必須の環境変数が設定されています'
-    end
-  else
-    print_warning '.envファイルが見つかりません。テンプレートを作成します'
-    File.write('.env', env_template, perm: 0o600)
-    print_info '.envファイルを作成しました'
-
-    # VAPIDキーを自動生成
-    puts ''
-    print_info 'VAPIDキーを自動生成します...'
-    generate_vapid_keys
-    print_success 'VAPIDキーを自動生成しました'
-
-    puts ''
-    print_info '残りの設定を編集してください:'
-    print_info '  - ACTIVITYPUB_DOMAIN: あなたのドメイン'
-    puts ''
-    print_error 'ドメイン設定完了後、再度このスクリプトを実行してください'
-    return
-  end
-
-  # 依存関係のインストール
-  print_info '2. 依存関係のインストール...'
-  system('bundle check') || system!('bundle install')
-  print_success '依存関係をインストールしました'
-
-  # データベースの確認と準備
-  print_info '3. データベースの確認と準備...'
-
-  rails_env = ENV['RAILS_ENV'] || 'development'
-  db_file = "storage/#{rails_env}.sqlite3"
-  if File.exist?(db_file)
-    print_success 'データベースファイルが存在します'
-  else
-    print_warning 'データベースファイルが見つかりません。作成します...'
-    begin
-      system! "RAILS_ENV=#{rails_env} bin/rails db:create"
-      print_success 'データベースを作成しました'
-    rescue StandardError => e
-      print_error "データベース作成に失敗しました: #{e.message}"
-      return
-    end
-  end
-
-  # マイグレーションの実行
-  print_info 'マイグレーションの確認...'
-
-  migrate_output = `RAILS_ENV=#{rails_env} bin/rails db:migrate:status 2>&1`
-  if $CHILD_STATUS.success?
-    pending_migrations = migrate_output.lines.select { |line| line.include?('down') }
-
-    if pending_migrations.empty?
-      print_success 'すべてのマイグレーションが完了しています'
-    else
-      print_info "#{pending_migrations.count}個の未実行マイグレーションがあります"
-
-      if system("RAILS_ENV=#{rails_env} bin/rails db:migrate 2>/dev/null")
-        print_success 'マイグレーションを実行しました'
-      else
-        print_warning 'マイグレーションでエラーが発生しましたが、続行します'
-      end
-    end
-  else
-    print_warning 'マイグレーション状態の確認に失敗しました。スキップします'
-  end
-
-  # ログとテンポラリファイルのクリーンアップ
-  print_info '4. ログとテンポラリファイルのクリーンアップ...'
-  system! "RAILS_ENV=#{rails_env} bin/rails log:clear tmp:clear"
-  print_success 'クリーンアップが完了しました'
-
-  # 既存プロセスの確認と停止
-  print_info '5. 既存プロセスの確認...'
-  rails_running = system("pgrep -f 'rails server' > /dev/null 2>&1")
-
-  # SOLID_QUEUE_IN_PUMAを考慮したプロセス確認
-  queue_running = if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-                    false # Puma内で動作するため独立プロセスなし
-                  else
-                    system("pgrep -f 'solid.*queue' > /dev/null 2>&1")
-                  end
-
-  if rails_running || queue_running
-    print_warning '既存のプロセスが動作中です。停止します...'
-    system("pkill -f 'solid.*queue' 2>/dev/null || true") unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    system("pkill -f 'rails server' 2>/dev/null || true")
-    system("pkill -f 'puma.*pit1' 2>/dev/null || true")
-    sleep 3
-    print_success '既存プロセスを停止しました'
-  end
-
-  FileUtils.rm_f('tmp/pids/server.pid')
-  Dir.glob('tmp/pids/solid_queue*.pid').each { |f| FileUtils.rm_f(f) } unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-
-  answer = safe_gets('サーバを起動しますか？ (y/N): ')
-
-  return unless answer && answer.downcase == 'y'
-
-  # 環境変数の読み込み
-  print_info '6. 環境変数の読み込み...'
-  env_vars = load_env_vars
-
-  required_vars = %w[ACTIVITYPUB_DOMAIN]
-  missing_vars = required_vars.select { |var| env_vars[var].nil? || env_vars[var].empty? }
-
-  if missing_vars.any?
-    print_error "必須環境変数が設定されていません: #{missing_vars.join(', ')}"
-    return
-  end
-
-  print_success '環境変数を読み込みました'
-  print_info "ACTIVITYPUB_DOMAIN: #{env_vars['ACTIVITYPUB_DOMAIN']}"
-  print_info "ACTIVITYPUB_PROTOCOL: #{env_vars['ACTIVITYPUB_PROTOCOL'] || 'http (default)'}"
-
-  # サーバの起動
-  print_info '7. サーバの起動...'
-
-  rails_env = ENV['RAILS_ENV'] || 'development'
-  system!("RAILS_ENV=#{rails_env} rails server -b 0.0.0.0 -p 3000 -d")
-  print_success 'Railsサーバを起動しました'
-
-  # Solid Queue起動（SOLID_QUEUE_IN_PUMAを考慮）
-  if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    print_success 'Solid Queue（Puma内）が設定されています'
-  else
-    system("RAILS_ENV=#{rails_env} nohup bin/jobs > log/solid_queue.log 2>&1 &")
-    print_success 'Solid Queueワーカーを起動しました'
-  end
-
-  # 起動確認
-  print_info '8. 起動確認中...'
-  sleep 5
-
-  server_ok = system('curl -s http://localhost:3000 > /dev/null 2>&1')
-  if server_ok
-    print_success 'Railsサーバが応答しています'
-  else
-    print_warning 'Railsサーバの応答確認に失敗しました'
-  end
-
-  # Solid Queue確認（SOLID_QUEUE_IN_PUMAを考慮）
-  if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    # Puma内でSolid Queueが動作している場合の確認
-    queue_ok = check_solid_queue_in_puma_status
-    if queue_ok
-      print_success 'Solid Queue（Puma内）が動作中です'
-    else
-      print_warning 'Solid Queue（Puma内）の動作確認に失敗しました'
-    end
-  else
-    # 独立プロセスとしてのSolid Queue確認
-    queue_ok = system("pgrep -f 'solid.*queue' > /dev/null 2>&1")
-    if queue_ok
-      print_success 'Solid Queueワーカーが動作中です'
-    else
-      print_warning 'Solid Queueワーカーが動作していません'
-    end
-  end
-
-  # Solid Cache確認
-  cache_ok = check_solid_cache_status
-  if cache_ok
-    print_success 'Solid Cacheが正常に動作しています'
-  else
-    print_warning 'Solid Cacheの動作確認に失敗しました'
-  end
-
-  # 最終結果表示
-  puts ''
-  print_header 'セットアップ完了'
-  print_success 'letter が正常に起動しました'
-
-  domain = env_vars['ACTIVITYPUB_DOMAIN'] || 'localhost'
-  protocol = env_vars['ACTIVITYPUB_PROTOCOL'] || 'http'
-
-  print_info 'アクセス情報:'
-  puts '  ローカルURL: http://localhost:3000'
-  puts "  公開URL: #{protocol}://#{domain}" if domain != 'localhost'
-  puts ''
-  print_success 'セットアップが正常に完了しました！'
-end
-
-# b. サーバ起動・再起動
-def cleanup_and_start(show_header = true)
-  puts ''
-  if show_header
-    print_header 'クリーンアップ＆再起動'
-    print_info "実行時刻: #{Time.now}"
-  end
-
-  # コンテナの中のサーバとジョブのワーカーはコンテナの起動コマンドが管理しているので、ここから止めたり起動したりしない
-  if docker_environment?
-    show_docker_restart_help
-    return
-  end
-
-  # プロセス終了（SOLID_QUEUE_IN_PUMAを考慮）
-  print_info '1. 関連プロセスの終了...'
-  unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    system("pkill -f 'solid.queue' 2>/dev/null || true")
-    system("pkill -f 'bin/jobs' 2>/dev/null || true")
-  end
-  system("pkill -f 'rails server' 2>/dev/null || true")
-  system("pkill -f 'puma.*pit1' 2>/dev/null || true")
-  sleep 3
-  print_success '関連プロセスを終了しました'
-
-  # 環境変数読み込み
-  env_vars = load_env_vars
-  rails_env = env_vars['RAILS_ENV'] || ENV['RAILS_ENV'] || 'development'
-
-  unless env_vars['ACTIVITYPUB_DOMAIN']
-    print_error '.envファイルが見つからないか、ACTIVITYPUB_DOMAINが設定されていません'
-    return
-  end
-
-  print_success '環境変数を読み込みました'
-  print_info "ACTIVITYPUB_DOMAIN: #{env_vars['ACTIVITYPUB_DOMAIN']}"
-  print_info "ACTIVITYPUB_PROTOCOL: #{env_vars['ACTIVITYPUB_PROTOCOL']}"
-  print_info "RAILS_ENV: #{rails_env}"
-
-  # PIDファイルクリーンアップ
-  print_info '3. PIDファイルのクリーンアップ...'
-  FileUtils.rm_f('tmp/pids/server.pid')
-  Dir.glob('tmp/pids/solid_queue*.pid').each { |f| FileUtils.rm_f(f) } unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-  print_success 'PIDファイルをクリーンアップしました'
-
-  # データベースメンテナンス
-  print_info '4. データベースのメンテナンス...'
-  system("RAILS_ENV=#{rails_env} bin/rails db:migrate 2>/dev/null || true")
-  print_success 'データベースメンテナンスが完了しました'
-
-  # Rails サーバ起動
-  print_info '5. Railsサーバを起動中...'
-  domain = env_vars['ACTIVITYPUB_DOMAIN'] || 'localhost'
-  protocol = env_vars['ACTIVITYPUB_PROTOCOL'] || 'http'
-
-  begin
-    system!("RAILS_ENV=#{rails_env} ACTIVITYPUB_DOMAIN='#{domain}' ACTIVITYPUB_PROTOCOL='#{protocol}' rails server -b 0.0.0.0 -p 3000 -d")
-    print_success 'Railsサーバをデーモンモードで起動しました'
-  rescue StandardError => e
-    print_error "Railsサーバ起動に失敗しました: #{e.message}"
-    return
-  end
-
-  # Solid Queue 起動（SOLID_QUEUE_IN_PUMAを考慮）
-  print_info '6. Solid Queueワーカーを起動中...'
-  if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    print_success 'Solid Queue（Puma内）が設定されています'
-  elsif system("RAILS_ENV=#{rails_env} ACTIVITYPUB_DOMAIN='#{domain}' ACTIVITYPUB_PROTOCOL='#{protocol}' nohup bin/jobs > log/solid_queue.log 2>&1 &")
-    print_success 'Solid Queueワーカーを起動しました'
-  else
-    print_warning 'Solid Queueワーカーの起動に失敗しました'
-  end
-
-  # 起動確認
-  print_info '7. 起動確認を実行中...'
-  sleep 5
-
-  if system('curl -s http://localhost:3000 >/dev/null 2>&1')
-    print_success 'Railsサーバが応答しています'
-  else
-    print_error 'Railsサーバが応答していません'
-  end
-
-  # Solid Queue確認（SOLID_QUEUE_IN_PUMAを考慮）
-  if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    # Puma内でSolid Queueが動作している場合の確認
-    queue_ok = check_solid_queue_in_puma_status
-    if queue_ok
-      print_success 'Solid Queue（Puma内）が動作中です'
-    else
-      print_warning 'Solid Queue（Puma内）の動作確認に失敗しました'
-    end
-  else
-    # 独立プロセスとしてのSolid Queue確認
-    queue_ok = system("pgrep -f 'solid.*queue' > /dev/null 2>&1")
-    if queue_ok
-      print_success 'Solid Queueワーカーが動作中です'
-    else
-      print_warning 'Solid Queueワーカーが動作していません'
-    end
-  end
-
-  # Solid Cache確認
-  cache_ok = check_solid_cache_status
-  if cache_ok
-    print_success 'Solid Cacheが正常に動作しています'
-  else
-    print_warning 'Solid Cacheの動作確認に失敗しました'
-  end
-
-  puts ''
-  print_header '起動完了'
-  print_success 'letter が正常に起動しました'
-
-  print_info 'アクセス情報:'
-  puts "  サーバURL: #{env_vars['ACTIVITYPUB_PROTOCOL']}://#{env_vars['ACTIVITYPUB_DOMAIN']}"
-  puts '  ローカルURL: http://localhost:3000'
-  puts ''
-  print_success 'サーバの起動が正常に完了しました！'
-end
-
-# c. ドメイン設定確認
-def check_domain_config
-  puts ''
-  print_header 'ドメイン設定確認'
-
-  # 環境変数確認
-  env_vars = load_env_vars
-  if env_vars.any?
-    print_info '環境設定:'
-    puts "  ドメイン: #{env_vars['ACTIVITYPUB_DOMAIN']}"
-    puts "  プロトコル: #{env_vars['ACTIVITYPUB_PROTOCOL']}"
-    puts "  ベースURL: #{env_vars['ACTIVITYPUB_PROTOCOL']}://#{env_vars['ACTIVITYPUB_DOMAIN']}"
-  else
-    print_warning '.envファイルが見つかりません'
-    return
-  end
-
-  # サーバ状態チェック
-  puts ''
-  print_info 'サーバ状態チェック中...'
-
-  rails_running = system("pgrep -f 'rails server' > /dev/null 2>&1")
-
-  if rails_running
-    print_success 'サーバ状態: 動作中'
-
-    # HTTP接続テスト
-    if env_vars['ACTIVITYPUB_PROTOCOL'] && env_vars['ACTIVITYPUB_DOMAIN']
-      server_response = `curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 "#{env_vars['ACTIVITYPUB_PROTOCOL']}://#{env_vars['ACTIVITYPUB_DOMAIN']}" 2>/dev/null`.strip
-      puts "  外部URL応答: #{server_response}"
-    end
-
-    local_response = `curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 "http://localhost:3000" 2>/dev/null`.strip
-    puts "  ローカル応答: #{local_response}"
-
-    # Solid Queue確認（SOLID_QUEUE_IN_PUMAを考慮）
-    if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-      queue_ok = check_solid_queue_in_puma_status
-      puts "  Solid Queue（Puma内）: #{queue_ok ? '正常' : 'エラー'}"
-    else
-      queue_ok = system("pgrep -f 'solid.*queue' > /dev/null 2>&1")
-      puts "  Solid Queue: #{queue_ok ? '動作中' : '停止中'}"
-    end
-
-    # Solid Cache確認
-    cache_ok = check_solid_cache_status
-    puts "  Solid Cache: #{cache_ok ? '正常' : 'エラー'}"
-
-    # ローカルユーザ表示
-    puts ''
-    print_info 'ローカルユーザ:'
-    begin
-      users_code = 'Actor.where(local: true).pluck(:username).each { |u| puts u }'
-      result = run_rails_command(users_code)
-      filtered_users = result.strip.lines.reject do |line|
-        line.strip.start_with?('ActivityPub configured') ||
-          line.strip.empty?
-      end
-      if filtered_users.empty?
-        puts '  ローカルユーザが見つかりません'
-      else
-        filtered_users.each { |user| puts "  - #{user.strip}" }
-      end
-    rescue StandardError
-      puts '  データベースアクセスエラー'
-    end
-  else
-    print_warning 'サーバ状態: 停止中'
-  end
-end
-
-# d. ドメイン切り替え
-def switch_domain
-  puts ''
-  print_header 'ドメイン切り替え'
-
-  print '新しいドメインを入力してください: '
-  new_domain = gets.chomp
-
-  # 制御文字を除去
-  new_domain = new_domain.gsub(/[\x00-\x1F\x7F]/, '')
-
-  if new_domain.empty?
-    print_error 'ドメインが入力されていません'
-    return
-  end
-
-  # URLが入力された場合はドメイン部分を抽出
-  new_domain = Regexp.last_match(1) if new_domain =~ /^https?:\/\/(.+)/
-
-  print 'プロトコルを入力してください (https/http, デフォルト: https): '
-  new_protocol = gets.chomp
-
-  # 制御文字を除去
-  new_protocol = new_protocol.gsub(/[\x00-\x1F\x7F]/, '')
-  new_protocol = 'https' if new_protocol.empty?
-
-  # 現在のドメイン取得
-  env_vars = load_env_vars
-  current_domain = env_vars['ACTIVITYPUB_DOMAIN']
-
-  print_info "新しいドメイン: #{new_domain}"
-  print_info "プロトコル: #{new_protocol}"
-  print_info "現在のドメイン: #{current_domain}"
-
-  puts ''
-  print_warning 'この操作により以下が実行されます:'
-  puts '  1. .envファイルの更新'
-  puts '  2. 現在のサーバの停止'
-  puts '  3. データベース内のActor URLの更新'
-  puts '  4. 新しいドメインでのサーバ再起動'
-  puts ''
-  answer = safe_gets('続行しますか? (y/N): ')
-
-  return unless answer && answer.downcase == 'y'
-
-  # .envファイルの更新
-  print_info 'ステップ 1/4: .envファイルの更新...'
-  env_content = File.read('.env')
-  env_content.gsub!(/^ACTIVITYPUB_DOMAIN=.*/, "ACTIVITYPUB_DOMAIN=#{new_domain}")
-  env_content.gsub!(/^ACTIVITYPUB_PROTOCOL=.*/, "ACTIVITYPUB_PROTOCOL=#{new_protocol}")
-  File.write('.env', env_content)
-  print_success '.envファイルを更新しました'
-
-  # サーバ停止
-  print_info 'ステップ 2/4: 現在のサーバを停止中...'
-  system("pkill -f 'rails server' 2>/dev/null || true")
-  system("pkill -f 'puma' 2>/dev/null || true")
-  FileUtils.rm_f('tmp/pids/server.pid')
-  print_success 'サーバを停止しました'
-
-  # データベース更新
-  print_info 'ステップ 3/4: データベース内のActor URLを更新中...'
-
-  update_code = <<~RUBY
-    begin
-      new_base_url = PARAMS['new_base_url']
-      local_actors = Actor.where(local: true)
-
-      if local_actors.any?
-        puts "\#{local_actors.count}個のローカルアクターのドメインを更新します: \#{new_base_url}"
-      #{'  '}
-        local_actors.each do |actor|
-          begin
-            actor.update!(
-              ap_id: "\#{new_base_url}/users/\#{actor.username}",
-              inbox_url: "\#{new_base_url}/users/\#{actor.username}/inbox",
-              outbox_url: "\#{new_base_url}/users/\#{actor.username}/outbox",
-              followers_url: "\#{new_base_url}/users/\#{actor.username}/followers",
-              following_url: "\#{new_base_url}/users/\#{actor.username}/following"
-            )
-            puts "  ✓ \#{actor.username}を更新しました"
-          rescue => e
-            puts "  ✗ \#{actor.username}の更新に失敗: \#{e.message}"
-            raise e
-          end
-        end
-      #{'  '}
-        puts "すべてのローカルアクターの更新が完了しました!"
-      else
-        puts "ローカルアクターが見つかりません"
-      end
-    rescue => e
-      puts "データベース更新でエラーが発生しました: \#{e.message}"
-      puts e.backtrace.first(5).join("\\n")
-      exit 1
-    end
-  RUBY
-
-  print_info 'データベース更新処理を実行中... (完了までしばらくお待ちください)'
-
-  # データベース更新実行
-  result, status = rails_runner(update_code,
-                                params: { 'new_base_url' => "#{new_protocol}://#{new_domain}" },
-                                env: { 'ACTIVITYPUB_DOMAIN' => new_domain, 'ACTIVITYPUB_PROTOCOL' => new_protocol })
-  exit_code = status.exitstatus
-  
-  # 結果の表示と検証
-  puts result unless result.empty?
-  
-  if exit_code == 0
-    print_success 'データベースのURLを更新しました'
-  else
-    print_error "データベース更新に失敗しました (終了コード: #{exit_code})"
-    print_error 'エラー内容:'
-    puts result
-    print_error 'ドメイン切り替えを中断します'
-    return
-  end
-
-  # サーバ再起動
-  print_info 'ステップ 4/4: サーバを再起動中...'
-  if docker_environment?
-    show_docker_restart_help
-  else
-    begin
-      cleanup_and_start(false)
-      print_success 'サーバの再起動が完了しました'
-    rescue StandardError => e
-      print_error "サーバ再起動でエラーが発生しました: #{e.message}"
-      print_warning '手動でサーバを再起動してください: ruby bin/letter_manager.rb'
-    end
-  end
-
-  puts ''
-  print_header 'ドメイン切り替え完了'
-  print_success 'ドメイン切り替えが正常に完了しました!'
-  print_info '確認情報:'
-  puts '  サーバ: http://localhost:3000'
-  puts "  ドメイン: #{new_domain}"
-  puts "  プロトコル: #{new_protocol}"
-end
-
-# e. アカウント作成・管理
-def manage_accounts
-  puts ''
-  print_header 'アカウント管理'
-
-  print_info 'このインスタンスは最大2個のローカルアカウントまで作成できます'
-  puts ''
-
-  # 現在のアカウント数を取得
-  begin
-    account_count_code = 'puts Actor.where(local: true).count'
-    result = run_rails_command(account_count_code)
-    # ActivityPubメッセージなどの不要な行をフィルタリングして数値を取得
-    filtered_lines = result.strip.lines.reject do |line|
-      line.strip.start_with?('ActivityPub configured') ||
-        line.strip.empty?
-    end
-    account_count = filtered_lines[0]&.strip.to_i
-  rescue StandardError
-    print_error 'データベースアクセスエラー'
-    return
-  end
-
-  case account_count
-  when 0
-    print_info '現在のローカルアカウント数: 0/2'
-    puts ''
-    print_success '1個目のアカウントを作成します'
-    create_account
-  when 1
-    print_info '現在のローカルアカウント数: 1/2'
-    list_accounts_detailed
-    puts ''
-    print_success '2個目のアカウントを作成できます'
-    puts ''
-    print '新しいアカウントを作成しますか? (y/N): '
-    answer = gets.chomp
-    create_account if answer.downcase == 'y'
-  when 2
-    print_warning '現在のローカルアカウント数: 2/2 (上限に達しています)'
-    list_accounts_detailed
-    puts ''
-    print_info '新しいアカウントを作成するには、既存のアカウントを削除する必要があります'
-    puts ''
-    puts '選択してください:'
-    puts '1) アカウント1を削除して新しいアカウントを作成'
-    puts '2) アカウント2を削除して新しいアカウントを作成'
-    puts '3) キャンセル'
-    puts ''
-    print '選択 (1-3): '
-    choice = gets.chomp
-
-    case choice
-    when '1'
-      if delete_account_by_number(1)
-        puts ''
-        print_info '新しいアカウントを作成します'
-        create_account
-      end
-    when '2'
-      if delete_account_by_number(2)
-        puts ''
-        print_info '新しいアカウントを作成します'
-        create_account
-      end
-    when '3'
-      print_info '操作をキャンセルしました'
-    else
-      print_error '無効な選択です'
-    end
-  else
-    print_error "予期しないアカウント数です: #{account_count}"
-  end
-end
-
-def list_accounts_detailed
-  puts ''
-  print_info '現在のローカルアカウント:'
-  puts ''
-
-  list_code = <<~RUBY
-    accounts = Actor.where(local: true)
-    if accounts.any?
-      accounts.each_with_index do |account, index|
-        puts "\#{index + 1}. ユーザ名: \#{account.username}"
-        puts "   表示名: \#{account.display_name || '未設定'}"
-        puts "   作成日: \#{account.created_at.strftime('%Y-%m-%d %H:%M')}"
-        puts ""
-      end
-    else
-      puts "ローカルアカウントはありません"
-    end
-  RUBY
-
-  result = run_rails_command(list_code)
-  filtered_lines = result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
-  end
-  puts filtered_lines.join unless filtered_lines.empty?
-end
-
-def create_account
-  puts ''
-  print_header '新しいアカウントの作成'
-  puts ''
-
-  print_info 'アカウント情報を入力してください:'
-  puts ''
-
-  # ユーザ名を取得
+# 新しいユーザ名を尋ねる。入力が途切れたら nil
+def ask_new_username
   loop do
     username = safe_gets('ユーザ名 (英数字とアンダースコアのみ): ')
-
-    return unless username
+    return nil unless username
 
     if username.empty?
       print_error 'ユーザ名は必須です'
-      next
-    end
-
-    unless username.match?(/^[a-zA-Z0-9_]+$/)
+    elsif !username.match?(/\A[a-zA-Z0-9_]+\z/)
       print_error 'ユーザ名は英数字とアンダースコアのみ使用できます'
       print_info "入力された文字: '#{username}'"
-      next
+    else
+      return username
     end
-
-    # ユーザ名重複チェック
-    if local_actor_exists?(username)
-      print_error "ユーザ名 '#{username}' は既に存在します"
-      next
-    end
-
-    @username = username
-    break
   end
+end
 
-  # パスワードを取得
+# 新しいパスワードを2回尋ねる。入力が途切れたら nil
+def ask_new_password(prompt = 'パスワード (8文字以上): ')
   loop do
-    password = safe_gets('パスワード (8文字以上): ')
-
-    return unless password
+    password = safe_gets(prompt)
+    return nil unless password
 
     if password.length < 8
       print_error 'パスワードは8文字以上である必要があります'
       next
     end
 
-    password_confirm = safe_gets('パスワードを再入力: ')
+    confirmation = safe_gets('パスワードを再入力: ')
+    return nil unless confirmation
+    return password if password == confirmation
 
-    return unless password_confirm
+    print_error 'パスワードが一致しません'
+  end
+end
 
-    if password != password_confirm
-      print_error 'パスワードが一致しません'
-      next
-    end
+# a. アカウント作成。letter は1人で使うサーバなので、このサーバのアカウントが無いときだけ作る
+def create_account
+  puts ''
+  print_header 'アカウント作成'
+  puts ''
 
-    @password = password
-    break
+  accounts = fetch_local_accounts
+  return unless accounts
+
+  unless accounts.empty?
+    print_warning 'このサーバのアカウントは、すでにあります'
+    print_accounts(accounts)
+    puts ''
+    print_info 'letter は1人で使うサーバなので、アカウントは1つだけ作れます'
+    print_info '作り直すときは、先に「c) アカウント削除」で今のアカウントを消してください'
+    return
   end
 
-  # 表示名を取得
-  @display_name = safe_gets('表示名 (オプション): ') || ''
+  print_info 'アカウント情報を入力してください:'
+  puts ''
+  username = ask_new_username
+  return unless username
 
-  # ノートを取得
-  @note = safe_gets('プロフィール (オプション): ') || ''
+  password = ask_new_password
+  return unless password
+
+  display_name = safe_gets('表示名 (オプション): ') || ''
+  note = safe_gets('プロフィール (オプション): ') || ''
 
   puts ''
   print_info '入力内容を確認してください:'
-  puts "  ユーザ名: #{@username}"
-  puts "  表示名: #{@display_name.empty? ? '未設定' : @display_name}"
-  puts "  プロフィール: #{@note.empty? ? '未設定' : @note}"
+  puts "  ユーザ名: #{username}"
+  puts "  表示名: #{display_name.empty? ? '未設定' : display_name}"
+  puts "  プロフィール: #{note.empty? ? '未設定' : note}"
   puts ''
-
   answer = safe_gets('この内容でアカウントを作成しますか? (y/N): ')
-
-  return unless answer && answer.downcase == 'y'
+  return unless answer&.downcase == 'y'
 
   puts ''
   print_info 'アカウントを作成中...'
-
-  # アカウント作成
-  creation_code = <<~RUBY
-    begin
-      actor = Actor.new(
-        username: PARAMS['username'],
-        password: PARAMS['password'],
-        display_name: PARAMS['display_name'],
-        note: PARAMS['note'],
-        local: true,
-        discoverable: true,
-        manually_approves_followers: false
-      )
-    #{'  '}
-      if actor.save
-        puts 'success'
-        puts actor.id
-      else
-        puts 'error'
-        puts actor.errors.full_messages.join(', ')
-      end
-    rescue => e
-      puts 'exception'
-      puts e.message
-    end
-  RUBY
-
-  result = run_rails_command_with_params(creation_code, {
-                                           'username' => @username,
-                                           'password' => @password,
-                                           'display_name' => @display_name,
-                                           'note' => @note
-                                         })
-  # ActivityPubメッセージなどの不要な行をフィルタリング
-  filtered_lines = result.strip.lines.reject do |line|
-    line.strip.start_with?('ActivityPub configured') ||
-      line.strip.empty?
-  end
-  status = filtered_lines[0]&.strip
-  detail = filtered_lines[1]&.strip
-
-  if status == 'success'
-    env_vars = load_env_vars
+  result = run_operation('create_account', 'username' => username, 'password' => password,
+                                           'display_name' => display_name, 'note' => note)
+  case result['status']
+  when 'created'
+    account = result['account']
     print_success 'アカウントが正常に作成されました!'
     puts ''
     print_info 'アカウント詳細:'
-    puts "  ユーザ名: #{@username}"
-    puts "  表示名: #{@display_name.empty? ? '未設定' : @display_name}"
-    puts "  ActivityPub ID: #{env_vars['ACTIVITYPUB_PROTOCOL']}://#{env_vars['ACTIVITYPUB_DOMAIN']}/users/#{@username}"
-    puts "  WebFinger: @#{@username}@#{env_vars['ACTIVITYPUB_DOMAIN']}"
+    puts "  ユーザ名: #{account['username']}"
+    puts "  表示名: #{display_name_or_unset(account)}"
+    puts "  ActivityPub ID: #{account['ap_id']}"
+    puts "  WebFinger: @#{account['acct']}"
+  when 'limit'
+    print_error 'このサーバのアカウントがすでにあるので、作成しませんでした'
+    print_accounts([result['account']])
+  when 'invalid'
+    print_error "アカウント作成に失敗しました: #{result['errors'].join(', ')}"
   else
-    print_error "アカウント作成に失敗しました: #{detail}"
+    operation_failed(result)
   end
 end
 
-# f. パスワード変更
-def manage_password
-  change_password
-end
-
+# b. パスワード変更
 def change_password
   puts ''
   print_header 'パスワード変更'
 
   username = safe_gets('ユーザ名を入力してください: ')
-
   return if username.nil? || username.empty?
 
-  # ユーザ存在チェック
-  unless local_actor_exists?(username)
+  exists = local_actor_exists?(username)
+  return if exists.nil?
+
+  unless exists
     print_error "ユーザ '#{username}' が見つかりません"
     return
   end
 
-  # 新しいパスワードを取得
-  loop do
-    new_password = safe_gets('新しいパスワード (8文字以上): ')
+  password = ask_new_password('新しいパスワード (8文字以上): ')
+  return unless password
 
-    return unless new_password
-
-    if new_password.length < 8
-      print_error 'パスワードは8文字以上である必要があります'
-      next
-    end
-
-    password_confirm = safe_gets('パスワードを再入力: ')
-
-    return unless password_confirm
-
-    if new_password != password_confirm
-      print_error 'パスワードが一致しません'
-      next
-    end
-
-    # パスワード変更実行
-    puts ''
-    print_info 'パスワードを変更中...'
-
-    change_code = <<~RUBY
-      begin
-        actor = Actor.find_by(username: PARAMS['username'], local: true)
-        unless actor
-          puts 'not_found'
-          exit
-        end
-      #{'  '}
-        actor.password = PARAMS['password']
-      #{'  '}
-        if actor.save
-          puts 'success'
-          puts "パスワードが正常に変更されました"
-        else
-          puts 'error'
-          puts actor.errors.full_messages.join(', ')
-        end
-      rescue => e
-        puts 'exception'
-        puts e.message
-      end
-    RUBY
-
-    result = run_rails_command_with_params(change_code, { 'username' => username, 'password' => new_password })
-    lines = result.strip.lines.reject do |line|
-      line.strip.start_with?('ActivityPub configured') ||
-        line.strip.empty?
-    end
-
-    status = lines[0]&.strip
-    detail = lines[1]&.strip
-
-    case status
-    when 'success'
-      print_success detail
-      print_info 'Web(/login)のログインはすべて終了しました。新しいパスワードでログインし直してください'
-      revoke_app_access(username)
-    when 'not_found'
-      print_error 'ユーザが見つかりません'
-    when 'error'
-      print_error "パスワード変更に失敗しました: #{detail}"
-    when 'exception'
-      print_error "エラーが発生しました: #{detail}"
-    end
-
-    return
+  puts ''
+  print_info 'パスワードを変更中...'
+  result = run_operation('change_password', 'username' => username, 'password' => password)
+  case result['status']
+  when 'changed'
+    print_success 'パスワードを変更しました'
+    print_info 'Web(/login)のログインはすべて終了しました。新しいパスワードでログインし直してください'
+    revoke_app_access(username)
+  when 'not_found'
+    print_error "ユーザ '#{username}' が見つかりません"
+  when 'invalid'
+    print_error "パスワード変更に失敗しました: #{result['errors'].join(', ')}"
+  else
+    operation_failed(result)
   end
 end
 
@@ -1137,474 +386,311 @@ def revoke_app_access(username)
   answer = safe_gets('すべてのアクセストークンを失効させますか？ (y/N): ')
   return unless answer && answer.downcase == 'y'
 
-  revoke_code = <<~RUBY
-    actor = Actor.find_by(username: PARAMS['username'], local: true)
-    puts "revoked|\#{actor.revoke_access!}" if actor
-  RUBY
-
-  result = run_rails_command_with_params(revoke_code, { 'username' => username })
-  line = result.lines.map(&:strip).find { |l| l.start_with?('revoked|') }
-
-  if line
-    print_success "#{line.split('|', 2).last}件のアクセストークンを失効させ、プッシュ通知の購読を削除しました"
+  result = run_operation('revoke_access', 'username' => username)
+  if result['status'] == 'revoked'
+    print_success "#{result['count']}件のアクセストークンを失効させ、プッシュ通知の購読を削除しました"
   else
     print_error 'アクセストークンの失効に失敗しました'
+    operation_failed(result) if result['error']
   end
 end
 
-# g. アカウント削除
+# c. アカウント削除
 def delete_account
   puts ''
   print_header 'アカウント削除'
 
-  print '削除するアカウントのユーザ名またはIDを入力してください: '
-  identifier = gets.chomp
-
-  # 制御文字を除去
-  identifier = identifier.gsub(/[\x00-\x1F\x7F]/, '')
-
+  identifier = safe_gets('削除するアカウントのユーザ名またはIDを入力してください: ').to_s.strip
   if identifier.empty?
     print_error 'ユーザ名またはIDが入力されていません'
-    return
+    return false
   end
 
-  print_info "アカウントを削除しています: #{identifier}"
-  puts ''
-
+  print_info "アカウントを探しています: #{identifier}"
   delete_account_by_identifier(identifier)
 end
 
-def delete_account_by_number(account_number)
-  # 作成した順で account_number 番目の、このサーバのアカウント
-  account_info_code = <<~RUBY
-    account = Actor.local.order(:created_at).offset(PARAMS['number'] - 1).first
-    if account
-      puts "found|\#{account.id}|\#{account.username}|\#{account.display_name || 'なし'}"
-    else
-      puts 'invalid|'
-    end
-  RUBY
+# 指定(ユーザ名、または数字だけならID)から、このサーバのアカウントを探し、確かめてから消す
+def delete_account_by_identifier(identifier)
+  target = run_operation('deletion_target', 'identifier' => identifier.to_s)
+  case target['status']
+  when 'found'
+    confirm_and_delete_account(target['account'])
+  when 'not_found'
+    print_error 'アカウントが見つかりません'
+    print_info 'このサーバのアカウント:'
+    target['accounts'].empty? ? puts('  ありません') : print_accounts(target['accounts'])
+    false
+  else
+    operation_failed(target)
+    false
+  end
+end
 
-  result = run_rails_command_with_params(account_info_code, { 'number' => account_number })
-  status, detail = runner_result(result, %w[found invalid])
-  return false unless status == 'found'
-
-  account_id, username, display_name = detail.split('|', 3)
-
+def confirm_and_delete_account(account)
   puts ''
-  print_warning '削除対象のアカウント:'
-  puts "  ユーザ名: #{username}"
-  puts "  表示名: #{display_name}"
+  print_warning '削除対象のアカウント詳細:'
+  puts "  ID: #{account['id']}"
+  puts "  ユーザ名: #{account['username']}"
+  puts "  表示名: #{display_name_or_unset(account)}"
+  puts "  作成日: #{account['created_at']}"
+  puts "  投稿数: #{account['statuses_count']}"
+  puts "  フォロー数: #{account['following_count']}"
+  puts "  フォロワー数: #{account['followers_count']}"
   puts ''
+
+  print_error '⚠️ 重要な警告 ⚠️'
+  puts 'この操作により以下のデータが完全に削除されます:'
+  puts '  • アカウント情報（プロフィール、設定等）'
+  puts '  • 投稿したすべての内容'
+  puts '  • フォロー・フォロワー関係'
+  puts '  • お気に入り、ブックマーク'
+  puts '  • 通知履歴'
+  puts '  • OAuthトークン'
+  puts '  • その他すべての関連データ'
   puts 'フォロワーなどのサーバには、アカウントの削除を送ります'
-  print_error 'この操作は取り消すことができません!'
+  puts ''
+  print_error 'この操作は取り消すことができません！'
   puts ''
 
-  print "本当にこのアカウントを削除しますか? 'DELETE' と入力してください: "
-  confirm = gets.chomp
-
-  return false unless confirm == 'DELETE'
+  answer = safe_gets('本当にこのアカウントを削除しますか？ (yes/no): ')
+  return false unless answer&.downcase == 'yes'
 
   puts ''
-  print_info 'アカウントを削除中...'
+  print_warning '最終確認です。'
+  answer = safe_gets("確実に削除を実行するため 'DELETE' と正確に入力してください: ")
+  return false unless answer == 'DELETE'
 
-  # 直接削除処理を実行（確認は既に完了）
-  perform_account_deletion(account_id)
+  puts ''
+  print_info 'アカウントを削除しています...'
+  print_info '投稿の多いアカウントでは、数分かかることがあります'
+  perform_account_deletion(account['id'])
 end
 
 # アカウントを削除する(確認は済んでいる)。投稿や関係を消し、フォロワーなどのサーバにアカウントの削除を送る
 # (LocalAccountDeletionService)。途中で失敗しても、もう一度実行すれば残りを消せる
 def perform_account_deletion(account_id)
-  print_info '投稿の多いアカウントでは、数分かかることがあります'
-
-  deletion_code = <<~RUBY
-    begin
-      actor = Actor.local.find_by(id: PARAMS['id'])
-      result = LocalAccountDeletionService.new(actor).call if actor
-      puts result ? "deleted|\#{result.username}|\#{result.inbox_count}|\#{Actor.local.count}" : 'not_found|'
-    rescue => e
-      puts "error|\#{e.class}: \#{e.message}"
-    end
-  RUBY
-
-  output = run_rails_command_with_params(deletion_code, { 'id' => account_id.to_s })
-  status, detail = runner_result(output, %w[deleted not_found error])
-
-  case status
+  result = run_operation('delete_account', 'id' => account_id)
+  case result['status']
   when 'deleted'
-    username, inbox_count, remaining_count = detail.split('|')
-    print_success "アカウント '#{username}' とすべての関連レコードを削除しました"
-    print_info "アカウントの削除を、フォロワーなどのサーバ(#{inbox_count}か所)に送りました"
-    print_info "残りのローカルアカウント数: #{remaining_count}"
+    print_success "アカウント '#{result['username']}' とすべての関連レコードを削除しました"
+    print_info "アカウントの削除を、フォロワーなどのサーバ(#{result['inbox_count']}か所)に送りました"
+    print_info "残りのローカルアカウント数: #{result['remaining']}"
     true
   when 'not_found'
     print_error 'アカウントが見つかりません'
     false
   else
-    print_error "削除に失敗しました: #{detail || output.strip}"
+    operation_failed(result)
     print_info 'もう一度削除を実行すると、残りを削除します'
     false
   end
 end
 
-# rails runner の出力から、目印(状態|内容)の付いた行を探し、状態と内容を返す。起動時のログなどの行は読み飛ばす
-def runner_result(output, statuses)
-  marker = /\A(?:#{statuses.map { |status| Regexp.escape(status) }.join('|')})\|/
-  line = output.to_s.lines.map(&:strip).find { |candidate| candidate.match?(marker) }
-  line ? line.split('|', 2) : [nil, nil]
-end
-
-def delete_account_by_identifier(identifier)
-  # 指定(ユーザ名、または数字だけならID)から、このサーバのアカウントを探す。指定はコードに埋め込まず、値として渡す
-  account_info_code = <<~RUBY
-    begin
-      actor = LocalAccountDeletionService.find_account(PARAMS['identifier'])
-      if actor
-        puts "found|\#{actor.id}"
-        puts "detail|ID: \#{actor.id}"
-        puts "detail|ユーザ名: \#{actor.username}"
-        puts "detail|表示名: \#{actor.display_name || '未設定'}"
-        puts "detail|作成日: \#{actor.created_at.strftime('%Y-%m-%d %H:%M')}"
-        puts "detail|投稿数: \#{ActivityPubObject.where(actor_id: actor.id, object_type: 'Note').count}"
-        puts "detail|フォロー数: \#{Follow.where(actor_id: actor.id).count}"
-        puts "detail|フォロワー数: \#{Follow.where(target_actor_id: actor.id).count}"
-      else
-        puts 'not_found|'
-      end
-    rescue => e
-      puts "error|\#{e.message}"
-    end
-  RUBY
-
-  info_result = run_rails_command_with_params(account_info_code, { 'identifier' => identifier.to_s })
-  status, detail = runner_result(info_result, %w[found not_found error])
-
-  case status
-  when 'not_found'
-    print_error 'アカウントが見つかりません'
-
-    print_info '既存のローカルユーザ一覧:'
-    list_code = <<~RUBY
-      actors = Actor.where(local: true)
-      if actors.any?
-        actors.each { |a| puts "  - ID: \#{a.id}, ユーザ名: \#{a.username} (\#{a.display_name || '表示名未設定'})" }
-      else
-        puts '  ローカルユーザがありません。'
-      end
-    RUBY
-
-    local_users = run_rails_command(list_code)
-    filtered_list = local_users.strip.lines.reject do |line|
-      line.strip.start_with?('ActivityPub configured') ||
-        line.strip.empty?
-    end
-    puts filtered_list.join unless filtered_list.empty?
-    false
-  when 'found'
-    puts ''
-    print_warning '削除対象のアカウント詳細:'
-    info_result.lines.map(&:strip).each do |line|
-      puts "  #{line.delete_prefix('detail|')}" if line.start_with?('detail|')
-    end
-    puts ''
-
-    print_error '⚠️ 重要な警告 ⚠️'
-    puts 'この操作により以下のデータが完全に削除されます:'
-    puts '  • アカウント情報（プロフィール、設定等）'
-    puts '  • 投稿したすべての内容'
-    puts '  • フォロー・フォロワー関係'
-    puts '  • お気に入り、ブックマーク'
-    puts '  • 通知履歴'
-    puts '  • OAuthトークン'
-    puts '  • その他すべての関連データ'
-    puts 'フォロワーなどのサーバには、アカウントの削除を送ります'
-    puts ''
-    print_error 'この操作は取り消すことができません！'
-    puts ''
-
-    # 最終確認
-    answer1 = safe_gets('本当にこのアカウントを削除しますか？ (yes/no): ')
-    return false unless answer1&.downcase == 'yes'
-
-    puts ''
-    print_warning '最終確認です。'
-    answer2 = safe_gets("確実に削除を実行するため 'DELETE' と正確に入力してください: ")
-    return false unless answer2 == 'DELETE'
-
-    puts ''
-    print_info 'アカウントを削除しています...'
-
-    perform_account_deletion(detail)
-  when 'error'
-    print_error 'アカウント情報取得中にエラーが発生しました:'
-    puts detail
-    false
-  else
-    print_error '予期しない結果:'
-    puts info_result
-    false
-  end
-end
-
-# i. OAuthトークン生成
+# d. OAuthトークン生成
 def create_oauth_token
   puts ''
   print_header 'OAuth トークン生成'
   puts ''
-
-  print_info 'このスクリプトはAPIアクセス用のOAuthトークンを生成します'
+  print_info 'APIアクセス用のOAuthトークンを生成します(作成済みで有効なものがあれば、それを表示します)'
   puts ''
 
-  # ユーザ名入力
   loop do
-    print 'ユーザ名を入力してください: '
-    username = gets.chomp
+    username = safe_gets('ユーザ名を入力してください: ')
+    return if username.nil? || username.empty?
 
-    # 制御文字を除去
-    username = username.gsub(/[\x00-\x1F\x7F]/, '')
-
-    if username.empty?
-      print_error 'ユーザ名は必須です'
-      next
-    end
-
-    unless username.match?(/^[a-zA-Z0-9_]+$/)
+    unless username.match?(/\A[a-zA-Z0-9_]+\z/)
       print_error 'ユーザ名は英数字とアンダースコアのみ使用できます'
       print_info "入力された文字: '#{username}'"
       next
     end
 
-    # ユーザ存在チェック
-    unless local_actor_exists?(username)
+    puts ''
+    print_info "ユーザ '#{username}' 用のOAuthトークンを生成中..."
+    result = run_operation('oauth_token', 'username' => username)
+    case result['status']
+    when 'created', 'exists'
+      return print_oauth_token(result)
+    when 'not_found'
       print_error "ユーザ '#{username}' が見つかりません"
-      print_info '既存のローカルユーザを確認してください'
+      print_info 'このサーバのアカウント:'
+      result['accounts'].empty? ? puts('  ありません。まずアカウントを作成してください') : print_accounts(result['accounts'])
       puts ''
-      print_info '既存のローカルユーザ一覧:'
-
-      users_code = <<~RUBY
-        actors = Actor.where(local: true)
-        if actors.any?
-          actors.each { |a| puts "  - \#{a.username} (\#{a.display_name || 'No display name'})" }
-        else
-          puts '  ローカルユーザがありません。まずアカウントを作成してください。'
-        end
-      RUBY
-
-      local_users = run_rails_command(users_code)
-      puts local_users
-      puts ''
-      next
-    end
-
-    @token_username = username
-    break
-  end
-
-  puts ''
-  print_info "ユーザ '#{@token_username}' 用のOAuthトークンを生成中..."
-
-  # トークン生成
-  token_code = <<~RUBY
-    username = PARAMS['username']
-
-    begin
-      actor = Actor.find_by(username: username, local: true)
-      unless actor
-        puts "error|ユーザ '\#{username}' が見つかりません"
-        exit 1
-      end
-
-      existing_app = Doorkeeper::Application.find_by(uid: "letter_client_\#{username}")
-      existing_token = nil
-    #{'  '}
-      if existing_app
-        existing_token = Doorkeeper::AccessToken.find_by(
-          application: existing_app,
-          resource_owner_id: actor.id,
-          revoked_at: nil
-        )
-      end
-
-      if existing_token
-        puts "exists|既存のOAuthトークンが見つかりました"
-        puts "app_name|\#{existing_app.name}"
-        puts "client_id|\#{existing_app.uid}"
-        puts "client_secret|\#{existing_app.secret}"
-        puts "token|\#{existing_token.token}"
-        puts "scopes|\#{existing_token.scopes}"
-        puts "username|\#{actor.username}"
-        puts "domain|\#{ENV['ACTIVITYPUB_DOMAIN']}"
-        puts "protocol|\#{ENV['ACTIVITYPUB_PROTOCOL']}"
-        puts "created_at|\#{existing_token.created_at.strftime('%Y-%m-%d %H:%M:%S')}"
-      else
-        app = Doorkeeper::Application.find_or_create_by(uid: "letter_client_\#{username}") do |a|
-          a.name = "letter API Client (\#{username})"
-          a.redirect_uri = "urn:ietf:wg:oauth:2.0:oob"
-          a.scopes = "read write follow push"
-        end
-
-        token = Doorkeeper::AccessToken.create!(
-          application: app,
-          resource_owner_id: actor.id,
-          scopes: "read write follow push"
-        )
-
-        puts "success|OAuth トークンが正常に作成されました！"
-        puts "app_name|\#{app.name}"
-        puts "client_id|\#{app.uid}"
-        puts "client_secret|\#{app.secret}"
-        puts "token|\#{token.token}"
-        puts "scopes|\#{token.scopes}"
-        puts "username|\#{actor.username}"
-        puts "domain|\#{ENV['ACTIVITYPUB_DOMAIN']}"
-        puts "protocol|\#{ENV['ACTIVITYPUB_PROTOCOL']}"
-        puts "created_at|\#{token.created_at.strftime('%Y-%m-%d %H:%M:%S')}"
-      end
-
-    rescue => e
-      puts "error|トークン作成に失敗しました: \#{e.message}"
-      exit 1
-    end
-  RUBY
-
-  result = run_rails_command_with_params(token_code, { 'username' => @token_username })
-  puts ''
-
-  # 結果解析
-  lines = result.strip.lines
-  status_line = lines.find { |l| l.match?(/^(success|error|exists)\|/) }
-  return unless status_line
-
-  status, message = status_line.split('|', 2)
-
-  token_data = {}
-  lines.each do |line|
-    if line.include?('|')
-      key, value = line.strip.split('|', 2)
-      token_data[key] = value
-    end
-  end
-
-  if %w[success exists].include?(status)
-    if status == 'success'
-      print_success message
     else
-      print_warning message
+      return operation_failed(result)
     end
-
-    puts ''
-    print_header '生成されたOAuthトークン情報'
-    puts ''
-    print_info 'アプリケーション詳細:'
-    puts "  名前: #{token_data['app_name']}"
-    puts "  クライアントID: #{token_data['client_id']}"
-    puts "  クライアントシークレット: #{token_data['client_secret']}"
-    puts ''
-    print_info '🔑 アクセストークン（重要！）:'
-    puts "  #{token_data['token']}"
-    puts ''
-    print_info 'トークン詳細:'
-    puts "  スコープ: #{token_data['scopes']}"
-    puts "  ユーザ: #{token_data['username']}"
-    puts "  作成日時: #{token_data['created_at']}"
-    puts ''
-    print_header 'API使用例'
-    puts ''
-    print_info '📋 よく使用されるAPIコマンド（コピーして使用してください）:'
-    puts ''
-    puts '# アカウント情報確認'
-    puts "curl -H \"Authorization: Bearer #{token_data['token']}\" \\"
-    puts "     \"#{token_data['protocol']}://#{token_data['domain']}/api/v1/accounts/verify_credentials\""
-    puts ''
-    puts '# 投稿作成'
-    puts 'curl -X POST \\'
-    puts "     -H \"Authorization: Bearer #{token_data['token']}\" \\"
-    puts '     -H "Content-Type: application/json" \\'
-    puts "     -d '{\"status\":\"Hello from API!\",\"visibility\":\"public\"}' \\"
-    puts "     \"#{token_data['protocol']}://#{token_data['domain']}/api/v1/statuses\""
-    puts ''
-    puts '# アバター画像設定'
-    puts 'curl -X PATCH \\'
-    puts "     -H \"Authorization: Bearer #{token_data['token']}\" \\"
-    puts '     -F "avatar=@/path/to/image.png" \\'
-    puts "     \"#{token_data['protocol']}://#{token_data['domain']}/api/v1/accounts/update_credentials\""
-    puts ''
-    print_warning '⚠️ このトークンは秘密情報です。安全に保管してください。'
-    puts ''
-    print_success 'OAuthトークンの生成が完了しました！'
-  else
-    print_error message
   end
 end
 
-# j. VAPIDキー生成
+def print_oauth_token(token)
+  if token['status'] == 'created'
+    print_success 'OAuth トークンが正常に作成されました！'
+  else
+    print_warning '既存のOAuthトークンが見つかりました'
+  end
+  base_url = token['base_url']
+
+  puts ''
+  print_header '生成されたOAuthトークン情報'
+  puts ''
+  print_info 'アプリケーション詳細:'
+  puts "  名前: #{token['app_name']}"
+  puts "  クライアントID: #{token['client_id']}"
+  puts "  クライアントシークレット: #{token['client_secret']}"
+  puts ''
+  print_info '🔑 アクセストークン（重要！）:'
+  puts "  #{token['token']}"
+  puts ''
+  print_info 'トークン詳細:'
+  puts "  スコープ: #{token['scopes']}"
+  puts "  ユーザ: #{token['username']}"
+  puts "  作成日時: #{token['created_at']}"
+  puts ''
+  print_header 'API使用例'
+  puts ''
+  print_info '📋 よく使用されるAPIコマンド（コピーして使用してください）:'
+  puts ''
+  puts '# アカウント情報確認'
+  puts "curl -H \"Authorization: Bearer #{token['token']}\" \\"
+  puts "     \"#{base_url}/api/v1/accounts/verify_credentials\""
+  puts ''
+  puts '# 投稿作成'
+  puts 'curl -X POST \\'
+  puts "     -H \"Authorization: Bearer #{token['token']}\" \\"
+  puts '     -H "Content-Type: application/json" \\'
+  puts "     -d '{\"status\":\"Hello from API!\",\"visibility\":\"public\"}' \\"
+  puts "     \"#{base_url}/api/v1/statuses\""
+  puts ''
+  puts '# アバター画像設定'
+  puts 'curl -X PATCH \\'
+  puts "     -H \"Authorization: Bearer #{token['token']}\" \\"
+  puts '     -F "avatar=@/path/to/image.png" \\'
+  puts "     \"#{base_url}/api/v1/accounts/update_credentials\""
+  puts ''
+  print_warning '⚠️ このトークンは秘密情報です。安全に保管してください。'
+  puts ''
+  print_success 'OAuthトークンの生成が完了しました！'
+end
+
+# e. 状態の確認。サーバが実際に使っている設定と、データベース・ジョブ・キャッシュ・VAPIDの鍵・Webサーバを調べる
+def show_status
+  puts ''
+  print_header '状態の確認'
+  puts ''
+  print_info '確認しています...'
+
+  report = run_operation('status')
+  return operation_failed(report) if report['error']
+
+  print_status_config(report['config'])
+  print_status_databases(report['databases'])
+  print_status_jobs(report['jobs'])
+  print_status_cache(report['cache'])
+
+  puts ''
+  print_info 'Web Push(VAPIDの鍵):'
+  problem = report.dig('vapid', 'problem')
+  puts problem ? "  ⚠️ #{VAPID_PROBLEMS.fetch(problem, problem)}" : '  正常'
+
+  puts ''
+  print_info 'Webサーバ:'
+  puts "  #{health_check_url}: #{http_status(health_check_url)}"
+
+  puts ''
+  print_info 'このサーバのアカウント:'
+  report['accounts'].empty? ? puts('  ありません') : print_accounts(report['accounts'])
+
+  puts ''
+  print_info "サーバの再起動は、ホストで行います: #{RESTART_COMMAND}"
+end
+
+def print_status_config(config)
+  puts ''
+  print_info '設定(サーバが使っている値):'
+  puts "  環境: #{config['environment']}"
+  puts "  ドメイン: #{config['domain']}"
+  puts "  ベースURL: #{config['base_url']}"
+  puts "  ファイルの保存先: #{config['storage']}"
+end
+
+def print_status_databases(databases)
+  puts ''
+  print_info 'データベース:'
+  databases.each do |name, check|
+    puts "  #{name}: #{check['ok'] ? '正常' : "⚠️ 異常 (#{check['error']})"}"
+  end
+end
+
+def print_status_jobs(jobs)
+  puts ''
+  print_info 'ジョブ:'
+  return puts("  ⚠️ 確認できませんでした (#{jobs['error']})") if jobs['error']
+
+  workers = jobs['processes'].fetch('Worker', 0)
+  puts "  動いているワーカー: #{workers}#{'  ⚠️ ジョブが処理されていません' if workers.zero?}"
+  puts "  プロセス: #{jobs['processes'].map { |kind, count| "#{kind} #{count}" }.join(', ')}" unless jobs['processes'].empty?
+  puts "  実行待ち: #{jobs['ready']}件, 予定: #{jobs['scheduled']}件, 失敗: #{jobs['failed']}件"
+end
+
+def print_status_cache(cache)
+  puts ''
+  print_info 'キャッシュ:'
+  line = "  #{cache['store']}"
+  line += " (#{cache['entries']}件)" if cache['entries']
+  line += "  ⚠️ 異常 (#{cache['error']})" if cache['error']
+  puts line
+end
+
+# コンテナのヘルスチェックと同じ、このサーバの /up
+def health_check_url
+  "http://localhost:#{ENV['PORT'] || load_env_vars['PORT'] || 3000}/up"
+end
+
+def http_status(url)
+  uri = URI(url)
+  response = Net::HTTP.start(uri.host, uri.port, open_timeout: 5, read_timeout: 5) { |http| http.get(uri.request_uri) }
+  "応答あり (#{response.code})"
+rescue StandardError => e
+  "⚠️ 応答なし (#{e.class})"
+end
+
+# f. VAPIDキー生成。サーバが読む形式の鍵を作る(rails webpush:generate_vapid_key と同じ)
 def generate_vapid_keys
   puts ''
   print_header 'VAPID キーペア生成'
   puts ''
 
-  begin
-    # P-256の鍵を作り、PEMをBase64(改行なし)にして.envに書ける1行にする。
-    # 読む側(WebPushDelivery・VapidKeyHelper)はBase64を解いたPEMを鍵として読む
-    print_info '1. 秘密鍵を生成中...'
-    private_key = OpenSSL::PKey::EC.generate('prime256v1')
-    private_key_b64 = Base64.strict_encode64(private_key.to_pem)
+  keys = LetterManager::VapidKeys.generate
+  print_header '生成されたVAPIDキーペア'
+  keys.each { |name, value| puts "#{name}=#{value}" }
+  puts ''
 
-    print_info '2. 公開鍵を生成中...'
-    public_key_b64 = Base64.strict_encode64(private_key.public_to_pem)
-
-    puts ''
-    print_header '生成されたVAPIDキーペア'
-    puts "VAPID_PUBLIC_KEY=#{public_key_b64}"
-    puts "VAPID_PRIVATE_KEY=#{private_key_b64}"
-    puts ''
-
-    print_info '.envファイルへの追加'
-    puts '以下の行を .env ファイルに追加または更新してください：'
-    puts ''
-    puts "VAPID_PUBLIC_KEY=#{public_key_b64}"
-    puts "VAPID_PRIVATE_KEY=#{private_key_b64}"
-    puts ''
-
-    # 既存の.envファイルがある場合、更新を提案
-    if File.exist?('.env')
-      response = safe_gets('既存の.envファイルを更新しますか？ (y/N): ')
-
-      if response && response.downcase == 'y'
-        # バックアップを作成
-        File.write('.env.backup', File.read('.env'), perm: 0o600)
-        File.chmod(0o600, '.env.backup')
-        print_info '.envファイルのバックアップを作成しました: .env.backup'
-
-        # 既存のVAPIDキーを削除して新しいキーを追加
-        env_content = File.read('.env')
-        env_content.gsub!(/^VAPID_PUBLIC_KEY=.*\n?/, '')
-        env_content.gsub!(/^VAPID_PRIVATE_KEY=.*\n?/, '')
-
-        # ファイルの最後に新しいキーを追加
-        env_content = "#{env_content.rstrip}\n"
-        env_content += "VAPID_PUBLIC_KEY=#{public_key_b64}\n"
-        env_content += "VAPID_PRIVATE_KEY=#{private_key_b64}\n"
-
-        File.write('.env', env_content)
-        print_success '.envファイルを更新しました'
-      end
+  if !File.exist?('.env')
+    print_info '.envファイルがありません。.env に上の2行を書いてください'
+  elsif File.readable?('.env') && File.writable?('.env')
+    response = safe_gets('.envファイルのVAPIDキーを、この鍵に置き換えますか？ (y/N): ')
+    if response && response.downcase == 'y'
+      File.write('.env.backup', File.read('.env'), perm: 0o600)
+      File.chmod(0o600, '.env.backup')
+      print_info '.envファイルのバックアップを作成しました: .env.backup'
+      File.write('.env', LetterManager::VapidKeys.replace_in_env(File.read('.env'), keys))
+      print_success '.envファイルを更新しました'
     end
-
-    puts ''
-    print_header '注意事項'
-    puts '- VAPIDキーを変更すると、既存のプッシュ通知サブスクリプションは無効になります'
-    puts '- サーバを再起動して新しいキーを適用してください'
-    puts '- これらのキーは安全に保管してください'
-    puts ''
-    print_success 'VAPIDキーの生成が完了しました！'
-  rescue StandardError => e
-    print_error "VAPIDキー生成に失敗しました: #{e.message}"
-    print_info "詳細: #{e.backtrace.first}" if e.backtrace
+  else
+    print_info 'このユーザからは .env を書き換えられません。ホストで .env の VAPID_PUBLIC_KEY と VAPID_PRIVATE_KEY を、上の2行に置き換えてください'
   end
+
+  puts ''
+  print_header '注意事項'
+  puts '- VAPIDキーを変更すると、既存のプッシュ通知の購読は使えなくなります(アプリで通知を設定し直します)'
+  puts '- 新しい鍵は、サーバを起動し直すと使われます。Docker では .env を読み直すために、ホストでコンテナを作り直します'
+  puts '  (docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d。restart では .env を読み直しません)'
+  puts '- これらのキーは安全に保管してください'
+  puts ''
+  print_success 'VAPIDキーの生成が完了しました！'
 end
 
-# k. Cloudflare R2 移行
+# g. ローカルの画像をR2に移行する(Cloudflare R2 移行)
 def migrate_to_r2
   puts ''
   print_header 'Cloudflare R2 移行'
@@ -1723,7 +809,7 @@ def migrate_to_r2
   print_header 'Cloudflare R2 移行完了'
 end
 
-# l. リモート画像キャッシュ管理
+# h. リモート画像キャッシュ管理
 def manage_remote_image_cache
   puts ''
   print_header 'リモート画像キャッシュ管理'
@@ -1878,26 +964,28 @@ def batch_cache_period_images
 
   start_date = safe_gets('開始日 (YYYY-MM-DD): ')
   end_date = safe_gets('終了日 (YYYY-MM-DD, 省略時は今日): ')
-  end_date = Date.current.to_s if end_date.empty?
 
   begin
     start_date = Date.parse(start_date)
-    end_date = Date.parse(end_date)
+    end_date = end_date.empty? ? nil : Date.parse(end_date)
   rescue ArgumentError
     print_error '無効な日付形式です'
     return
   end
+  # 終了日を省略したときの今日は、Rails の中で、サーバのタイムゾーン(config.time_zone)で決める。
+  # このプロセスは Rails を読み込まないので、ここで決めるとコンテナの時計(既定は UTC)の日付になる
+  end_date_code = end_date ? "Date.parse('#{end_date}')" : 'Date.current'
 
   batch_size = safe_gets('バッチサイズ (10-100, デフォルト: 50): ')
   batch_size = batch_size.empty? ? 50 : batch_size.to_i
 
   puts ''
-  print_info "#{start_date} から #{end_date} までのリモート画像をキャッシュします..."
+  print_info "#{start_date} から #{end_date || '今日'} までのリモート画像をキャッシュします..."
 
   # 同様のキャッシュ処理（日付範囲指定版）
   cache_code = <<~RUBY
     start_date = Date.parse('#{start_date}')
-    end_date = Date.parse('#{end_date}')
+    end_date = #{end_date_code}
 
     images_to_cache = MediaAttachment.joins(:actor)
                                     .where(actors: { local: false })
@@ -1952,9 +1040,11 @@ def run_cache_cleanup
     end
   RUBY
 
-  status, message = runner_result(run_rails_command(cleanup_code), %w[success error])
-  return unless status
+  result = run_rails_command(cleanup_code)
+  status_line = result.lines.find { |l| l.start_with?('success|', 'error|') }
+  return unless status_line
 
+  status, message = status_line.strip.split('|', 2)
   status == 'success' ? print_success(message) : print_error(message)
 end
 
@@ -2011,57 +1101,72 @@ def show_cache_details
   puts result
 end
 
-def check_solid_cache_status
-  # Solid Cacheの動作確認（テーブルがあるかだけを見る。読み書きはしない）
-  cache_check_code = <<~RUBY
-    begin
-      if Rails.cache.class.name.include?('SolidCache')
-        puts(SolidCache::Entry.table_exists? ? 'cache_ok' : 'cache_failed|solid_cache_entries テーブルがありません')
-      else
-        puts 'cache_ok|Solid Cache以外のキャッシュを使っています'
-      end
-    rescue => e
-      puts "cache_error|\#{e.message}"
-    end
-  RUBY
+# i. CSVファイルからフォロー。Mastodon の「フォロー」の書き出し(following_accounts.csv)を読み、
+# このサーバのアカウントでフォローする(lib/letter_manager/follow_import.rb)
+def process_follow_csv
+  puts ''
+  print_header 'CSVファイルからフォロー'
+  print_info 'Mastodonの「フォロー」の書き出し(following_accounts.csv)を読み、このサーバのアカウントでフォローします'
+  print_info 'コンテナの中からは、/app の下(ホストの作業ツリー)に置いたファイルを読めます'
 
-  status_check_passed?('Solid Cache', run_rails_command(cache_check_code), 'cache')
-rescue StandardError => e
-  print_warning "Solid Cacheの確認中にエラーが起きました: #{e.message}"
-  false
+  input = safe_gets('CSVファイルパス: ')
+  if input.nil? || input.strip.empty?
+    print_info 'フォロー処理をキャンセルしました'
+    return
+  end
+
+  csv_path = File.expand_path(input.strip)
+  unless File.file?(csv_path)
+    print_error "CSVファイルが見つかりません: #{csv_path}"
+    return
+  end
+
+  print_info "CSVファイルを読み込み中: #{csv_path}"
+  preview = run_operation('follow_import_preview', 'path' => csv_path)
+  return unless follow_import_ok?(preview)
+
+  following = preview['following']
+  new_follows = preview['new']
+  puts ''
+  print_info "フォローするアカウント: @#{preview['username']}"
+  print_info "フォロー済み: #{following.length}件(CSVのフォローの設定だけを反映します)"
+  print_info "新規フォロー対象: #{new_follows.length}件"
+  print_info "読み飛ばした行: #{preview['skipped']}件(自分自身、またはアドレスの形でないもの)" if preview['skipped'].positive?
+
+  if following.empty? && new_follows.empty?
+    print_warning 'フォロー対象のアカウントが見つかりません'
+    return
+  end
+
+  unless new_follows.empty?
+    puts ''
+    puts '新規フォロー対象のアカウント:'
+    new_follows.each_with_index { |acct, index| puts "  #{index + 1}. #{acct}" }
+  end
+  puts ''
+
+  answer = safe_gets("#{following.length + new_follows.length}件のアカウントを処理しますか? (y/N): ")
+  return unless answer&.downcase == 'y'
+
+  print_info 'フォロー処理を開始します...'
+  result = run_operation('follow_import', 'path' => csv_path)
+  return unless follow_import_ok?(result)
+
+  puts ''
+  print_success "フォロー処理完了: フォロー #{result['followed']}件, 設定の反映 #{result['updated']}件, 失敗 #{result['failed']}件"
 end
 
-def check_solid_queue_in_puma_status
-  # Solid Queue（Puma内）の動作確認。キューには何も書き込まず、ワーカーが最近生存を報告したかを見る
-  queue_check_code = <<~RUBY
-    begin
-      if ActiveJob::Base.queue_adapter.is_a?(ActiveJob::QueueAdapters::SolidQueueAdapter)
-        if SolidQueue::Process.where('last_heartbeat_at > ?', 5.minutes.ago).exists?
-          puts 'queue_ok'
-        else
-          puts 'queue_failed|この5分間に生存を報告したワーカーがありません'
-        end
-      else
-        puts 'queue_unused|ジョブのアダプタがSolid Queueではありません'
-      end
-    rescue => e
-      puts "queue_error|\#{e.message}"
-    end
-  RUBY
-
-  status_check_passed?('Solid Queue', run_rails_command(queue_check_code), 'queue')
-rescue StandardError => e
-  print_warning "Solid Queueの確認中にエラーが起きました: #{e.message}"
-  false
-end
-
-# 確認用コードの出力から「<prefix>_<結果>|<理由>」の行を読む。結果が ok なら真。そうでなければ理由を表示して偽
-def status_check_passed?(name, output, prefix)
-  line = output.to_s.lines.map(&:strip).find { |l| l.start_with?("#{prefix}_") }
-  status, reason = line.to_s.split('|', 2)
-  return true if status == "#{prefix}_ok"
-
-  print_warning "#{name}: #{reason || '確認結果を読み取れませんでした'}"
+def follow_import_ok?(result)
+  case result['status']
+  when 'ok'
+    return true
+  when 'no_account'
+    print_error 'このサーバのアカウントがありません。先に a) でアカウントを作成してください'
+  when 'error'
+    print_error "CSVファイルを読めませんでした: #{result['message']}"
+  else
+    operation_failed(result)
+  end
   false
 end
 
@@ -2083,6 +1188,14 @@ def countdown_return(seconds, message = 'メニューに戻ります')
   puts ''
 end
 
+# メニューの操作を1つ行う。途中で例外が起きても、ツールを終わらせずにメニューへ戻る
+def run_menu_action(action)
+  send(action)
+rescue StandardError => e
+  puts ''
+  print_error "エラーが発生しました: #{e.class}: #{e.message}"
+end
+
 def main_loop
   FileUtils.chdir APP_ROOT do
     loop do
@@ -2090,7 +1203,7 @@ def main_loop
       show_logo
       show_menu
 
-      choice = safe_gets('選択してください (a-l, x): ')
+      choice = safe_gets('選択してください (a-i, x): ')
 
       # 入力が中断された場合の処理
       if choice.nil?
@@ -2099,217 +1212,28 @@ def main_loop
         break
       end
 
-      case choice
-      when 'a'
-        setup_new_installation
-      when 'b'
-        cleanup_and_start
-      when 'c'
-        check_domain_config
-      when 'd'
-        switch_domain
-      when 'e'
-        manage_accounts
-      when 'f'
-        manage_password
-      when 'g'
-        delete_account
-      when 'h'
-        create_oauth_token
-      when 'i'
-        generate_vapid_keys
-      when 'j'
-        migrate_to_r2
-      when 'k'
-        manage_remote_image_cache
-      when 'l'
-        process_follow_csv
-      when 'x'
+      if choice == 'x'
         puts ''
         print_success 'letter統合管理ツールを終了します'
         break
-      else
+      end
+
+      action = MENU_ACTIONS[choice]
+      unless action
         puts ''
-        print_error '無効な選択です。a-l, xを入力してください。'
+        print_error '無効な選択です。a-i, xを入力してください。'
         puts ''
         countdown_return(2)
         next
       end
 
-      next if choice == 'x'
+      run_menu_action(action)
 
       puts ''
       puts ''
       # Enterキーでメニューに戻る
       safe_gets('Enterキーを押してメニューに戻ります...')
     end
-  end
-end
-
-
-def process_follow_csv
-  print_header 'CSVファイルからフォロー処理'
-  
-  csv_path_input = safe_gets('CSVファイルパス: ')
-  
-  if csv_path_input.nil? || csv_path_input.strip.empty?
-    print_info 'フォロー処理をキャンセルしました'
-    return
-  end
-  
-  csv_path = File.expand_path(csv_path_input.strip)
-  
-  unless File.exist?(csv_path)
-    print_error "CSVファイルが見つかりません: #{csv_path}"
-    return
-  end
-  
-  print_info "CSVファイルを読み込み中: #{csv_path}"
-  
-  # ローカルユーザを選択
-  actor = select_local_actor_for_import
-  return unless actor
-  
-  # CSVファイルを解析してフォロー処理
-  process_follow_list(csv_path, actor)
-end
-
-def process_follow_list(csv_path, actor)
-  require 'csv'
-  
-  accounts_to_follow = []
-  
-  # CSVファイルを読み込み
-  CSV.foreach(csv_path, headers: true) do |row|
-    account_address = row['Account address']&.strip
-    next if account_address.nil? || account_address.empty?
-    next if account_address == actor.username + '@' + ENV.fetch('ACTIVITYPUB_DOMAIN', 'localhost')
-    
-    accounts_to_follow << account_address
-  end
-  
-  print_info "CSVから #{accounts_to_follow.length}件のアカウントを読み込みました"
-  
-  if accounts_to_follow.empty?
-    print_warning 'フォロー対象のアカウントが見つかりません'
-    return
-  end
-  
-  # 既存のフォロー関係をチェック
-  print_info '既存のフォロー関係をチェック中...'
-  
-  check_code = <<~RUBY
-    actor = Actor.find(#{actor.id})
-    accounts_to_check = #{accounts_to_follow.inspect}
-    results = {}
-    
-    accounts_to_check.each do |account_address|
-      # アカウント形式を解析
-      if account_address.include?('@')
-        username, domain = account_address.split('@')
-        target_actor = Actor.find_by(username: username, domain: domain)
-        
-        if target_actor
-          already_following = Follow.exists?(actor: actor, target_actor: target_actor)
-          results[account_address] = already_following ? 'following' : 'not_following'
-        else
-          results[account_address] = 'not_found'
-        end
-      else
-        results[account_address] = 'invalid_format'
-      end
-    end
-    
-    results.each { |addr, status| puts "\#{addr}|\#{status}" }
-  RUBY
-  
-  result = run_rails_command(check_code)
-  follow_status = {}
-  
-  result.strip.lines.each do |line|
-    next if line.strip.start_with?('ActivityPub configured') || line.strip.empty?
-    
-    parts = line.strip.split('|')
-    next unless parts.length == 2
-    
-    follow_status[parts[0]] = parts[1]
-  end
-  
-  # フィルタリング: まだフォローしていないアカウントのみ
-  new_follows = accounts_to_follow.select { |addr| follow_status[addr] == 'not_following' || follow_status[addr] == 'not_found' }
-  already_following = accounts_to_follow.select { |addr| follow_status[addr] == 'following' }
-  
-  puts ''
-  print_info "既にフォロー済み: #{already_following.length}件"
-  print_info "新規フォロー対象: #{new_follows.length}件"
-  
-  if already_following.any?
-    puts ''
-    puts '既にフォロー済みのアカウント:'
-    already_following.each { |addr| puts "  • #{addr}" }
-  end
-  
-  if new_follows.empty?
-    print_success '全てのアカウントを既にフォロー済みです'
-    return
-  end
-  
-  puts ''
-  puts '新規フォロー対象のアカウント:'
-  new_follows.each_with_index do |account, index|
-    puts "  #{index + 1}. #{account}"
-  end
-  puts ''
-  
-  answer = safe_gets("#{new_follows.length}件の新しいアカウントをフォローしますか? (y/N): ")
-  return unless answer&.downcase == 'y'
-  
-  print_info 'フォロー処理を開始します...'
-  
-  success_count = 0
-  error_count = 0
-  
-  new_follows.each_with_index do |account_address, index|
-    print "  (#{index + 1}/#{new_follows.length}) #{account_address}をフォロー中..."
-    
-    follow_code = <<~RUBY
-      begin
-        actor = Actor.find(PARAMS['actor_id'])
-        follow_result = actor.follow!(PARAMS['account'])
-        puts follow_result ? 'SUCCESS' : 'ERROR:Follow failed'
-      rescue => e
-        puts "EXCEPTION:\\\#{e.message}"
-      end
-    RUBY
-    
-    result = run_rails_command_with_params(follow_code, { 'actor_id' => actor.id, 'account' => account_address })
-    filtered_result = result.strip.lines.reject do |line|
-      line.strip.start_with?('ActivityPub configured') || line.strip.empty?
-    end.first&.strip
-    
-    case filtered_result
-    when 'SUCCESS'
-      puts ' ✓'
-      success_count += 1
-    when /^ERROR:(.*)/
-      puts " ✗ (#{$1})"
-      error_count += 1
-    when /^EXCEPTION:(.*)/
-      puts " ✗ (例外: #{$1})"
-      error_count += 1
-    else
-      puts ' ✗ (不明なエラー)'
-      error_count += 1
-    end
-    
-    # フォロー間隔を空ける
-    sleep(0.5) if index < new_follows.length - 1
-  end
-  
-  puts ''
-  print_success "フォロー処理完了: 成功 #{success_count}件, 失敗 #{error_count}件"
-  if already_following.any?
-    print_info "既にフォロー済み: #{already_following.length}件をスキップしました"
   end
 end
 

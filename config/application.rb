@@ -33,7 +33,9 @@ module Letter
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks middleware persistent_logger.rb trusted_proxy_list.rb host_allowlist.rb])
+    # lib/letter_manager は管理ツール(bin/letter_manager.rb)と rake タスクが require して使う。
+    # Rails を読み込まずに使うファイルもあるので、自動読み込みの対象にしない
+    config.autoload_lib(ignore: %w[assets tasks middleware letter_manager persistent_logger.rb trusted_proxy_list.rb host_allowlist.rb])
 
     # 大きすぎるJSONの本文は、Railsが読んで解析する前に断る
     require_relative '../lib/middleware/json_body_size_limit'

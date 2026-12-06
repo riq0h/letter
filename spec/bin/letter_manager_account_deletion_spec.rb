@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('lib/letter_manager/operations').to_s
 
-# 管理ツール(bin/letter_manager.rb)のアカウント削除(メニュー g、アカウントの入れ替え)。
+# 管理ツール(bin/letter_manager.rb)のアカウント削除(メニュー c)。
 # 指定はユーザ名かID。このサーバのアカウントだけを、投稿や関係ごと消す
 RSpec.describe 'bin/letter_manager.rb account deletion' do # rubocop:disable RSpec/DescribeClass
   # スクリプトのメソッドは、素のオブジェクトに付けて呼ぶ
@@ -12,37 +13,20 @@ RSpec.describe 'bin/letter_manager.rb account deletion' do # rubocop:disable RSp
   end
   let(:sender) { instance_double(ActivitySender) }
   let(:account) { create(:actor, username: 'alice') }
-  let(:codes) { [] }
-  # rails runner の出力で、結果の前に出る行(本番では起動時のログが標準出力に出る)
-  let(:startup_log) { '' }
 
   before do
     stub_const('LocalAccountDeletionService::PAUSE_BETWEEN_BATCHES', 0)
     allow(ActivitySender).to receive(:new).and_return(sender)
     allow(sender).to receive(:send_activity).and_return({ success: true, code: 202 })
     allow($stdout).to receive(:write)
-    allow(tool).to receive(:run_rails_command_with_params) { |code, params| run_in_process(code, params) }
-    allow(tool).to receive(:run_rails_command) { |code| run_in_process(code) }
-    allow(tool).to receive(:safe_gets).and_return('yes', 'DELETE')
-    allow(tool).to receive(:gets).and_return("DELETE\n")
-  end
-
-  # rails runner の代わりに、管理ツールが作ったコードをこのプロセスで動かし、出力を返す。
-  # コードの中の exit は、runner と同じく、そのコードの実行を終えるだけにする
-  def run_in_process(code, params = nil)
-    codes << code
-    holder = Module.new
-    holder.const_set(:PARAMS, JSON.parse(JSON.dump(params))) if params
-    original = $stdout
-    $stdout = StringIO.new
-    begin
-      holder.module_eval(code)
-    rescue SystemExit
-      nil
+    # rails runner の代わりに、このプロセスで操作を行う。結果は子プロセスと同じく JSON を通して受け取り、
+    # 子プロセスの中と同じく、例外は理由にして返す
+    allow(tool).to receive(:run_operation) do |name, params = {}|
+      JSON.parse(JSON.generate(LetterManager::Operations.call(name, JSON.parse(JSON.generate(params)))))
+    rescue StandardError => e
+      { 'error' => "#{e.class}: #{e.message}" }
     end
-    "#{startup_log}#{$stdout.string}"
-  ensure
-    $stdout = original
+    allow(tool).to receive(:safe_gets).and_return('yes', 'DELETE')
   end
 
   it 'deletes an account whose posts have hashtags and mentions, with its posts' do
@@ -72,21 +56,12 @@ RSpec.describe 'bin/letter_manager.rb account deletion' do # rubocop:disable RSp
     expect(Actor.exists?(account.id)).to be true
   end
 
-  it 'passes what was typed as a value, never inside the code' do
+  it 'does not delete anything unless DELETE is typed' do
     account
-    typed = "alice' || 'x"
+    allow(tool).to receive(:safe_gets).and_return('yes', 'delete')
 
-    expect(tool.send(:delete_account_by_identifier, typed)).to be false
-    expect(codes).not_to be_empty
-    expect(codes.join).not_to include(typed)
+    expect(tool.send(:delete_account_by_identifier, 'alice')).to be false
     expect(Actor.exists?(account.id)).to be true
-  end
-
-  it 'deletes the account chosen by its number when replacing an account' do
-    account
-
-    expect(tool.send(:delete_account_by_number, 1)).to be true
-    expect(Actor.exists?(account.id)).to be false
   end
 
   it 'reports a failure and keeps what is left, so that the deletion can be run again' do
@@ -95,24 +70,5 @@ RSpec.describe 'bin/letter_manager.rb account deletion' do # rubocop:disable RSp
 
     expect(tool.send(:delete_account_by_identifier, 'alice')).to be false
     expect(Actor.exists?(account.id)).to be true
-  end
-
-  # 結果は目印の付いた行で読むので、先に別の行が出ても取り違えない
-  context 'when Rails prints log lines before the result' do
-    let(:startup_log) { "ActivityPub configured for domain: letter.example\nVAPID keys configured for Web Push notifications\n" }
-
-    it 'still finds the account and deletes it' do
-      account
-
-      expect(tool.send(:delete_account_by_identifier, 'alice')).to be true
-      expect(Actor.exists?(account.id)).to be false
-    end
-
-    it 'still deletes the account chosen by its number' do
-      account
-
-      expect(tool.send(:delete_account_by_number, 1)).to be true
-      expect(Actor.exists?(account.id)).to be false
-    end
   end
 end

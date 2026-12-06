@@ -5,7 +5,7 @@ module Api
     class SuggestionsController < Api::BaseController
       # GET /api/v2/suggestions
       def index
-        # 2アカウント制限の1人用システムなので、おすすめユーザは提供しない
+        # 1人で使うサーバなので、おすすめのアカウントは出さない
         render json: []
       end
     end

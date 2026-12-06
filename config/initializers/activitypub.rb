@@ -13,8 +13,8 @@ Rails.application.configure do
     end
   end
 
-  # プロトコル設定
-  config.activitypub.protocol = ENV.fetch('ACTIVITYPUB_PROTOCOL', 'https')
+  # プロトコル設定。空の値(.env の「ACTIVITYPUB_PROTOCOL=」)は、設定していないものとして https にする
+  config.activitypub.protocol = ENV['ACTIVITYPUB_PROTOCOL'].presence || 'https'
 
   # ベースURL構築
   config.activitypub.base_url = "#{config.activitypub.protocol}://#{config.activitypub.domain}"
@@ -45,7 +45,8 @@ Rails.application.configure do
 
   # 投稿制限
   config.activitypub.character_limit = 9999
-  config.activitypub.max_accounts = 2
+  # このサーバのアカウントの上限(1人で使うサーバ。Actor の local_actor_limit と同じ)
+  config.activitypub.max_accounts = 1
 
   # メディア制限
   config.activitypub.max_image_size = 50.megabytes
@@ -109,7 +110,15 @@ Rails.application.config.after_initialize do
   vapid_private = ENV['VAPID_PRIVATE_KEY'] || Rails.application.credentials.dig(:vapid, :private_key)
 
   if vapid_public.present? && vapid_private.present?
-    Rails.logger.info 'VAPID keys configured for Web Push notifications'
+    # サーバが読む形式(PEMをBase64にした1行)で、公開鍵と秘密鍵が対になっているかを確かめる
+    require Rails.root.join('lib/letter_manager/vapid_keys').to_s
+    problem = LetterManager::VapidKeys.problem(vapid_public, vapid_private)
+    if problem
+      Rails.logger.warn "VAPID keys cannot be used (#{problem}). Web Push notifications will fail. " \
+                        'Generate a new pair with: bin/rails webpush:generate_vapid_key'
+    else
+      Rails.logger.info 'VAPID keys configured for Web Push notifications'
+    end
   else
     Rails.logger.warn 'VAPID keys not configured. Web Push notifications will be disabled.'
   end

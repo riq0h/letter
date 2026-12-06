@@ -96,8 +96,10 @@ class Actor < ApplicationRecord
   validates :display_name, length: { maximum: 500 }, allow_nil: true
   validates :note, length: { maximum: 10_000 }, allow_nil: true
 
-  # ローカルアクター制限（SQLiteトリガーで制御）
-  validate :local_actor_limit, if: -> { local? && !Rails.env.test? }
+  # このサーバのアカウントは1つだけ(ホームのタイムライン・署名付きの取得などは、このサーバのアカウントを
+  # 1つとみなして動く)。作るときだけ確かめるので、すでに複数あっても保存はできる。
+  # テストでは、このサーバのアカウントをいくつも作るので確かめない
+  validate :local_actor_limit, on: :create, if: -> { local? && !Rails.env.test? }
 
   # スコープ
   scope :local, -> { where(local: true) }
@@ -527,13 +529,8 @@ class Actor < ApplicationRecord
     set_collection_ap_urls
   end
 
-  # ローカルアクター数制限（SQLiteトリガーと連携）
   def local_actor_limit
-    return unless local?
-
-    local_count = Actor.where(local: true).where.not(id: id).count
-
-    return unless local_count >= 2
+    return unless Actor.local.where.not(id: id).exists?
 
     errors.add(:local, 'Maximum number of local accounts reached')
   end
