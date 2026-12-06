@@ -36,6 +36,8 @@
              reblog: reblog,
              quote: post.quoted? && !reblog %>
 
+  <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ %>
+  <%= render layout: 'shared/post_card_cw', locals: { post: post } do %>
   <!-- 共通本文 -->
   <%= render 'shared/post_card_content',
              content: display_content,
@@ -46,14 +48,15 @@
     <%= render 'shared/post_card_quote', post: post %>
   <% else %>
     <%= render 'shared/post_card_link_preview', 
-               content: display_content %>
+               content: display_content, sensitive: post.sensitive? %>
   <% end %>
 
   <!-- 共通メディア -->
   <% if display_media.any? %>
     <%= render 'shared/post_card_media', 
-               media_attachments: display_media %>
+               media_attachments: display_media, sensitive: post.sensitive? %>
   <% end %>
+  <% end %><%# 注意書きの折りたたみ %>
 
   <!-- 共通返信カウント -->
   <% if display_replies_count > 0 %>

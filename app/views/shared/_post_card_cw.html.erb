@@ -1,0 +1,18 @@
+<%
+  # 注意書き(CW)の折りたたみ。render layout: で、本文・引用・リンクプレビュー・メディアを囲んで使う。
+  # 注意書きのある投稿は、注意書きと「続きを読む」だけを見せ、押して開くまで中身を出さない
+  # (MastodonのWeb画面と同じ)。注意書きが無ければ、中身をそのまま出す。
+  # 注意書きは表示名と同じくプレーンテキストとして扱い、絵文字だけを画像にする(Mastodonと同じ)
+  # パラメータ: post
+%>
+<% if post.summary.present? %>
+  <details class="post-cw">
+    <summary class="post-cw-summary">
+      <%= display_name_for_frontend(post.summary, domain: post.actor&.domain).html_safe %>
+      <span class="post-cw-toggle"><span class="post-cw-show">続きを読む</span><span class="post-cw-hide">隠す</span></span>
+    </summary>
+    <%= yield %>
+  </details>
+<% else %>
+  <%= yield %>
+<% end %>

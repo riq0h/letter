@@ -1,10 +1,16 @@
 <% 
-  # 投稿本文を適切にOGP用に処理
-  post_description = strip_tags(@post.content_plaintext.presence || @post.content.to_s).strip
-  post_description = post_description.truncate(500, separator: ' ', omission: '...')
+  # 投稿本文を適切にOGP用に処理。注意書き(CW)のある投稿は、本文の代わりに
+  # 添付の数と注意書きを使う(content_warning_description)
+  if @post.summary.present?
+    post_description = content_warning_description(@post)
+  else
+    post_description = strip_tags(@post.content_plaintext.presence || @post.content.to_s).strip
+    post_description = post_description.truncate(500, separator: ' ', omission: '...')
+  end
   
-  # 添付画像がある場合のみOGP画像を設定
-  first_image = @post.ordered_media_attachments.find(&:image?)
+  # 添付画像がある場合のみOGP画像を設定。閲覧注意の投稿の画像は使わない(Mastodonの statuses/_og_image と同じ)。
+  # 注意書きのある投稿も、閲覧注意の指定が無いもの(古い投稿など)を含めて使わない
+  first_image = @post.ordered_media_attachments.find(&:image?) unless @post.sensitive? || @post.summary.present?
   og_image = first_image&.url
 %>
 
@@ -68,6 +74,8 @@
     </div>
   </header>
 
+  <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ(リアクションの前で閉じる) %>
+  <%= render layout: 'shared/post_card_cw', locals: { post: @post } do %>
   <!-- 記事本文 -->
   <div class="text-gray-800 leading-relaxed mb-4">
     <%
@@ -83,12 +91,14 @@
     <div class="mb-4"><%= render 'shared/post_card_quote', post: @post %></div>
   <% else %>
     <%= render 'shared/post_card_link_preview', 
-               content: @post.content %>
+               content: @post.content, sensitive: @post.sensitive? %>
   <% end %>
 
   <!-- メディア添付 -->
   <% if @post.ordered_media_attachments.any? %>
     <div class="mb-4">
+      <%# 閲覧注意なら覆いの下に隠す %>
+      <%= render layout: 'shared/post_card_sensitive', locals: { sensitive: @post.sensitive?, media: @post.ordered_media_attachments } do %>
       <% @post.ordered_media_attachments.each do |media| %>
         <div class="mb-4">
           <% if media.image? %>
@@ -112,8 +122,10 @@
           <% end %>
         </div>
       <% end %>
+      <% end %><%# 閲覧注意の覆い %>
     </div>
   <% end %>
+  <% end %><%# 注意書きの折りたたみ %>
 
   <!-- 受信リアクション(あれば) + 埋め込みボタン -->
   <%# items-end: チップが複数行に折り返してもボタンを常に最下段の右端に揃える %>
@@ -188,6 +200,8 @@
             </div>
           </header>
 
+          <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ %>
+          <%= render layout: 'shared/post_card_cw', locals: { post: reply } do %>
           <!-- 記事本文 -->
           <div class="text-gray-800 leading-relaxed post-reply-content">
             <% 
@@ -203,12 +217,14 @@
             <%= render 'shared/post_card_quote', post: reply %>
           <% else %>
             <%= render 'shared/post_card_link_preview', 
-                       content: reply.content %>
+                       content: reply.content, sensitive: reply.sensitive? %>
           <% end %>
 
           <!-- メディア添付 -->
           <% if reply.ordered_media_attachments.any? %>
             <div class="mt-6">
+              <%# 閲覧注意なら覆いの下に隠す %>
+              <%= render layout: 'shared/post_card_sensitive', locals: { sensitive: reply.sensitive?, media: reply.ordered_media_attachments } do %>
               <% reply.ordered_media_attachments.first(4).each do |media| %>
                 <div class="mb-4">
                   <% if media.image? %>
@@ -232,8 +248,10 @@
                   <% end %>
                 </div>
               <% end %>
+              <% end %><%# 閲覧注意の覆い %>
             </div>
           <% end %>
+          <% end %><%# 注意書きの折りたたみ %>
         </article>
       <% end %>
     <% end %>

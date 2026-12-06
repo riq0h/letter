@@ -1,6 +1,8 @@
 <%
   # リンクプレビュー表示コンポーネント
-  # パラメータ: content (投稿内容)
+  # パラメータ: content (投稿内容)、sensitive(任意。閲覧注意の投稿なら、リンク先の画像を出さない。
+  # Mastodonも閲覧注意の投稿では、リンクカードの画像を覆いの下に隠す)
+  sensitive = local_assigns[:sensitive]
 %>
 
 <%
@@ -14,7 +16,7 @@
   <% if link_preview&.title.present? %>
     <div class="mt-3 border border-gray-200 overflow-hidden">
       <a href="<%= link_preview.url %>" target="_blank" rel="noopener noreferrer" class="block hover:bg-gray-50 transition-colors">
-        <% if link_preview.image.present? %>
+        <% if link_preview.image.present? && !sensitive %>
           <div class="bg-gray-100 overflow-hidden" style="height: 200px;" data-controller="image-fallback">
             <img src="<%= link_preview.image %>" 
                  alt="<%= link_preview.title %>"

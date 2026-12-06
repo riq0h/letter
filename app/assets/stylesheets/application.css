@@ -230,7 +230,8 @@ div.post-card-handle {
 
 .post-card-content-text {
   white-space: pre-wrap !important;
-  word-break: break-words !important;
+  /* 空白の無い長いURLなども、枠の中で折り返す */
+  overflow-wrap: anywhere !important;
 }
 
 .post-card-replies-container {
@@ -291,6 +292,120 @@ div.post-card-handle {
 .post-card-media-file-name {
   font-size: 0.875rem !important;
   color: #4b5563 !important;
+}
+
+/* 注意書き(CW)。開くまで、本文・引用・リンクプレビュー・メディアを出さない(shared/_post_card_cw) */
+.post-cw-summary {
+  cursor: pointer;
+  color: #1f2937;
+  line-height: 1.625;
+  overflow-wrap: anywhere;
+}
+
+.post-cw-toggle {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.625rem;
+  border: 1px solid #d1d5db;
+  color: #374151;
+  font-size: 0.8125rem;
+  font-weight: 300;
+  white-space: nowrap;
+}
+
+.post-cw-summary:focus-visible .post-cw-toggle {
+  border-color: #6b7280;
+}
+
+.post-cw-hide,
+.post-cw[open] > .post-cw-summary .post-cw-show {
+  display: none;
+}
+
+.post-cw[open] > .post-cw-summary .post-cw-hide {
+  display: inline;
+}
+
+.post-cw[open] > .post-cw-summary {
+  margin-bottom: 0.75rem;
+}
+
+/* 閲覧注意のメディアの覆い。開くまでメディアを出さず、blurhashから描いたぼかしと
+   「閲覧注意」だけを見せる。開いた後は「隠す」だけを残す(shared/_post_card_sensitive) */
+.post-sensitive-cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 200px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  background-color: #e5e7eb;
+  cursor: pointer;
+  list-style: none;
+}
+
+.post-sensitive-cover::-webkit-details-marker {
+  display: none;
+}
+
+.post-sensitive-blur {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(12px);
+  transform: scale(1.1);
+}
+
+.post-sensitive-label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border: 1px solid #d1d5db;
+  background-color: var(--page-background-color, #fdfbfb);
+  color: #374151;
+  font-size: 0.875rem;
+}
+
+.post-sensitive-hint {
+  color: #6b7280;
+  font-size: 0.75rem;
+  font-weight: 300;
+}
+
+.post-sensitive-hide {
+  display: none;
+  padding: 0 0.625rem;
+  border: 1px solid #d1d5db;
+  color: #374151;
+  font-size: 0.8125rem;
+  font-weight: 300;
+}
+
+.post-sensitive-cover:focus-visible .post-sensitive-label,
+.post-sensitive-cover:focus-visible .post-sensitive-hide {
+  border-color: #6b7280;
+}
+
+.post-sensitive[open] > .post-sensitive-cover {
+  display: block;
+  height: auto;
+  margin-bottom: 0.5rem;
+  border: none;
+  background: none;
+}
+
+.post-sensitive[open] > .post-sensitive-cover .post-sensitive-blur,
+.post-sensitive[open] > .post-sensitive-cover .post-sensitive-label {
+  display: none;
+}
+
+.post-sensitive[open] > .post-sensitive-cover .post-sensitive-hide {
+  display: inline-block;
 }
 
 /* 全ての投稿コンテンツ内のリンクスタイル統一 */

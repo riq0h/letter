@@ -59,6 +59,8 @@
     </div>
   </header>
 
+  <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ(返信マークの前で閉じる) %>
+  <%= render layout: 'shared/post_card_cw', locals: { post: post } do %>
   <!-- 記事本文 -->
   <div class="text-gray-800 leading-relaxed">
     <% 
@@ -74,12 +76,14 @@
     <%= render 'shared/post_card_quote', post: post %>
   <% else %>
     <%= render 'shared/post_card_link_preview', 
-               content: post.content %>
+               content: post.content, sensitive: post.sensitive? %>
   <% end %>
 
   <!-- メディア添付（ブログ記事内の画像として表示） -->
   <% if post.ordered_media_attachments.any? %>
     <div class="mt-6">
+      <%# 閲覧注意なら覆いの下に隠す %>
+      <%= render layout: 'shared/post_card_sensitive', locals: { sensitive: post.sensitive?, media: post.ordered_media_attachments } do %>
       <% post.ordered_media_attachments.first(4).each do |media| %>
         <div class="mb-4">
           <% if media.image? %>
@@ -103,8 +107,10 @@
           <% end %>
         </div>
       <% end %>
+      <% end %><%# 閲覧注意の覆い %>
     </div>
   <% end %>
+  <% end %><%# 注意書きの折りたたみ %>
 
   <!-- 返信マーク -->
   <% if post.replies_count > 0 %>

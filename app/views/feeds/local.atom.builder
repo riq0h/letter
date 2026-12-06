@@ -12,8 +12,9 @@ xml.feed 'xmlns' => 'http://www.w3.org/2005/Atom' do
 
   @posts.each do |post|
     xml.entry do
-      xml.title truncate(strip_tags(post.content), length: 100)
-      xml.content auto_link_urls(post.content), type: 'html'
+      # 注意書き(CW)のある投稿は、題名に本文を出さず、注意書きにする
+      xml.title post.summary.present? ? post.summary.truncate(100) : truncate(strip_tags(post.content), length: 100)
+      xml.content feed_content_html(post), type: 'html'
       xml.id post_html_url(post.actor.username, post.id)
       xml.link 'rel' => 'alternate', 'type' => 'text/html', 'href' => post_html_url(post.actor.username, post.id)
       xml.published post.published_at.iso8601

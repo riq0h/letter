@@ -70,6 +70,8 @@
     </div>
   </header>
 
+  <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ(返信マークの前で閉じる) %>
+  <%= render layout: 'shared/post_card_cw', locals: { post: reblog.object } do %>
   <!-- 元投稿の本文 -->
   <div class="text-gray-800 leading-relaxed">
     <% 
@@ -85,22 +87,14 @@
     <%= render 'shared/post_card_quote', post: reblog.object %>
   <% else %>
     <%= render 'shared/post_card_link_preview', 
-               content: reblog.object.content %>
-  <% end %>
-
-  <!-- 返信マーク -->
-  <% if reblog.object.replies_count > 0 %>
-    <div class="mt-4 flex items-center text-gray-400">
-      <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6" />
-      </svg>
-      <span class="text-sm" style="font-weight: 300;"><%= reblog.object.replies_count %></span>
-    </div>
+               content: reblog.object.content, sensitive: reblog.object.sensitive? %>
   <% end %>
 
   <!-- メディア添付 -->
   <% if reblog.object.ordered_media_attachments.any? %>
     <div class="mt-6">
+      <%# 閲覧注意なら覆いの下に隠す %>
+      <%= render layout: 'shared/post_card_sensitive', locals: { sensitive: reblog.object.sensitive?, media: reblog.object.ordered_media_attachments } do %>
       <% reblog.object.ordered_media_attachments.first(4).each do |media| %>
         <div class="mb-4">
           <% if media.image? %>
@@ -124,6 +118,18 @@
           <% end %>
         </div>
       <% end %>
+      <% end %><%# 閲覧注意の覆い %>
+    </div>
+  <% end %>
+  <% end %><%# 注意書きの折りたたみ %>
+
+  <!-- 返信マーク -->
+  <% if reblog.object.replies_count > 0 %>
+    <div class="mt-4 flex items-center text-gray-400">
+      <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6" />
+      </svg>
+      <span class="text-sm" style="font-weight: 300;"><%= reblog.object.replies_count %></span>
     </div>
   <% end %>
 

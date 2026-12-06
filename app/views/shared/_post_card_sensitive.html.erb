@@ -1,0 +1,22 @@
+<%
+  # 閲覧注意(sensitive)のメディアの覆い。render layout: で、メディアの並びを囲んで使う。
+  # 閲覧注意の投稿のメディアは、「閲覧注意」の覆いの下に隠し、押したときだけ出す
+  # (MastodonのWeb画面と同じ)。覆いには、元の画像を読み込まずに、先頭のメディアのblurhashから
+  # 描いたぼかしだけを出す。閲覧注意でなければ、中身をそのまま出す
+  # パラメータ: sensitive(閲覧注意か)、media(添付の配列)
+%>
+<% if sensitive %>
+  <% blur = BlurhashPreview.data_uri(media.first&.blurhash) %>
+  <details class="post-sensitive">
+    <summary class="post-sensitive-cover">
+      <% if blur %>
+        <img src="<%= blur %>" alt="" class="post-sensitive-blur">
+      <% end %>
+      <span class="post-sensitive-label"><span>閲覧注意</span><span class="post-sensitive-hint">クリックして表示</span></span>
+      <span class="post-sensitive-hide">隠す</span>
+    </summary>
+    <%= yield %>
+  </details>
+<% else %>
+  <%= yield %>
+<% end %>

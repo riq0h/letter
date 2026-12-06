@@ -1,9 +1,10 @@
 <%
   # メディア添付表示部分
-  # パラメータ: media_attachments
+  # パラメータ: media_attachments、sensitive(任意。閲覧注意なら覆いの下に隠す)
 %>
 
 <div class="post-card-media-container">
+  <%= render layout: 'shared/post_card_sensitive', locals: { sensitive: local_assigns[:sensitive], media: media_attachments } do %>
   <% media_attachments.first(4).each do |media| %>
     <div class="post-card-media-item">
       <% if media.image? %>
@@ -28,4 +29,5 @@
       <% end %>
     </div>
   <% end %>
+  <% end %><%# 閲覧注意の覆い %>
 </div>

@@ -12,9 +12,10 @@ xml.rss :version => '2.0', 'xmlns:content' => 'http://purl.org/rss/1.0/modules/c
 
     @posts.each do |post|
       xml.item do
-        xml.title truncate(strip_tags(post.content), length: 100)
+        # 注意書き(CW)のある投稿は、題名に本文を出さず、注意書きにする
+        xml.title post.summary.present? ? post.summary.truncate(100) : truncate(strip_tags(post.content), length: 100)
         xml.description do
-          xml.cdata! auto_link_urls(post.content)
+          xml.cdata! feed_content_html(post)
         end
         xml.pubDate post.published_at.rfc822
         xml.link post_html_url(@actor.username, post.id)
