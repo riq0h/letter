@@ -1939,28 +1939,23 @@ def run_cache_cleanup
   answer = safe_gets('クリーンアップを実行しますか？ (y/N): ')
   return unless answer&.downcase == 'y'
 
-  print_info 'キャッシュクリーンアップを実行中...'
+  print_info 'キャッシュクリーンアップをジョブとして積んでいます...'
 
+  # その場では実行せず、ワーカーに任せる。毎時の実行(config/recurring.yml)と同じく同時実行の制限を受け、
+  # 実行中の回があれば、それが終わってから実行される。同じファイルを2か所から同時に消さない
   cleanup_code = <<~RUBY
     begin
-      CacheCleanupJob.perform_now
-      puts "success|キャッシュクリーンアップが完了しました"
+      CacheCleanupJob.perform_later
+      puts "success|キャッシュクリーンアップを積みました。ワーカーが順に実行し、結果はログ(CacheCleanupJob)に出ます"
     rescue => e
-      puts "error|クリーンアップに失敗しました: \#{e.message}"
+      puts "error|キャッシュクリーンアップを積めませんでした: \#{e.message}"
     end
   RUBY
 
-  result = run_rails_command(cleanup_code)
-  status_line = result.lines.find { |l| l.include?('|') }
+  status, message = runner_result(run_rails_command(cleanup_code), %w[success error])
+  return unless status
 
-  return unless status_line
-
-  status, message = status_line.strip.split('|', 2)
-  if status == 'success'
-    print_success message
-  else
-    print_error message
-  end
+  status == 'success' ? print_success(message) : print_error(message)
 end
 
 def show_cache_details
