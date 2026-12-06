@@ -7,7 +7,6 @@ module Api
       include ApiPagination
       include StatusActions
       include ScheduledStatusHandling
-      include StatusContextBuilder
       include StatusEditHandler
       include StatusParamsHandler
 
@@ -41,12 +40,10 @@ module Api
         quick_backfill_replies(@status)
         enqueue_replies_backfill(@status)
 
-        ancestors = build_ancestors(@status)
-        descendants = build_descendants(@status)
-
-        # 関連データを一括プリロード
-        all_statuses = ancestors + descendants
-        preload_all_status_data(all_statuses)
+        thread = StatusContextQuery.new(@status, current_user)
+        ancestors = thread.ancestors
+        descendants = thread.descendants
+        preload_all_status_data(ancestors + descendants)
 
         render json: {
           ancestors: ancestors.map { |status| serialized_status(status) },
