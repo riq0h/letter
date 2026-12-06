@@ -33,6 +33,9 @@ module Api
         preload_account_emojis(from_accounts)
         preload_last_status_at(from_accounts.map(&:id))
 
+        # グループのキー(Mastodonと同じ規則。grouped_types を送られたら、その種類だけをまとめる)
+        @group_keys = NotificationGrouping.new(current_user, grouped_types: params[:grouped_types]).keys_for(notifications.to_a)
+
         # 次のページとの境を決めてから、境より新しい通知だけでグループを作る。切り詰めるときは、境より古い通知を
         # 次のページで数えるので、件数とサンプルが二重にならない
         next_max_id, cut = page_boundary(notifications, activity_pub_objects, group_limit)
@@ -50,39 +53,39 @@ module Api
       end
 
       # GET /api/v2/notifications/:group_key
+      # グループを1つ、一覧と同じ形(accounts・statuses・notification_groups)で返す(Mastodonと同じ)
       def show
-        notifications = current_user.notifications.recent
-
-        # ActivityPubObjectsを一括取得
+        notifications = group_notifications.includes(from_account: { avatar_attachment: :blob, header_attachment: :blob })
+                                           .recent.to_a
         activity_pub_objects = preload_activity_pub_objects(notifications)
+        preload_all_status_data(activity_pub_objects.values) if activity_pub_objects.any?
+        @group_keys = notifications.to_h { |notification| [notification.id, params[:group_key]] }
+        groups = build_notification_groups(notifications, activity_pub_objects)
+        return render_not_found('Notification group') if groups[:groups].empty?
 
-        # group_keyに一致するグループを検索
-        target_group = nil
-        notifications.each do |notification|
-          status = resolve_notification_status(notification, activity_pub_objects)
-          group_key = build_group_key(notification, status)
-          next unless group_key == params[:group_key]
+        render json: { accounts: groups[:accounts].values, statuses: groups[:statuses].values, notification_groups: groups[:groups] }
+      end
 
-          if target_group.nil?
-            target_group = create_new_group(group_key, notification, notification.from_account, status)
-          else
-            update_existing_group(target_group, notification, notification.from_account)
-          end
-        end
+      # GET /api/v2/notifications/:group_key/accounts
+      # グループの通知の送り主を、通知の新しい順に返す(Mastodonの Api::V2::Notifications::AccountsController と同じ)。
+      # 件数の既定は40、上限はMastodonの80の2倍
+      def accounts
+        limit = params[:limit].blank? ? 40 : params[:limit].to_i.abs.clamp(1, 160)
+        scope = group_notifications.includes(from_account: { avatar_attachment: :blob, header_attachment: :blob }).order(id: :desc)
+        scope = scope.where(id: ...params[:max_id].to_i) if params[:max_id].present?
+        scope = scope.where(id: (params[:since_id].to_i + 1)..) if params[:since_id].present?
+        page = scope.limit(limit).to_a
 
-        if target_group
-          render json: target_group
-        else
-          render json: { error: 'Record not found' }, status: :not_found
-        end
+        set_group_accounts_link(page, limit)
+        accounts = page.map(&:from_account)
+        preload_account_emojis(accounts.uniq(&:id))
+        preload_last_status_at(accounts.map(&:id).uniq)
+        render json: accounts.map { |account| serialized_account(account) }
       end
 
       # POST /api/v2/notifications/:group_key/dismiss
       def dismiss
-        notifications = current_user.notifications
-        target_ids = find_notification_ids_for_group(notifications, params[:group_key])
-
-        notifications.where(id: target_ids).destroy_all if target_ids.any?
+        group_notifications.destroy_all
 
         render_empty
       end
@@ -138,9 +141,8 @@ module Api
 
         links << "<#{api_v2_notifications_url(**filters, max_id: next_max_id)}>; rel=\"next\"" if next_max_id
 
-        if groups.any? && params[:max_id].present?
-          links << "<#{api_v2_notifications_url(**filters, min_id: groups.first[:page_max_id])}>; rel=\"prev\""
-        end
+        # 新しい側(prev)は、返したものがあればいつも付ける(Mastodonと同じ)
+        links << "<#{api_v2_notifications_url(**filters, min_id: groups.first[:page_max_id])}>; rel=\"prev\"" if groups.any?
 
         response.headers['Link'] = links.join(', ') if links.any?
       end
@@ -226,22 +228,28 @@ module Api
         }
       end
 
-      def build_group_key(notification, status)
-        if status
-          "#{notification.notification_type}-#{status.id}"
-        else
-          "#{notification.notification_type}-#{notification.from_account_id}-#{notification.id}"
-        end
+      # 通知のグループのキー。index・show で先に決めたもの(NotificationGrouping)
+      def build_group_key(notification, _status)
+        @group_keys.fetch(notification.id) { "ungrouped-#{notification.id}" }
       end
 
-      def find_notification_ids_for_group(notifications, group_key)
-        activity_pub_objects = preload_activity_pub_objects(notifications)
+      # グループのキーに当たる、このアカウントの通知
+      def group_notifications
+        NotificationGrouping.scope_for(current_user.notifications, params[:group_key])
+      end
 
-        notifications.filter_map do |notification|
-          status = resolve_notification_status(notification, activity_pub_objects)
-          key = build_group_key(notification, status)
-          notification.id if key == group_key
-        end
+      # 送り主の一覧の、次のページ(max_id)と新しい側(since_id)のLink。次は件数ちょうどまで読めたときだけ付ける
+      def set_group_accounts_link(page, limit)
+        return if page.empty?
+
+        links = []
+        links << %(<#{group_accounts_page_url(max_id: page.last.id, limit: limit)}>; rel="next") if page.size == limit
+        links << %(<#{group_accounts_page_url(since_id: page.first.id, limit: limit)}>; rel="prev")
+        response.headers['Link'] = links.join(', ')
+      end
+
+      def group_accounts_page_url(cursor)
+        "#{request.base_url}#{request.path}?#{cursor.to_query}"
       end
     end
   end

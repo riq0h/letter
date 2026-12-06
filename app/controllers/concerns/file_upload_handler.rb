@@ -3,83 +3,85 @@
 module FileUploadHandler
   extend ActiveSupport::Concern
 
+  # アバター・ヘッダーとして受け付ける画像(Mastodonの AVATAR_IMAGE_MIME_TYPES・HEADER_IMAGE_MIME_TYPES と同じ)
+  PROFILE_IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp].freeze
+  # 大きさの上限。Mastodonはどちらも8MB。その2倍にする
+  PROFILE_IMAGE_SIZE_LIMITS = { avatar: 16.megabytes, header: 16.megabytes }.freeze
+
   private
 
+  # 送られたアバター・ヘッダーを確かめる。形式か大きさが合わなければ、何も変えずに422を返す(Mastodonと同じ)。
+  # 画像を付けるのは、ほかの項目を保存できた後(update_account_attributes)。項目の保存に失敗したときに、
+  # 画像だけが変わらないようにする
   def process_file_uploads
-    handle_avatar_upload_active_storage if params[:avatar]
-    handle_header_upload_active_storage if params[:header]
+    @profile_image_uploads = {}
+    PROFILE_IMAGE_SIZE_LIMITS.each do |kind, limit|
+      file = params[kind]
+      next if file.blank?
+
+      error = profile_image_error(kind, file, limit)
+      return render_validation_failed("Validation failed: #{error}") if error
+
+      @profile_image_uploads[kind] = file
+    end
   end
 
-  def handle_avatar_upload_active_storage
-    return unless valid_upload?(params[:avatar])
-
-    # ActorImageProcessorを使用して画像処理とプロフィール更新通知を実行
-    current_user.attach_avatar_with_folder(
-      io: params[:avatar].tempfile,
-      filename: params[:avatar].original_filename,
-      content_type: params[:avatar].content_type
-    )
-    Rails.logger.info "Avatar uploaded for #{current_user.username} via ActorImageProcessor"
-  end
-
-  def handle_header_upload_active_storage
-    return unless valid_upload?(params[:header])
-
-    # ActorImageProcessorのheader版メソッドを使用して画像処理とプロフィール更新通知を実行
-    processor = ActorImageProcessor.new(current_user)
-    processor.attach_header_with_folder(
-      io: params[:header].tempfile,
-      filename: params[:header].original_filename,
-      content_type: params[:header].content_type
-    )
-    Rails.logger.info "Header uploaded for #{current_user.username} via ActorImageProcessor"
-  end
-
-  def valid_upload?(file)
-    return false unless file.respond_to?(:content_type)
-
-    allowed_types = %w[image/jpeg image/jpg image/png image/gif image/webp]
-    max_size = 5.megabytes
-
+  def profile_image_error(kind, file, limit)
+    name = kind.to_s.capitalize
     # Marcel gemを使って実際のファイル内容からMIMEタイプを判定
-    actual_type = Marcel::MimeType.for(file)
-    unless allowed_types.include?(actual_type)
-      Rails.logger.warn "Unsupported file type: #{actual_type}"
-      return false
-    end
+    return "#{name} must be a JPEG, PNG, GIF or WebP image" unless file.respond_to?(:tempfile) &&
+                                                                   PROFILE_IMAGE_TYPES.include?(Marcel::MimeType.for(file))
 
-    if file.size > max_size
-      Rails.logger.warn "File too large: #{file.size} bytes"
-      return false
-    end
+    "#{name} must be smaller than #{limit / 1.megabyte} MB" if file.size > limit
+  end
 
-    true
+  # 確かめたアバター・ヘッダーを付ける。画像の処理とプロフィールの更新の配信はActorImageProcessorが行う
+  def attach_profile_images
+    @profile_image_uploads&.each do |kind, file|
+      if kind == :avatar
+        current_user.attach_avatar_with_folder(io: file.tempfile, filename: file.original_filename, content_type: file.content_type)
+      else
+        ActorImageProcessor.new(current_user)
+                           .attach_header_with_folder(io: file.tempfile, filename: file.original_filename, content_type: file.content_type)
+      end
+      Rails.logger.info "#{kind.to_s.capitalize} uploaded for #{current_user.username} via ActorImageProcessor"
+    end
   end
 
   def update_account_attributes
+    # アバター・ヘッダーが受け付けられなかったときは、すでに422を返している
+    return if performed?
+
     update_default_quote_policy
     update_params = account_params.except(:avatar, :header, :fields_attributes, :locked, :bot)
     update_params.merge!(locked_and_bot_attributes)
 
     # fields_attributesをfieldsに変換
-    if params.key?(:fields_attributes)
-      mapped_fields = params[:fields_attributes].values.map do |field|
-        {
-          'name' => field[:name].to_s.strip,
-          'value' => field[:value].to_s.strip
-        }
-      end
-      fields = mapped_fields.select { |field| field['name'].present? || field['value'].present? }
-      # すべて消したときは空にする(設定画面は、空のときに入力欄を1行出す)
-      update_params[:fields] = fields.presence&.to_json
-    end
+    update_params[:fields] = submitted_fields if params.key?(:fields_attributes)
 
     if current_user.update(update_params)
+      attach_profile_images
       authorize_all_follow_requests if unlocked?
       render json: serialized_account(current_user, is_self: true)
     else
       render_account_update_errors
     end
+  end
+
+  # 補足情報。添字をキーにしたハッシュ(fields_attributes[0][name]=…)でも、JSONの配列でもよい(Mastodonと同じ)
+  def submitted_fields
+    submitted = params[:fields_attributes]
+    entries = if submitted.is_a?(Array) then submitted
+              elsif submitted.respond_to?(:values) then submitted.values
+              else []
+              end
+    fields = entries.filter_map do |field|
+      next unless field.is_a?(ActionController::Parameters) || field.is_a?(Hash)
+
+      { 'name' => field[:name].to_s.strip, 'value' => field[:value].to_s.strip }
+    end
+    # すべて消したときは空にする(設定画面は、空のときに入力欄を1行出す)
+    fields.select { |field| field['name'].present? || field['value'].present? }.presence&.to_json
   end
 
   # クライアントの locked は承認制の列に、bot はアカウントの種類(Service/Person)に保存する

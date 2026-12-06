@@ -134,7 +134,11 @@ RSpec.describe Api::V2::NotificationsController, type: :controller do
                             notification_type: 'favourite', activity_type: 'ActivityPubObject',
                             activity_id: status.id.to_s)
 
-      group_key = "favourite-#{status.id}"
+      # キーは一覧が返したもの(種類-投稿のID-最初の通知の時)
+      get :index
+      group_key = response.parsed_body['notification_groups'].first['group_key']
+      expect(group_key).to start_with("favourite-#{status.id}-")
+
       post :dismiss, params: { group_key: group_key }
 
       expect(response).to have_http_status(:ok)

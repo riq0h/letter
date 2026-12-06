@@ -9,10 +9,12 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:filters' }, except: %i[index show]
       before_action :require_user!
       before_action :set_filter, only: %i[show update destroy]
+      before_action :convert_expires_in, only: %i[create update]
 
       # GET /api/v1/filters
+      # 期限の過ぎたフィルタも返す(Mastodonと同じ。クライアントで確かめて消せる)
       def index
-        filters = current_user.filters.active.recent
+        filters = current_user.filters.includes(:filter_keywords, :filter_statuses).recent
         render json: filters.map { |filter| serialized_filter(filter) }
       end
 
@@ -43,6 +45,14 @@ module Api
       end
 
       private
+
+      # 期限は、Mastodonと同じく今からの秒数(expires_in)で受け取り、期限の日時(expires_at)にする。
+      # 空なら期限を外す。送られなければ変えない
+      def convert_expires_in
+        return unless params.key?(:expires_in)
+
+        params[:expires_at] = params[:expires_in].present? ? params[:expires_in].to_i.seconds.from_now : nil
+      end
 
       def set_filter
         @filter = current_user.filters.find(params[:id])

@@ -26,7 +26,7 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:bookmarks' }, only: %i[bookmark unbookmark]
       before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, only: %i[pin unpin]
       before_action -> { doorkeeper_authorize! :write, :'write:mutes' }, only: %i[mute unmute]
-      after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by]
+      after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by quotes]
       before_action :set_status, except: %i[index create]
       before_action :check_status_visibility, only: %i[show context history reblogged_by favourited_by quoted_by quotes]
       around_action :with_status_idempotency, only: [:create]
@@ -194,12 +194,16 @@ module Api
       end
 
       # GET /api/v1/statuses/:id/quotes (Mastodon 4.5公式: この投稿を引用した投稿一覧)
+      # 引用の新しい順に並べ、引用のIDでページングして Link を付ける(件数は既定40・上限80)。承認待ちの引用と、
+      # ブロック・ミュートしている相手やこちらをブロックしている相手の引用は出さない
+      # (Mastodonの Api::V1::Statuses::QuotesController と同じ)
       def quotes
-        limit = limit_param(DEFAULT_ACCOUNTS_LIMIT)
-        quoting_statuses = @status.quotes_of_this.recent
-                                  .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
-                                  .limit(limit)
-                                  .filter_map(&:object)
+        limit = [limit_param(DEFAULT_ACCOUNTS_LIMIT), DEFAULT_LIMIT * LIMIT_FACTOR].min
+        quote_posts = @status.quotes_of_this.where.not(actor_id: hidden_interaction_actor_ids)
+                             .includes(:actor, object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
+        # 次のページの位置は、承認待ちを除く前の並びで決める(Mastodonと同じ)
+        page = paginate_by_id(quote_posts, limit)
+        quoting_statuses = page.reject(&:awaiting_approval?).filter_map(&:object)
 
         preload_all_status_data(quoting_statuses)
         render json: quoting_statuses.map { |s| serialized_status(s) }

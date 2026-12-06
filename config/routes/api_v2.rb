@@ -26,6 +26,7 @@ Rails.application.routes.draw do
       put '/notifications/policy', to: 'notifications/policies#update'
       patch '/notifications/policy', to: 'notifications/policies#update'
       get '/notifications/:group_key', to: 'notifications#show'
+      get '/notifications/:group_key/accounts', to: 'notifications#accounts'
       post '/notifications/:group_key/dismiss', to: 'notifications#dismiss'
 
       # フィルター (v2)。キーワードと隠す投稿は、1つずつも扱える(Mastodonと同じ)

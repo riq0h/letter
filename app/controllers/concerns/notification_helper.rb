@@ -83,7 +83,8 @@ module NotificationHelper
 
     links << "<#{send(url_method, **notification_filter_params, max_id: oldest_id)}>; rel=\"next\"" if notifications.count >= notification_limit_param
 
-    links << "<#{send(url_method, **notification_filter_params, min_id: newest_id)}>; rel=\"prev\"" if params[:max_id].present?
+    # 新しい側(prev)は、返したものがあればいつも付ける(Mastodonと同じ)
+    links << "<#{send(url_method, **notification_filter_params, min_id: newest_id)}>; rel=\"prev\""
 
     response.headers['Link'] = links.join(', ') if links.any?
   end

@@ -126,6 +126,7 @@ module ApiScopesTable # rubocop:disable Metrics/ModuleLength
     'PUT /api/v2/notifications/policy' => w_notifications,
     'PATCH /api/v2/notifications/policy' => w_notifications,
     'GET /api/v2/notifications/:group_key' => r_notifications,
+    'GET /api/v2/notifications/:group_key/accounts' => r_notifications,
     'POST /api/v2/notifications/clear' => w_notifications,
     'POST /api/v2/notifications/:group_key/dismiss' => w_notifications,
 
