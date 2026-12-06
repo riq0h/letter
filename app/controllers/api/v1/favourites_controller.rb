@@ -12,16 +12,11 @@ module Api
 
       # GET /api/v1/favourites
       def index
-        favourites = current_user.favourites
-                                 .joins(:object)
-                                 .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
-                                 .order(id: :desc)
-
-        favourites = apply_collection_pagination(favourites, 'favourites')
-
-        favourites = favourites.limit(limit_param)
-
-        @paginated_items = favourites
+        favourites = paginate_by_id(
+          current_user.favourites
+                      .joins(:object)
+                      .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
+        )
         statuses = favourites.map(&:object)
         preload_all_status_data(statuses)
         render json: statuses.map { |status| serialized_status(status) }

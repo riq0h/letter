@@ -12,16 +12,11 @@ module Api
 
       # GET /api/v1/bookmarks
       def index
-        bookmarks = current_user.bookmarks
-                                .joins(:object)
-                                .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
-                                .order(id: :desc)
-
-        bookmarks = apply_collection_pagination(bookmarks, 'bookmarks')
-
-        bookmarks = bookmarks.limit(limit_param)
-
-        @paginated_items = bookmarks
+        bookmarks = paginate_by_id(
+          current_user.bookmarks
+                      .joins(:object)
+                      .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
+        )
         statuses = bookmarks.map(&:object)
         preload_all_status_data(statuses)
         render json: statuses.map { |status| serialized_status(status) }

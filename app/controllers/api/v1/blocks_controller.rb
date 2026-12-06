@@ -12,15 +12,7 @@ module Api
 
       # GET /api/v1/blocks
       def index
-        blocks = current_user.blocks
-                             .includes(:target_actor)
-                             .order(id: :desc)
-
-        blocks = apply_collection_pagination(blocks, 'blocks')
-
-        blocks = blocks.limit(limit_param)
-
-        @paginated_items = blocks
+        blocks = paginate_by_id(current_user.blocks.includes(:target_actor), limit_param(DEFAULT_ACCOUNTS_LIMIT))
         render json: blocks.map { |block| serialized_account(block.target_actor) }
       end
     end

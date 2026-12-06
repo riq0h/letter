@@ -11,15 +11,14 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:conversations' }, only: %i[destroy read]
       before_action :require_user!
       before_action :set_conversation, only: %i[show destroy read]
+      after_action :insert_pagination_headers, only: [:index]
 
       # GET /api/v1/conversations
       def index
-        conversations = current_user.conversations
-                                    .includes(:participants, :last_status)
-                                    .recent
-                                    .limit(limit_param)
-
-        conversations = apply_collection_pagination(conversations, 'conversations')
+        # 最後のメッセージの新しい順に並べ、そのIDでページングする(Mastodonの AccountConversation.to_a_paginated_by_id と同じ)
+        conversations = paginate_by_id(current_user.conversations.includes(:participants, :last_status),
+                                       column: Conversation.arel_table[:last_status_id])
+        @pagination_ids = conversations.filter_map(&:last_status_id)
 
         render json: conversations.map { |conversation| serialized_conversation(conversation) }
       end

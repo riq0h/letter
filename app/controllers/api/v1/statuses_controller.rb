@@ -130,26 +130,12 @@ module Api
 
       # GET /api/v1/statuses/:id/reblogged_by
       def reblogged_by
-        reblogs = @status.reblogs.includes(:actor).limit(limit_param)
-        accounts = reblogs.map(&:actor)
-
-        # リモート投稿でローカルにデータがない場合、リモートから取得
-        accounts = fetch_remote_interaction_actors(@status, 'shares') if accounts.empty? && !@status.local?
-
-        @paginated_items = accounts
-        render json: accounts.map { |account| serialized_account(account) }
+        render_interaction_accounts(@status.reblogs, 'shares')
       end
 
       # GET /api/v1/statuses/:id/favourited_by
       def favourited_by
-        favourites = @status.favourites.includes(:actor).limit(limit_param)
-        accounts = favourites.map(&:actor)
-
-        # リモート投稿でローカルにデータがない場合、リモートから取得
-        accounts = fetch_remote_interaction_actors(@status, 'likes') if accounts.empty? && !@status.local?
-
-        @paginated_items = accounts
-        render json: accounts.map { |account| serialized_account(account) }
+        render_interaction_accounts(@status.favourites, 'likes')
       end
 
       # POST /api/v1/statuses/:id/quote
@@ -185,8 +171,7 @@ module Api
 
       # GET /api/v1/statuses/:id/quoted_by
       def quoted_by
-        limit = [params.fetch(:limit, 40).to_i, 80].min
-        quotes = @status.quotes_of_this.includes(:actor, :object).limit(limit)
+        quotes = @status.quotes_of_this.includes(:actor, :object).limit(limit_param(DEFAULT_ACCOUNTS_LIMIT))
 
         # 引用したアクターを返す
         accounts = quotes.map(&:actor).uniq
@@ -195,7 +180,7 @@ module Api
 
       # GET /api/v1/statuses/:id/quotes (Mastodon 4.5公式: この投稿を引用した投稿一覧)
       def quotes
-        limit = [params.fetch(:limit, 40).to_i, 80].min
+        limit = limit_param(DEFAULT_ACCOUNTS_LIMIT)
         quoting_statuses = @status.quotes_of_this.recent
                                   .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
                                   .limit(limit)
@@ -436,6 +421,27 @@ module Api
         render_not_found unless @status.visible_to?(current_user)
       end
 
+      # 投稿をブースト・お気に入りしたアカウントを、ブースト・お気に入りの新しい順に、そのIDでページングして返す
+      # (Mastodonの RebloggedByAccountsController・FavouritedByAccountsController と同じ)。
+      # ブロック・ミュートしている相手と、こちらをブロックしている相手は出さない
+      def render_interaction_accounts(interactions, collection_type)
+        hidden_ids = current_user ? hidden_interaction_actor_ids : []
+        # 他サーバへ問い合わせるかどうかは、相手を除く前の記録の有無で決める
+        ask_remote = !@status.local? && pagination_cursor.values.none? && !interactions.exists?
+
+        rows = paginate_by_id(interactions.where.not(actor_id: hidden_ids).includes(:actor), limit_param(DEFAULT_ACCOUNTS_LIMIT))
+        @pagination_ids = rows.map(&:id)
+        accounts = rows.map(&:actor)
+        accounts = fetch_remote_interaction_actors(@status, collection_type).reject { |actor| hidden_ids.include?(actor.id) } if ask_remote
+
+        render json: accounts.map { |account| serialized_account(account) }
+      end
+
+      def hidden_interaction_actor_ids
+        current_user.blocks.pluck(:target_actor_id) + current_user.mutes.pluck(:target_actor_id) +
+          current_user.blocked_by.pluck(:actor_id)
+      end
+
       # リモート投稿のlikes/sharesコレクションからアクターを取得
       def fetch_remote_interaction_actors(status, collection_type)
         collection_url = "#{status.ap_id}/#{collection_type}"
@@ -449,7 +455,7 @@ module Api
         return [] if actor_uris.empty?
 
         # 既知のアクターをDBから取得、なければフェッチ
-        actor_uris.take(limit_param).filter_map do |uri|
+        actor_uris.take(limit_param(DEFAULT_ACCOUNTS_LIMIT)).filter_map do |uri|
           Actor.find_by(ap_id: uri) || fetch_and_create_actor(uri)
         end
       rescue StandardError => e

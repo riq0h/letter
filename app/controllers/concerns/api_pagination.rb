@@ -10,8 +10,8 @@ module ApiPagination
 
   private
 
-  # 一覧を返すアクションは @paginated_items に返した項目を新しい順で入れる。LinkのIDを項目とは別のものに
-  # するときは @pagination_ids に、limit_param の既定以外の件数で読んだときは @pagination_limit に入れる
+  # 一覧を返すアクションは paginate_by_id で読むか、@paginated_items に返した項目を新しい順で入れる。
+  # LinkのIDを項目のIDとは別のものにするときは @pagination_ids に入れる
   def insert_pagination_headers
     set_pagination_headers if @paginated_items.present?
   end
@@ -80,16 +80,10 @@ module ApiPagination
     { max_id: params[:max_id].presence, since_id: params[:since_id].presence, min_id: params[:min_id].presence }
   end
 
-  # relationをIDでページングし、新しい順の配列で返す
+  # relationをリクエストのページ位置でページングし、新しい順の配列で返す。Linkヘッダはこの結果から作る
   def paginate_by_id(relation, limit = limit_param, column: nil)
-    IdPagination.page(relation, limit, **pagination_cursor, column: column)
-  end
-
-  def apply_collection_pagination(collection, table_name)
-    collection = collection.where(id: ...(params[:max_id])) if params[:max_id].present?
-    collection = collection.where("#{table_name}.id > ?", params[:since_id]) if params[:since_id].present?
-    collection = collection.where("#{table_name}.id > ?", params[:min_id]) if params[:min_id].present?
-    collection
+    @pagination_limit = limit
+    @paginated_items = IdPagination.page(relation, limit, **pagination_cursor, column: column)
   end
 
   # 件数の指定。上限は既定の LIMIT_FACTOR 倍(Mastodonの limit_param は2倍。それよりゆるくしている)

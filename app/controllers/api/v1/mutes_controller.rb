@@ -12,15 +12,7 @@ module Api
 
       # GET /api/v1/mutes
       def index
-        mutes = current_user.mutes
-                            .includes(:target_actor)
-                            .order(id: :desc)
-
-        mutes = apply_collection_pagination(mutes, 'mutes')
-
-        mutes = mutes.limit(limit_param)
-
-        @paginated_items = mutes
+        mutes = paginate_by_id(current_user.mutes.includes(:target_actor), limit_param(DEFAULT_ACCOUNTS_LIMIT))
         render json: mutes.map { |mute| serialized_account(mute.target_actor) }
       end
     end

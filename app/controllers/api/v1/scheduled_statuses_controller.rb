@@ -10,15 +10,13 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:statuses' }, only: %i[update destroy]
       before_action :require_user!
       before_action :set_scheduled_status, only: %i[show update destroy]
+      after_action :insert_pagination_headers, only: [:index]
 
       # GET /api/v1/scheduled_statuses
       def index
         # 時刻を過ぎてまだ公開されていない予約も出す(Mastodonと同じ)。公開に失敗し続ける予約を、
-        # クライアントから確かめて消せる
-        scheduled_statuses = current_user.scheduled_statuses.order(scheduled_at: :asc)
-
-        scheduled_statuses = apply_collection_pagination(scheduled_statuses, 'scheduled_statuses')
-        scheduled_statuses = scheduled_statuses.limit(limit_param)
+        # クライアントから確かめて消せる。予約を作った新しい順に並べる(Mastodonと同じ)
+        scheduled_statuses = paginate_by_id(current_user.scheduled_statuses)
 
         render json: scheduled_statuses.map { |scheduled_status| serialized_scheduled_status(scheduled_status) }
       end

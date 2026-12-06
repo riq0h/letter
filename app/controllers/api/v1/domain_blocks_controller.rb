@@ -5,32 +5,18 @@ module Api
     class DomainBlocksController < Api::BaseController
       include ApiPagination
 
+      # Mastodonの Api::V1::DomainBlocksController::BLOCK_LIMIT と同じ
+      DEFAULT_DOMAIN_BLOCKS_LIMIT = 100
+
       before_action -> { doorkeeper_authorize! :follow, :read, :'read:blocks' }, only: [:index]
       before_action -> { doorkeeper_authorize! :follow, :write, :'write:blocks' }, except: [:index]
       before_action :require_user!
+      after_action :insert_pagination_headers, only: [:index]
 
       # GET /api/v1/domain_blocks
       def index
-        domain_blocks = paginated_domain_blocks
-        domains = domain_blocks.pluck(:domain)
-
-        add_pagination_headers(domain_blocks) if domain_blocks.any?
-        render json: domains
-      end
-
-      def paginated_domain_blocks
-        domain_blocks = base_domain_blocks_query
-        apply_pagination_to_domain_blocks(domain_blocks)
-      end
-
-      def base_domain_blocks_query
-        current_user.domain_blocks
-                    .order(created_at: :desc)
-                    .limit(limit_param)
-      end
-
-      def apply_pagination_to_domain_blocks(domain_blocks)
-        apply_collection_pagination(domain_blocks, 'domain_blocks')
+        domain_blocks = paginate_by_id(current_user.domain_blocks, limit_param(DEFAULT_DOMAIN_BLOCKS_LIMIT))
+        render json: domain_blocks.map(&:domain)
       end
 
       # POST /api/v1/domain_blocks
@@ -70,34 +56,6 @@ module Api
         else
           render_not_found('Domain')
         end
-      end
-
-      private
-
-      def limit_param
-        [params[:limit]&.to_i || 40, 200].min
-      end
-
-      def add_pagination_headers(collection)
-        return unless collection.respond_to?(:first) && collection.respond_to?(:last)
-
-        links = build_pagination_links(collection)
-        response.headers['Link'] = links.join(', ') if links.any?
-      end
-
-      def build_pagination_links(collection)
-        links = []
-        links << build_next_link(collection.first) if collection.first
-        links << build_prev_link(collection.last) if collection.last
-        links
-      end
-
-      def build_next_link(first_item)
-        %(<#{request.url}?max_id=#{first_item.id}>; rel="next")
-      end
-
-      def build_prev_link(last_item)
-        %(<#{request.url}?min_id=#{last_item.id}>; rel="prev")
       end
     end
   end

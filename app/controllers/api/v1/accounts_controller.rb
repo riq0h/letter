@@ -103,7 +103,6 @@ module Api
       def followers
         if @account.local?
           followers = paginated_followers
-          @paginated_items = followers
           render json: followers.map { |follower| serialized_account(follower) }
         else
           # 外部アカウントの場合は空配列を返す（クライアントが外部サーバから直接取得するため）
@@ -115,7 +114,6 @@ module Api
       def following
         if @account.local?
           following = paginated_following
-          @paginated_items = following
           render json: following.map { |followed| serialized_account(followed) }
         else
           # 外部アカウントの場合は空配列を返す（クライアントが外部サーバから直接取得するため）
@@ -370,36 +368,16 @@ module Api
         @account = Actor.find(params[:id])
       end
 
+      # フォローした新しい順に並べ、フォローのIDでページングする(Mastodonの FollowerAccountsController・
+      # FollowingAccountsController と同じ)
       def paginated_followers
-        base_query = @account.followers.order(id: :desc)
-
-        if params[:max_id].present?
-          # max_idより小さいIDのフォロワーを取得
-          base_query = base_query.where(actors: { id: ...(params[:max_id]) })
-        end
-
-        if params[:since_id].present?
-          # since_idより大きいIDのフォロワーを取得
-          base_query = base_query.where('actors.id > ?', params[:since_id])
-        end
-
-        base_query.limit(limit_param)
+        paginate_by_id(@account.reverse_follows.where(accepted: true).includes(:actor),
+                       limit_param(DEFAULT_ACCOUNTS_LIMIT)).map(&:actor)
       end
 
       def paginated_following
-        base_query = @account.followed_actors.order(id: :desc)
-
-        if params[:max_id].present?
-          # max_idより小さいIDのフォロー中アカウントを取得
-          base_query = base_query.where(actors: { id: ...(params[:max_id]) })
-        end
-
-        if params[:since_id].present?
-          # since_idより大きいIDのフォロー中アカウントを取得
-          base_query = base_query.where('actors.id > ?', params[:since_id])
-        end
-
-        base_query.limit(limit_param)
+        paginate_by_id(@account.follows.where(accepted: true).includes(:target_actor),
+                       limit_param(DEFAULT_ACCOUNTS_LIMIT)).map(&:target_actor)
       end
 
       # 投稿一覧の絞り込み。固定投稿の一覧にも同じものを当てる
