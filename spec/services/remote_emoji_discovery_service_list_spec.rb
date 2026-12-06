@@ -33,6 +33,16 @@ RSpec.describe RemoteEmojiDiscoveryService do
     expect(described_class.new.discover_from_domain('remote.example')).to eq(2)
   end
 
+  it 'does not fetch the image of a known emoji whose URL changed when the image was never stored' do
+    known = create(:custom_emoji, :remote, shortcode: 'blob0', domain: 'remote.example',
+                                           image_url: 'https://remote.example/emoji/old-blob0.png')
+    allow(Rails.cache).to receive(:write).and_return(true)
+
+    expect { described_class.new.discover_from_domain('remote.example') }.not_to have_enqueued_job(CacheRemoteEmojiJob)
+
+    expect(known.reload[:image_url]).to eq('https://remote.example/emoji/blob0.png')
+  end
+
   it 'reads no more entries than the given limit' do
     expect(described_class.new.discover_from_domain('remote.example', limit: 1)).to eq(1)
     expect(CustomEmoji.where(domain: 'remote.example').count).to eq(1)

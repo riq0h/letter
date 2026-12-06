@@ -75,6 +75,7 @@ class RemoteEmojiDiscoveryService
 
     if existing_emoji
       # 保存してあるURLと違うときだけ更新する(表示用の image_url は取り込み済みの画像のURLを返すので、比べない)
+      existing_emoji.skip_image_prefetch = @skip_image_prefetch
       existing_emoji.update_remote_image_url!(url, uri: metadata['id'])
     else
       # 新しいリモート絵文字を作成

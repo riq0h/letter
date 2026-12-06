@@ -50,13 +50,15 @@ RSpec.describe PostsController, type: :controller do
     end
   end
 
-  it 'does not link inside attribute values of a remote reply body' do
+  it 'drops the attribute of a remote reply body and does not link inside its value' do
     titles.each do |title|
       reply_from(display_name: 'Mallory', content: %(<span title="#{title}">hi</span>))
       page = rendered_page
 
       expect_no_injected_markup(page)
-      expect(page.at_css('.post-reply-content span[title]')['title']).to eq(title)
+      expect(page.css('.post-reply-content span[title]')).to be_empty
+      expect(page.css('.post-reply-content a')).to be_empty
+      expect(page.at_css('.post-reply-content').text).to include('hi')
 
       ActivityPubObject.where(in_reply_to_ap_id: post_record.ap_id).destroy_all
       Actor.where(username: 'mallory').destroy_all

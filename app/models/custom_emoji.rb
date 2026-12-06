@@ -155,16 +155,19 @@ class CustomEmoji < ApplicationRecord
   # 他サーバから届いた画像のURLを保存する。保存してあるURLと同じなら何もしない。
   # 変わっていれば、取り込み済みの前の画像を外して、新しい画像の取り込みを予約する
   # (MastodonもURLが変わった絵文字の画像を取り直す)。
-  # 添付はここで外し、ファイルだけを後で消す。予約した取り込みが、前の画像を添付済みと見ないようにする
+  # 添付はここで外し、ファイルだけを後で消す。予約した取り込みが、前の画像を添付済みと見ないようにする。
+  # skip_image_prefetch のとき(サーバの絵文字の一覧から記録するとき)は、画像を取り込んでいなかった絵文字の
+  # 取り込みを予約せず、表示するときに任せる
   def update_remote_image_url!(new_url, **attributes)
     return unless remote?
     return if self[:image_url] == new_url
 
+    had_image = image.attached?
     update!(image_url: new_url, **attributes)
     detach_cached_image
     Rails.cache.delete(image_cache_request_key)
     @remote_image_cache_requested = false
-    request_remote_image_cache
+    request_remote_image_cache if had_image || !skip_image_prefetch
   end
 
   private
