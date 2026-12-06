@@ -16,6 +16,7 @@ class PostsController < ApplicationController
 
     @actor = @post.actor
     @media_attachments = @post.ordered_media_attachments
+    @replies = load_replies
     # Misskey系から受信した絵文字リアクションの集約(多い順)。プレーンなふぁぼは含まない
     @reaction_groups = @post.favourites.where.not(reaction: [nil, ''])
                             .includes(:actor)
@@ -36,6 +37,19 @@ class PostsController < ApplicationController
   end
 
   private
+
+  # ページに出す返信(公開・未収載のもの、古い順に20件)。カードに出すアバター・添付まで先に読む
+  def load_replies
+    return [] if @post.replies_count.to_i.zero?
+
+    ActivityPubObject.where(in_reply_to_ap_id: @post.ap_id)
+                     .where(visibility: %w[public unlisted])
+                     .where(object_type: 'Note')
+                     .preload(ActivityPubObject::WEB_CARD_INCLUDES)
+                     .order(published_at: :asc)
+                     .limit(20)
+                     .to_a
+  end
 
   # 他サーバへ渡すのは公開・未収載の投稿だけ。投稿者本人がログインしていても、非公開の投稿は渡さない
   def render_activitypub_post

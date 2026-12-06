@@ -82,7 +82,7 @@ class ProfilesController < ApplicationController
       .where(visibility: %w[public unlisted])
       .where(object_type: 'Note')
       .where(local: true)
-      .includes(:actor, quote_posts: { quoted_object: %i[actor media_attachments] })
+      .preload(ActivityPubObject::WEB_CARD_INCLUDES)
       .order(published_at: :desc, id: :desc)
   end
 
@@ -90,7 +90,7 @@ class ProfilesController < ApplicationController
     Reblog.joins(:actor, :object)
           .where(actor: @actor)
           .where(objects: { visibility: %w[public unlisted] })
-          .includes(:actor, object: [:actor, :media_attachments, { quote_posts: { quoted_object: %i[actor media_attachments] } }])
+          .preload(:actor, object: ActivityPubObject::WEB_CARD_INCLUDES)
           .order(created_at: :desc, id: :desc)
   end
 
@@ -117,7 +117,7 @@ class ProfilesController < ApplicationController
     @actor.pinned_statuses
           .joins(:object)
           .where(objects: { visibility: %w[public unlisted] })
-          .includes(object: %i[actor media_attachments mentions tags])
+          .preload(object: ActivityPubObject::WEB_CARD_INCLUDES)
           .ordered
   end
 
@@ -145,7 +145,7 @@ class ProfilesController < ApplicationController
             .where(visibility: %w[public unlisted])
             .where(object_type: 'Note')
             .where(local: true)
-            .includes(:actor, :media_attachments)
+            .preload(ActivityPubObject::WEB_CARD_INCLUDES)
             .order(published_at: :desc)
             .distinct
 

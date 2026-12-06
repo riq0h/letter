@@ -12,10 +12,12 @@
              class="post-card-media-image"
              loading="lazy">
       <% elsif media.video? %>
-        <video class="post-card-media-video" controls preload="auto">
+        <video class="post-card-media-video" controls preload="none" <%= video_poster_attribute(media) %>>
           <source src="<%= media.url %>" type="<%= media.content_type %>">
           お使いのブラウザは動画の再生に対応していません。
         </video>
+      <% elsif media.audio? %>
+        <audio controls preload="none" src="<%= media.url %>" style="width: 100%;">お使いのブラウザは音声の再生に対応していません。</audio>
       <% else %>
         <a href="<%= safe_external_url(media.url) %>" target="_blank" rel="noopener noreferrer nofollow" class="post-card-media-file">
           <svg class="post-card-media-file-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">

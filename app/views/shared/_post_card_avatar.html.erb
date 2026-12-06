@@ -4,8 +4,9 @@
 %>
 
 <div class="post-card-avatar-container">
-  <% if actor.avatar_url.present? %>
-    <img src="<%= actor.avatar_url %>" 
+  <% avatar_src = actor.avatar_url %>
+  <% if avatar_src.present? %>
+    <img src="<%= avatar_src %>"
          alt="<%= actor.display_name.presence || actor.username %>" 
          class="post-card-avatar-image"
          loading="lazy">

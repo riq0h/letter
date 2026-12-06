@@ -19,6 +19,15 @@ class ActivityPubObject < ApplicationRecord
     media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
     poll: [], tags: [], mentions: :actor
   }.freeze
+  # 公開のWebページの投稿カードで、まとめて読んでおく関連。作者のアバター、添付のファイル・サムネイル、
+  # 引用元の投稿とその作者・添付まで読む
+  WEB_CARD_INCLUDES = {
+    actor: { avatar_attachment: :blob },
+    media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
+    quote_posts: {
+      quoted_object: { actor: { avatar_attachment: :blob }, media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } }
+    }
+  }.freeze
   # 編集のトランザクションがデータベースのロックで失敗したときにやり直す回数
   EDIT_LOCK_RETRIES = 3
   # 取得して取り込んだ投稿を新着として配るのは、この時間内に投稿されたものだけ(Mastodonの REAL_TIME_WINDOW は6時間。その2倍)

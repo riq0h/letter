@@ -7,8 +7,9 @@
                   class: "h-10 w-10 bg-gray-500 flex items-center justify-center overflow-hidden flex-shrink-0",
                   target: "_blank",
                   rel: "noopener" do %>
-        <% if @actor.avatar_url.present? %>
-          <img src="<%= @actor.avatar_url %>"
+        <% avatar_src = @actor.avatar_url %>
+        <% if avatar_src.present? %>
+          <img src="<%= avatar_src %>"
                alt="<%= @actor.display_name.presence || @actor.username %>"
                class="w-full h-full object-cover"
                loading="lazy">
@@ -74,10 +75,12 @@
                  class="w-full border border-gray-200"
                  loading="lazy">
           <% elsif media.video? %>
-            <video class="w-full border border-gray-200" controls preload="metadata">
+            <video class="w-full border border-gray-200" controls preload="metadata" <%= video_poster_attribute(media) %>>
               <source src="<%= media.url %>" type="<%= media.content_type %>">
               お使いのブラウザは動画の再生に対応していません。
             </video>
+          <% elsif media.audio? %>
+            <audio class="w-full" controls preload="metadata" src="<%= media.url %>">お使いのブラウザは音声の再生に対応していません。</audio>
           <% else %>
             <a href="<%= safe_external_url(media.url) %>" target="_blank" rel="noopener noreferrer nofollow" class="flex items-center p-3 bg-gray-50 border border-gray-200">
               <svg class="h-5 w-5 text-gray-400 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">

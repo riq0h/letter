@@ -7,8 +7,9 @@
       <div class="flex items-start space-x-3">
         <!-- ユーザアバター -->
         <div class="h-10 w-10 bg-gray-500 flex items-center justify-center overflow-hidden">
-          <% if reblog.object.actor.avatar_url.present? %>
-            <img src="<%= reblog.object.actor.avatar_url %>" 
+          <% avatar_src = reblog.object.actor.avatar_url %>
+          <% if avatar_src.present? %>
+            <img src="<%= avatar_src %>"
                  alt="<%= reblog.object.actor.display_name.presence || reblog.object.actor.username %>" 
                  class="w-full h-full object-cover"
                  loading="lazy">
@@ -107,10 +108,12 @@
                  class="post-card-media-image"
                  loading="lazy">
           <% elsif media.video? %>
-            <video class="w-full border border-gray-200" controls preload="auto" style="max-height: 70vh; min-height: 300px;">
+            <video class="w-full border border-gray-200" controls preload="none" <%= video_poster_attribute(media) %> style="max-height: 70vh; min-height: 300px;">
               <source src="<%= media.url %>" type="<%= media.content_type %>">
               お使いのブラウザは動画の再生に対応していません。
             </video>
+          <% elsif media.audio? %>
+            <audio class="w-full" controls preload="none" src="<%= media.url %>">お使いのブラウザは音声の再生に対応していません。</audio>
           <% else %>
             <a href="<%= safe_external_url(media.url) %>" target="_blank" rel="noopener noreferrer nofollow" class="flex items-center p-4 bg-gray-50 border border-gray-200">
               <svg class="h-6 w-6 text-gray-400 mr-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

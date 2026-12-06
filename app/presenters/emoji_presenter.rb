@@ -26,6 +26,7 @@ class EmojiPresenter
   def to_html
     return @text unless @text.match?(RENDER_REGEX)
 
+    preload_emojis
     @text.include?('<') ? replace_in_text_nodes : replace_in_plain_text
   end
 
@@ -54,9 +55,8 @@ class EmojiPresenter
     remaining = shortcodes - domain_emojis.map(&:shortcode)
     local_emojis = remaining.any? ? CustomEmoji.enabled.visible.where(shortcode: remaining, domain: nil).to_a : []
     remaining -= local_emojis.map(&:shortcode)
-    other_emojis = remaining.any? ? CustomEmoji.enabled.remote.where(shortcode: remaining).to_a : []
 
-    (domain_emojis + local_emojis + other_emojis).uniq(&:shortcode)
+    (domain_emojis + local_emojis + other_domain_emojis(remaining)).uniq(&:shortcode)
   end
 
   # クラスメソッド
@@ -99,6 +99,36 @@ class EmojiPresenter
     shortcodes + @text.scan(/<img[^>]*alt=":([^"]+):"[^>]*>/i).flatten
   end
 
+  # 投稿者/アカウントのドメインにもローカルにも無いショートコードの、他ドメインの絵文字。同名の絵文字は
+  # 多数のサーバにあるので、全サーバ分を読まず、ショートコードごとに最も古い1件だけを読む(APIの先読みと同じ)
+  def other_domain_emojis(shortcodes, scope = CustomEmoji.all)
+    return [] if shortcodes.empty?
+
+    ids = CustomEmoji.enabled.remote.where(shortcode: shortcodes).group(:shortcode).minimum(:id).values
+    scope.where(id: ids).to_a
+  end
+
+  # 本文の :shortcode: の絵文字を、ショートコードごとに引かずにまとめて読む(画像の添付まで)。
+  # 選ぶ順は find_emoji と同じ(指定ドメイン → ローカル → 他ドメイン)
+  def preload_emojis
+    codes = @text.scan(EMOJI_REGEX).flatten.map(&:downcase).uniq - @resolved_emojis.keys
+    return if codes.empty?
+
+    found = {}
+    if @domain.present?
+      found.merge!(CustomEmoji.enabled.remote.includes(image_attachment: :blob)
+                              .where(shortcode: codes, domain: @domain).index_by(&:shortcode))
+    end
+    remaining = codes - found.keys
+    if remaining.any?
+      found.merge!(CustomEmoji.enabled.visible.includes(image_attachment: :blob)
+                              .where(shortcode: remaining, domain: nil).index_by(&:shortcode))
+    end
+    remaining -= found.keys
+    found.merge!(other_domain_emojis(remaining, CustomEmoji.includes(image_attachment: :blob)).index_by(&:shortcode))
+    codes.each { |code| @resolved_emojis[code] = found[code] }
+  end
+
   # 絵文字を検索（キャッシュ付き）
   def find_emoji(shortcode)
     key = shortcode.downcase
@@ -108,7 +138,7 @@ class EmojiPresenter
     @resolved_emojis[key] =
       (@domain.present? && CustomEmoji.enabled.remote.find_by(shortcode: key, domain: @domain)) ||
       CustomEmoji.enabled.visible.find_by(shortcode: key, domain: nil) ||
-      CustomEmoji.enabled.remote.find_by(shortcode: key)
+      other_domain_emojis([key]).first
   end
 
   # ドメイン修飾形: 指定ドメインの絵文字のみ(他ドメインへのフォールバックはしない)

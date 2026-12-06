@@ -11,8 +11,9 @@
     <div class="flex items-center space-x-4 mb-4">
       <!-- アバター -->
       <div class="h-12 w-12 bg-gray-500 flex items-center justify-center overflow-hidden">
-        <% if @actor.avatar_url.present? %>
-          <img src="<%= @actor.avatar_url %>" 
+        <% avatar_src = @actor.avatar_url %>
+        <% if avatar_src.present? %>
+          <img src="<%= avatar_src %>"
                alt="<%= @actor.display_name.presence || @actor.username %>" 
                class="w-full h-full object-cover"
                loading="lazy">
