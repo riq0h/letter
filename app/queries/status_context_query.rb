@@ -14,13 +14,6 @@ class StatusContextQuery
 
   PUBLIC_VISIBILITIES = %w[public unlisted].freeze
 
-  STATUS_INCLUDES = {
-    actor: { avatar_attachment: :blob, header_attachment: :blob },
-    media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
-    poll: [], tags: [],
-    mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } }
-  }.freeze
-
   # 返信先を根の方へたどる。同じ投稿に戻ってきたら(返信の循環)、UNIONが同じ行を加えないので止まる。
   # 文脈を開いた投稿自身は祖先に入れない
   ANCESTORS_SQL = <<~SQL.squish
@@ -115,7 +108,7 @@ class StatusContextQuery
     ids = visible_rows(rows).pluck('id')
     return [] if ids.empty?
 
-    loaded = ActivityPubObject.where(id: ids).includes(STATUS_INCLUDES).index_by(&:id)
+    loaded = ActivityPubObject.where(id: ids).includes(ActivityPubObject::STATUS_INCLUDES).index_by(&:id)
     ids.filter_map { |id| loaded[id] }
   end
 

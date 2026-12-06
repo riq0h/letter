@@ -33,13 +33,15 @@ module Api
       def render_search_results
         statuses = @results[:statuses].to_a
         accounts = @results[:accounts].to_a
+        hashtags = @results[:hashtags].to_a
         preload_all_status_data(statuses)
         preload_account_data(accounts)
+        preload_hashtag_histories(hashtags)
 
         render json: {
           accounts: accounts.map { |account| serialized_account(account) },
           statuses: statuses.map { |status| serialized_status(status) },
-          hashtags: @results[:hashtags].map { |hashtag| serialized_hashtag(hashtag) }
+          hashtags: hashtags.map { |hashtag| serialized_hashtag(hashtag) }
         }
       end
     end

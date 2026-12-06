@@ -19,7 +19,7 @@ class AccountStatusesQuery
     refresh_remote_pins unless @account.local?
 
     pinned_relation = @account.pinned_statuses
-                              .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
+                              .includes(object: ActivityPubObject::STATUS_INCLUDES)
                               .joins(:object)
 
     # 可視性フィルタリングを適用
@@ -66,7 +66,7 @@ class AccountStatusesQuery
   end
 
   def with_includes
-    @relation = @relation.includes(:poll, :actor, :media_attachments, :tags, mentions: :actor)
+    @relation = @relation.includes(ActivityPubObject::STATUS_INCLUDES)
     self
   end
 

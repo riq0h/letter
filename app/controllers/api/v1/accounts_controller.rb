@@ -67,7 +67,7 @@ module Api
             reblogs = @account.reblogs
                               .joins(:object)
                               .where(objects: { visibility: %w[public unlisted] })
-                              .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }],
+                              .includes(object: ActivityPubObject::STATUS_INCLUDES,
                                         actor: { avatar_attachment: :blob, header_attachment: :blob })
             # 他人のプロフィールでは、ブロック・ミュート中の相手の投稿のブーストを出さない(Mastodonと同じ)
             reblogs = UserTimelineQuery.new(current_user).exclude_hidden_reblogs(reblogs) if current_user && current_user != @account

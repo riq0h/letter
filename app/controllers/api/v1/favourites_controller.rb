@@ -15,7 +15,7 @@ module Api
         favourites = paginate_by_id(
           current_user.favourites
                       .joins(:object)
-                      .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
+                      .includes(object: ActivityPubObject::STATUS_INCLUDES)
         )
         statuses = favourites.map(&:object)
         preload_all_status_data(statuses)

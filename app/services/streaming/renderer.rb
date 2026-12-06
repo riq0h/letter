@@ -8,12 +8,7 @@ module Streaming
     include NotificationHelper
     include ConversationSerializer
 
-    STATUS_INCLUDES = {
-      actor: { avatar_attachment: :blob, header_attachment: :blob },
-      media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
-      poll: [], tags: [],
-      mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } }
-    }.freeze
+    STATUS_INCLUDES = ActivityPubObject::STATUS_INCLUDES
 
     attr_reader :current_user
 

@@ -45,6 +45,7 @@ module Api
         limit = 10 if limit <= 0
 
         trending_tags = generate_trending_tags(limit)
+        preload_hashtag_histories(trending_tags)
         render json: trending_tags.map { |tag| serialized_tag(tag, include_history: true) }
       end
 

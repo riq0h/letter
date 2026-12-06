@@ -6,6 +6,10 @@ module Api
       class AccountsController < Api::BaseController
         include AdminAuthorization
         include AccountSerializer
+        include ApiPagination
+
+        # 件数の既定(Mastodonの Api::V1::Admin::AccountsController::LIMIT と同じ)
+        LIMIT = 100
 
         before_action -> { doorkeeper_authorize! :'admin:read', :'admin:read:accounts' }, only: %i[index show]
         before_action -> { doorkeeper_authorize! :'admin:write', :'admin:write:accounts' }, except: %i[index show]
@@ -16,7 +20,7 @@ module Api
         def index
           accounts = Actor.includes(:web_push_subscriptions)
                           .order(created_at: :desc)
-                          .limit(params[:limit]&.to_i || 40)
+                          .limit(limit_param(LIMIT))
 
           if params[:local] == 'true'
             accounts = accounts.local

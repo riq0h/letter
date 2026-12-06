@@ -40,9 +40,7 @@ module NotificationHelper
     return {} if object_ids.empty?
 
     ActivityPubObject.where(id: object_ids)
-                     .includes(actor: { avatar_attachment: :blob, header_attachment: :blob },
-                               media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
-                               tags: [], poll: [], mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } })
+                     .includes(ActivityPubObject::STATUS_INCLUDES)
                      .index_by { |obj| obj.id.to_s }
   end
 

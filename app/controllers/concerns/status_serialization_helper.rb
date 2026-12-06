@@ -14,16 +14,9 @@ module StatusSerializationHelper
   API_LINK_ATTRIBUTES = 'rel="nofollow noopener" target="_blank"'
   API_TAG_LINK_ATTRIBUTES = 'rel="tag nofollow noopener" target="_blank"'
 
-  # 引用元の投稿も完全なStatusとして出すので、タイムラインの投稿と同じ関連を読む
-  QUOTED_STATUS_INCLUDES = {
-    actor: { avatar_attachment: :blob, header_attachment: :blob },
-    media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
-    poll: [], tags: [], mentions: :actor
-  }.freeze
-
   # 先読みしたものを置くインスタンス変数。1つのインスタンスで別々の出来事を直列化するときは、出来事ごとに捨てる
   PRELOADED_STATUS_DATA = %i[
-    @reply_to_cache @reply_to_fallback_cache @favourited_ids @reblogged_ids @bookmarked_ids @pinned_ids @quoted_ids
+    @reply_to_cache @reply_to_fallback_cache @favourited_ids @reblogged_ids @bookmarked_ids @pinned_ids @author_pinned_ids @quoted_ids
     @muted_conversation_keys @quote_cache @quotes_count_cache @link_preview_cache @mentions_cache @emoji_cache
     @account_emoji_cache @last_status_at_cache @serialized_account_cache
   ].freeze
@@ -126,7 +119,7 @@ module StatusSerializationHelper
     @reply_to_fallback_cache ||= {}
     unless @reply_to_fallback_cache.key?(status.in_reply_to_ap_id)
       obj = ActivityPubObject.find_by(ap_id: status.in_reply_to_ap_id)
-      @reply_to_fallback_cache[status.in_reply_to_ap_id] = ({ id: obj.id, actor_id: obj.actor&.id } if obj)
+      @reply_to_fallback_cache[status.in_reply_to_ap_id] = ({ id: obj.id, actor_id: obj.actor_id } if obj)
     end
     @reply_to_fallback_cache[status.in_reply_to_ap_id]
   end
@@ -176,12 +169,29 @@ module StatusSerializationHelper
 
   def pinned_by_current_user?(status)
     # AccountsController#statusesの場合は、そのアカウントが固定した投稿かどうかを返す
-    return status.actor.pinned_statuses.exists?(object: status) if params[:controller] == 'api/v1/accounts' && params[:action] == 'statuses'
+    return pinned_by_author?(status) if account_statuses_request?
 
     return false unless current_user
     return @pinned_ids.include?(status.id) if defined?(@pinned_ids) && @pinned_ids
 
     current_user.pinned_statuses.exists?(object: status)
+  end
+
+  def account_statuses_request?
+    params[:controller] == 'api/v1/accounts' && params[:action] == 'statuses'
+  end
+
+  # 作者がその投稿を固定しているか。一覧では preload_author_pins で読んだものを使う
+  def pinned_by_author?(status)
+    return @author_pinned_ids.include?(status.id) if defined?(@author_pinned_ids) && @author_pinned_ids
+
+    PinnedStatus.exists?(actor_id: status.actor_id, object_id: status.id)
+  end
+
+  # 一覧の投稿のうち、作者が固定しているものを1回の問い合わせで読む
+  def preload_author_pins(statuses)
+    pins = PinnedStatus.where(object_id: statuses.map(&:id)).pluck(:actor_id, :object_id).to_set
+    @author_pinned_ids = statuses.select { |status| pins.include?([status.actor_id, status.id]) }.to_set(&:id)
   end
 
   def quoted_by_current_user?(status)
@@ -303,10 +313,11 @@ module StatusSerializationHelper
     end
   end
 
-  # quote_posts情報をバルクで取得してキャッシュ。引用元の投稿の引用(入れ子)も、状態を出すために読む
+  # quote_posts情報をバルクで取得してキャッシュ。引用元の投稿の引用(入れ子)も、状態を出すために読む。
+  # 引用元の投稿も完全なStatusとして出すので、一覧の投稿と同じ関連を読む
   def preload_quote_data(statuses)
     status_ids = statuses.map(&:id)
-    quote_posts = QuotePost.where(object_id: status_ids).includes(:actor, quoted_object: QUOTED_STATUS_INCLUDES).to_a
+    quote_posts = QuotePost.where(object_id: status_ids).includes(:actor, quoted_object: ActivityPubObject::STATUS_INCLUDES).to_a
     quoted_ids = quote_posts.map(&:quoted_object_id).uniq - status_ids
     # 入れ子の引用は状態と引用元のidだけを出すので、承認待ちかを決める作者まで読めばよい
     nested_quote_posts = quoted_ids.empty? ? [] : QuotePost.where(object_id: quoted_ids).includes(:actor, quoted_object: :actor).to_a
@@ -466,6 +477,7 @@ module StatusSerializationHelper
     all_statuses = (statuses.to_a + preloaded_quoted_statuses(statuses)).uniq(&:id)
     preload_reply_to_data(all_statuses)
     preload_interaction_data(all_statuses)
+    preload_author_pins(all_statuses) if account_statuses_request?
     preload_link_previews(all_statuses)
     preload_mentions_data(all_statuses)
     preload_emojis_data(all_statuses)

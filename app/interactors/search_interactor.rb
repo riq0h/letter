@@ -95,12 +95,14 @@ class SearchInteractor
     end
   end
 
+  # 投稿は、検索した人が見られるものだけを返す(MastodonのResolveURLService#check_local_statusと同じ)
   def local_url_resource
     path = search_query.delete_prefix(Rails.application.config.activitypub.base_url)
     if (match = path.match(/\A\/(?:users\/|@)([^\/?#]+)\/?\z/))
       Actor.find_handle(match[1])
     else
-      ActivityPubObject.find_by(ap_id: search_query, local: true)
+      status = ActivityPubObject.find_by(ap_id: search_query, local: true)
+      status if status&.visible_to?(current_user)
     end
   end
 
@@ -137,7 +139,7 @@ class SearchInteractor
 
     # 文字列IDが返された場合はActivityPubObjectに変換
     if results.first.is_a?(String)
-      ActivityPubObject.where(id: results).includes(:actor, :media_attachments, :tags, :poll, mentions: :actor).order('objects.id DESC')
+      ActivityPubObject.where(id: results).includes(ActivityPubObject::STATUS_INCLUDES).order('objects.id DESC')
     else
       results
     end

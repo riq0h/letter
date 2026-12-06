@@ -12,6 +12,13 @@ class ActivityPubObject < ApplicationRecord
   # === 定数 ===
   OBJECT_TYPES = %w[Note Article Image Video Audio Document Page Question Vote].freeze
   VISIBILITY_LEVELS = %w[public unlisted private direct].freeze
+  # APIで投稿(Status)として返すときに、まとめて読んでおく関連。作者のアバター・ヘッダーと、添付のファイル・
+  # サムネイルの記録まで読むので、投稿や添付が増えても問い合わせの数は増えない。投稿を返す一覧はこれを使う
+  STATUS_INCLUDES = {
+    actor: { avatar_attachment: :blob, header_attachment: :blob },
+    media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
+    poll: [], tags: [], mentions: :actor
+  }.freeze
   # 編集のトランザクションがデータベースのロックで失敗したときにやり直す回数
   EDIT_LOCK_RETRIES = 3
   # 取得して取り込んだ投稿を新着として配るのは、この時間内に投稿されたものだけ(Mastodonの REAL_TIME_WINDOW は6時間。その2倍)

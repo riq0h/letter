@@ -38,7 +38,7 @@ module Api
         return render_validation_failed("Validation failed: You can request at most #{MAX_STATUS_IDS} statuses") if ids.size > MAX_STATUS_IDS
 
         found = ActivityPubObject.where(id: ids, object_type: %w[Note Question])
-                                 .includes(:actor, :media_attachments, :tags, :poll, mentions: :actor).index_by(&:id)
+                                 .includes(ActivityPubObject::STATUS_INCLUDES).index_by(&:id)
         statuses = ids.filter_map { |id| found[id] }.select { |status| status.visible_to?(current_user) }
 
         preload_all_status_data(statuses)
@@ -200,7 +200,7 @@ module Api
       def quotes
         limit = [limit_param(DEFAULT_ACCOUNTS_LIMIT), DEFAULT_LIMIT * LIMIT_FACTOR].min
         quote_posts = @status.quotes_of_this.where.not(actor_id: hidden_interaction_actor_ids)
-                             .includes(:actor, object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }])
+                             .includes(:actor, object: ActivityPubObject::STATUS_INCLUDES)
         # 次のページの位置は、承認待ちを除く前の並びで決める(Mastodonと同じ)
         page = paginate_by_id(quote_posts, limit)
         quoting_statuses = page.reject(&:awaiting_approval?).filter_map(&:object)
@@ -411,7 +411,7 @@ module Api
 
       def set_status
         @status = ActivityPubObject.where(object_type: %w[Note Question])
-                                   .includes(:actor, :media_attachments, :tags, :poll, mentions: :actor)
+                                   .includes(ActivityPubObject::STATUS_INCLUDES)
                                    .find(params[:id])
       end
 
