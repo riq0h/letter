@@ -6,6 +6,7 @@ class ConfigController < ApplicationController
   include EmojiFiltering
 
   before_action :authenticate_user!
+  before_action :load_failed_job_count, only: %i[show update]
 
   # GET /config
   def show
@@ -218,6 +219,14 @@ class ConfigController < ApplicationController
   end
 
   private
+
+  # 失敗したまま残っているジョブの数。キューのデータベースを読めないときは表示しない
+  def load_failed_job_count
+    @failed_job_count = SolidQueue::FailedExecution.count
+  rescue StandardError => e
+    Rails.logger.warn "Failed to count failed jobs: #{e.message}"
+    @failed_job_count = nil
+  end
 
   def update_instance_config
     params = config_params

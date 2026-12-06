@@ -40,6 +40,12 @@ production:
     queue: low_priority
     schedule: every hour at minute 42
 
+  # 保持期間を過ぎたリンクプレビュー・ハッシュタグの利用数・失敗したジョブの削除。どれも設定が0(既定)なら消さない
+  retention_cleanup:
+    class: RetentionCleanupJob
+    queue: low_priority
+    schedule: at 5:40am every day
+
   # 期限を過ぎたミュートの削除。ミュートしたときに期限の時刻のジョブも積むので、その取りこぼしを拾う
   delete_expired_mutes:
     class: DeleteExpiredMutesJob

@@ -259,6 +259,7 @@ module StatusSerializationHelper
 
       preview_url = urls.first
       link_preview = LinkPreview.find_by(url: preview_url)
+      LinkPreview.mark_used(link_preview)
     end
     return nil if link_preview&.title.blank?
 
@@ -336,6 +337,7 @@ module StatusSerializationHelper
     return if first_urls.empty?
 
     previews = LinkPreview.where(url: first_urls.values.uniq).index_by(&:url)
+    LinkPreview.mark_used(previews.values)
     @link_preview_cache = first_urls.transform_values { |url| previews[url] }.compact
   end
 

@@ -297,6 +297,14 @@
             インスタンス独自の絵文字を追加・管理できます。
           </p>
         </div>
+
+        <% unless @failed_job_count.nil? %>
+          <div>
+            <p class="text-sm text-gray-500 mt-1">
+              失敗したまま残っているジョブ: <%= @failed_job_count %>件
+            </p>
+          </div>
+        <% end %>
         
       </div>
     </section>

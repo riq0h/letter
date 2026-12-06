@@ -11,15 +11,31 @@ class LinkPreview < ApplicationRecord
   REFRESH_INTERVAL = 1.week
   # 取得できなかったURL(題名の無い記録)を、次に取りに行くまでの期間
   FAILED_RETRY_INTERVAL = 1.day
+  # 表示に使ったことを updated_at に記録する間隔。保持期間(link_preview_retention_days)の下限より短くする
+  USED_MARK_INTERVAL = 7.days
 
   # 表示に使うプレビュー。保存してあるものをそのまま返し、リンク先へは取りに行かない。
-  # 記録が無いか古ければ、取得をジョブに任せる(次の表示から反映される)
+  # 記録が無いか古ければ、取得をジョブに任せる(次の表示から反映される)。
+  # 取得のジョブは、取得できてもできなくても updated_at を進めるので、ここで表示したプレビューは
+  # RetentionCleanupJob の対象にならない(mark_used を呼ぶと、取り直す前に新しい記録に見えてしまう)
   def self.for_display(url)
     return nil if url.blank?
 
     preview = find_by(url: url)
     LinkPreviewScheduler.refresh_later(url) unless preview&.fresh?
     preview
+  end
+
+  # 表示に使ったプレビューの updated_at を進める(取り直しを予約しないAPIの表示から呼ぶ)。
+  # RetentionCleanupJob は、updated_at が保持期間より古いもの(表示にも取得にも使われなくなったもの)だけを消す。
+  # 書き込みを増やさないよう、進めるのは間隔を過ぎたものだけ
+  def self.mark_used(previews)
+    stale_ids = Array(previews).compact.select { |preview| preview.updated_at < USED_MARK_INTERVAL.ago }.map(&:id)
+    return if stale_ids.empty?
+
+    where(id: stale_ids).update_all(updated_at: Time.current)
+  rescue StandardError => e
+    Rails.logger.warn "Failed to mark link previews as used: #{e.message}"
   end
 
   # リンク先からOGP情報を取得して保存する(ジョブから呼ぶ)。
