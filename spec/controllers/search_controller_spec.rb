@@ -27,7 +27,11 @@ RSpec.describe SearchController, type: :controller do
   end
 
   it 'renders the remaining posts on the offset page (2ページ目が空にならない)' do
+    allow(controller).to receive(:sleep)
+
     get :index, params: { q: 'hello.jp', offset: 30 }
+
+    expect(controller).not_to have_received(:sleep)
 
     expect(response).to have_http_status(:ok)
     expect(response.body).to include('id="load_more_30"')

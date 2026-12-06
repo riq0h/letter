@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 class TagsController < ApplicationController
-  include PaginationHelper
   include TimelineBuilder
+
+  PAGE_SIZE = 30
 
   def show
     @tag = Tag.find_by(name: normalized_tag_name)
@@ -15,11 +16,8 @@ class TagsController < ApplicationController
     @posts = load_tag_timeline
     @page_title = "##{@tag.display_name.presence || @tag.name}"
 
-    setup_pagination
-
     return if params[:max_id].blank?
 
-    sleep 0.5
     render partial: 'more_posts'
   end
 
@@ -29,50 +27,33 @@ class TagsController < ApplicationController
     params[:name].unicode_normalize(:nfkc).strip.downcase
   end
 
+  # 1ページぶんだけをSQLで読む。並びは投稿のIDの新しい順(APIのタグのタイムライン、MastodonのTagFeedと同じ)で、
+  # 続きは max_id の投稿より古いIDから読む。IDはタグ付けの索引(tag_id, object_id)の順なので、
+  # タグの投稿が多くても、読むのはこのページの行だけになる
   def load_tag_timeline
-    posts = load_tag_posts
-    timeline_items = posts.map { |post| build_post_timeline_item(post) }
-    apply_timeline_sorting_and_pagination(timeline_items)
+    ids = tag_post_ids(PAGE_SIZE + 1)
+    @more_posts_available = ids.size > PAGE_SIZE
+    ids = ids.first(PAGE_SIZE)
+
+    posts = ActivityPubObject.where(id: ids)
+                             .includes(:actor, :media_attachments, quote_posts: { quoted_object: %i[actor media_attachments] })
+                             .index_by(&:id)
+    items = ids.filter_map { |id| posts[id] }.map { |post| build_post_timeline_item(post) }
+    @older_max_id = get_post_display_id(items.last) if items.any?
+    items
   end
 
-  def load_tag_posts
-    ActivityPubObject.joins(:actor, :tags)
-                     .where(tags: { id: @tag.id })
-                     .where(visibility: 'public')
-                     .includes(:actor, :media_attachments, quote_posts: { quoted_object: %i[actor media_attachments] })
-                     .order(published_at: :desc, id: :desc)
+  def tag_post_ids(count)
+    object_id = ObjectTag.arel_table[:object_id]
+    scope = ObjectTag.joins(:object)
+                     .where(tag_id: @tag.id)
+                     .where(objects: { visibility: 'public' })
+    scope = scope.where(object_id.lt(max_post_id)) if max_post_id
+    scope.order(object_id.desc).limit(count).pluck(:object_id)
   end
 
-  def apply_timeline_sorting_and_pagination(timeline_items)
-    timeline_items.sort_by! { |item| -item[:published_at].to_i }
-    timeline_items = apply_timeline_pagination_filters(timeline_items)
-    timeline_items.take(30)
-  end
-
-  def apply_timeline_pagination_filters(timeline_items)
-    return timeline_items if params[:max_id].blank?
-
-    reference_time = extract_reference_time_from_max_id
-    return timeline_items unless reference_time
-
-    filter_timeline_items_by_time(timeline_items, reference_time)
-  end
-
-  def find_post_by_id(id)
-    ActivityPubObject.find_by(id: id)
-  end
-
-  def check_older_posts_available # rubocop:disable Naming/PredicateMethod
-    return false unless @posts.any?
-
-    last_item_time = @posts.last[:published_at]
-
-    base_tag_query.exists?(['published_at < ?', last_item_time])
-  end
-
-  def base_tag_query
-    ActivityPubObject.joins(:tags)
-                     .where(tags: { id: @tag.id })
-                     .where(visibility: 'public')
+  # max_id は「post_<投稿のID>」の形(get_post_display_id)
+  def max_post_id
+    params[:max_id].to_s.delete_prefix('post_').presence
   end
 end

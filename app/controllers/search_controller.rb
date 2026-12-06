@@ -52,7 +52,6 @@ class SearchController < ApplicationController
   def render_partial_if_needed
     return if params[:offset].blank?
 
-    sleep 0.5
     render partial: 'more_posts'
     nil
   end
