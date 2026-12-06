@@ -47,7 +47,9 @@ module MediaSerializer
       remote_url: media.remote_url.to_s,
       meta: build_media_meta(media),
       description: media.description.to_s,
-      blurhash: media.blurhash.to_s
+      # 使える形でないblurhash(他サーバから届いた値をそのまま保存したものなど)は返さず、nullにする。
+      # 値が無いときもnull(Mastodonと同じ)
+      blurhash: (media.blurhash if BlurhashGenerator.supported?(media.blurhash))
     }
   rescue StandardError => e
     Rails.logger.warn "Failed to serialize media attachment #{media&.id}: #{e.message}"

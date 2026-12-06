@@ -3,6 +3,12 @@
 module EmojiTagProcessing
   extend ActiveSupport::Concern
 
+  # 1つの文書(投稿・アカウント・リアクション)から取り込むカスタム絵文字の数の上限。超えた分は取り込まず
+  # (取り込んでいない絵文字は :shortcode: のまま表示される)、文書の残りは取り込む。Mastodonには上限が無い
+  # (受け取る文書の大きさだけで決まる)。新しい絵文字ごとに画像を取り込むジョブを積むので、1件の文書で
+  # 数千の記録とジョブを作らないよう区切る
+  MAX_EMOJI_TAGS = 200
+
   private
 
   # ActivityPubのtagデータからEmoji型タグを処理し、CustomEmojiレコードを作成する
@@ -11,7 +17,7 @@ module EmojiTagProcessing
     # [[key,value],...]に変換してしまい tag['type'] でTypeErrorになるため、
     # Array.wrap でHashをそのまま1要素配列にし、Hash要素のみ対象にする
     tags = Array.wrap(tags_data)
-    emoji_tags = tags.select { |tag| tag.is_a?(Hash) && tag['type'] == 'Emoji' }
+    emoji_tags = tags.select { |tag| tag.is_a?(Hash) && tag['type'] == 'Emoji' }.first(MAX_EMOJI_TAGS)
 
     emoji_tags.each do |emoji_tag|
       process_single_emoji_tag(emoji_tag, domain)

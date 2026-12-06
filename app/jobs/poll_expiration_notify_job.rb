@@ -73,9 +73,9 @@ class PollExpirationNotifyJob < ApplicationJob
     if data['oneOf'] || data['anyOf']
       poll_options = data['oneOf'] || data['anyOf']
 
-      # 各選択肢の投票数を更新
+      # 各選択肢の投票数を更新。選択肢の読み方と数の上限は、投票を取り込んだときと同じにして、手元の選択肢と順番をそろえる
       if poll_options.is_a?(Array)
-        vote_counts = poll_options.map { |option| option.dig('replies', 'totalItems') || 0 }
+        vote_counts = Poll.options_from_activitypub(data).pluck('votes_count')
 
         # pollのoptionsを投票数で更新
         updated_options = poll.options.each_with_index.map do |option, index|

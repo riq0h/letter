@@ -177,10 +177,10 @@ module ActivityPubObjectHandlers
   def update_poll_from_remote(object, object_data)
     return unless object.poll
 
-    poll_options = object_data['oneOf'] || object_data['anyOf']
-    return unless poll_options.is_a?(Array)
+    return unless (object_data['oneOf'] || object_data['anyOf']).is_a?(Array)
 
-    vote_counts = poll_options.map { |opt| opt.dig('replies', 'totalItems') || 0 }
+    # 選択肢の読み方と数の上限は、投票を取り込んだときと同じにして、手元の選択肢と順番をそろえる
+    vote_counts = Poll.options_from_activitypub(object_data).pluck('votes_count')
 
     updated_options = object.poll.options.each_with_index.map do |option, index|
       option.merge('votes_count' => vote_counts[index] || 0)

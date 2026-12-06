@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class Poll < ApplicationRecord
+  # 他サーバの投票から取り込む選択肢の数の上限。超えた分は捨て、投票は取り込む。
+  # Mastodonは500(ActivityPub::Parser::PollParser::MAX_ITEMS)。その2倍
+  MAX_REMOTE_OPTIONS = 1_000
+
   belongs_to :object, class_name: 'ActivityPubObject', primary_key: :id
   has_many :poll_votes, dependent: :destroy
   has_many :voters, through: :poll_votes, source: :actor
@@ -16,6 +20,16 @@ class Poll < ApplicationRecord
   scope :active, -> { where(expires_at: nil).or(where(expires_at: Time.current..)) }
 
   before_save :calculate_vote_counts
+
+  # 他サーバの Question の選択肢(oneOf か anyOf の項目)を、題名と票数の組にして文書の順に上限の数まで返す。
+  # 選択肢の形(Hash)でない項目は除き、票数が整数でなければ0にする。取り込むときも、票数の更新を受けたときも使う
+  def self.options_from_activitypub(object_data)
+    items = object_data['oneOf'] || object_data['anyOf']
+    Array.wrap(items).grep(Hash).first(MAX_REMOTE_OPTIONS).map do |item|
+      votes = item['replies'].is_a?(Hash) ? item['replies']['totalItems'] : nil
+      { 'title' => item['name'], 'votes_count' => votes.is_a?(Integer) ? votes : 0 }
+    end
+  end
 
   # 他サーバの Question から締切を読む(Mastodonの ActivityPub::Parser::PollParser#expires_at と同じ)。
   # closed が日時ならその日時、日時でない closed(true など)なら今、どちらも無ければ endTime。
@@ -172,7 +186,7 @@ class Poll < ApplicationRecord
       return
     end
 
-    # ローカル投稿は4個まで（Mastodon API互換）、リモートは無制限
+    # ローカル投稿は4個まで（Mastodon API互換）。リモートは取り込むときに MAX_REMOTE_OPTIONS 個までにする
     if object&.local? && options.length > 4
       errors.add(:options, 'must have at most 4 options')
       return

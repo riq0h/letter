@@ -36,15 +36,12 @@ module RemoteObjectBuilding
   end
 
   # 投票を保存する。選択肢が保存できない形の投票(選択肢が1つなど)は、投票だけを付けない(投稿は保存する)。
+  # 選択肢は上限の数まで取り込む(Poll.options_from_activitypub)。
   # 締切が無いか、日時として読めないときは、締切のない投票として保存する(Poll.expiry_from_activitypub)
   def handle_poll(object, object_data)
-    poll_options = object_data['oneOf'] || object_data['anyOf']
-    return if poll_options.blank?
+    return if (object_data['oneOf'] || object_data['anyOf']).blank?
 
-    options = Array.wrap(poll_options).grep(Hash).map do |option|
-      votes = option['replies'].is_a?(Hash) ? option['replies']['totalItems'] : nil
-      { 'title' => option['name'], 'votes_count' => votes.is_a?(Integer) ? votes : 0 }
-    end
+    options = Poll.options_from_activitypub(object_data)
     total_votes = options.sum { |o| o['votes_count'] }
 
     poll = Poll.create!(

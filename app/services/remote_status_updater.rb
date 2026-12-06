@@ -76,11 +76,12 @@ class RemoteStatusUpdater
   end
 
   # 文書の添付を、取得元のURLで手元の添付と突き合わせる(Mastodonの update_media_attachments! と同じ)。
+  # 取り込む添付と数の上限は、新しく受け取った投稿と同じ(同じURLの添付は1つにまとめる)。
   # 残る添付は取り込んだファイルごとそのまま使い、新しい添付だけを作る。文書から消えた添付は、
   # 投稿に付けたまま載せる順番から外す(編集前の版が履歴で参照するため)
   def plan_media_attachments
     previous = @object.media_attachments.to_a
-    entries = current_attachments.uniq(&:last).map do |attachment, url|
+    entries = remote_media_entries(@data, unique: true).map do |attachment, url|
       { data: attachment, media: previous.find { |media| media.remote_url == url } }
     end
     kept_ids = entries.filter_map { |entry| entry[:media]&.id }
@@ -89,27 +90,19 @@ class RemoteStatusUpdater
 
     { entries: entries, previous_ids: previous_ids,
       changed: kept_ids != previous_ids ||
-        entries.any? { |entry| entry[:media] && entry[:media].description != entry[:data]['name'] } }
-  end
-
-  # 文書の添付のうち、新しく受け取った投稿と同じ規則で取り込むものを [添付, URL] の組で返す
-  def current_attachments
-    Array.wrap(@data['attachment']).filter_map do |attachment|
-      next unless media_attachment_data?(attachment)
-
-      url = ActivityPubOrigin.http_url(attachment['url'])
-      [attachment, url] if url
-    end
+        entries.any? { |entry| entry[:media] && entry[:media].description != remote_media_description(entry[:data]) } }
   end
 
   # 残る添付の説明・注目点などを更新し、新しい添付を作る。載せる順番を文書の順にして、新しく作った添付を返す。
-  # 注目点だけの変更は、編集として数えない(Mastodonの MediaAttachmentParser#significantly_changes? と同じ)
+  # 注目点だけの変更は、編集として数えない(Mastodonの MediaAttachmentParser#significantly_changes? と同じ)。
+  # 使える形のblurhashが届かなければ、今のblurhashを残す
   def save_media_plan(plan)
     created = []
     current = plan[:entries].filter_map do |entry|
       media = entry[:media]
       if media
-        media.update!(description: entry[:data]['name'], blurhash: entry[:data]['blurhash'].presence || media.blurhash,
+        media.update!(description: remote_media_description(entry[:data]),
+                      blurhash: remote_media_blurhash(entry[:data]) || media.blurhash,
                       focus: entry[:data]['focalPoint'])
       else
         media = save_media_attachment(@object, entry[:data])
@@ -147,13 +140,10 @@ class RemoteStatusUpdater
     @data['content'].is_a?(String) ? @data['content'] : ''
   end
 
-  # ハッシュタグを編集後の tag に合わせる(Mastodonの update_tags! と同じ)。名前は、新しく受け取った投稿と
-  # 同じく正規化して受け取る
+  # ハッシュタグを編集後の tag に合わせる(Mastodonの update_tags! と同じ)。名前と数の上限は、新しく受け取った
+  # 投稿と同じ(RemoteHashtagRecorder)
   def sync_hashtags
-    names = Array.wrap(@data['tag'])
-                 .select { |tag| tag.is_a?(Hash) && tag['type'] == 'Hashtag' && tag['name'].is_a?(String) }
-                 .pluck('name')
-    tags = names.filter_map { |name| Tag.find_or_create_by_display_name(name) }.uniq
+    tags = RemoteHashtagRecorder.hashtag_names(@data).filter_map { |name| Tag.find_or_create_by_display_name(name) }.uniq
 
     @object.object_tags.where.not(tag_id: tags.map(&:id)).destroy_all
     tags.each { |tag| ObjectTag.find_or_create_by!(object: @object, tag: tag) }

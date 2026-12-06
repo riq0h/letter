@@ -2,8 +2,8 @@
 
 # 他サーバの投稿のメンション(tag の Mention)を記録する。受信(Create)・取得(検索・返信の取り込み・ブーストの対象・
 # ピン留め)・編集(Update)で同じものを使う。
-# Mastodonと同じく、メンションされた人を全員記録する。APIの mentions に全員が出るので、クライアントは返信の宛先に
-# 作者以外の参加者も入れられる。
+# Mastodonと同じく、メンションされた人を全員記録する(他サーバのアカウントは MAX_MENTIONS まで)。APIの mentions に
+# 全員が出るので、クライアントは返信の宛先に作者以外の参加者も入れられる。
 # - 知っているアカウントは、その場で記録する。こちらのユーザへのメンションは、記録したときに通知を作る
 #   (通知を作るのはこちらのユーザ宛てだけ。NotificationCreation)
 # - 知らないアカウントは、投稿を取り込む処理の中では相手のサーバへ取りに行かず、少し後にジョブ(ResolveMentionJob)で
@@ -14,9 +14,11 @@
 class RemoteMentionRecorder
   # 取りに行くまでの待ち時間(秒)。一度に取りに行かないようにばらつかせる(MastodonのMentionResolveWorkerと同じ)
   RESOLVE_DELAY = (30...600)
-  # 1つの投稿について取りに行くアカウントの数の上限。Mastodonは、1つのリクエストで新しく知るアカウントを
-  # 400までにしている(ProcessAccountServiceのDISCOVERIES_PER_REQUEST)。その2倍
-  MAX_RESOLVE = 800
+  # 1つの投稿から記録する、他サーバのアカウントへのメンションの数の上限。文書の順にこの数までを記録し、知らない
+  # アカウントはこの中から取りに行く。超えた分は記録せず、投稿は取り込む。こちらのユーザへのメンションは、数に入れずに
+  # 必ず記録する。Mastodonは、1つのリクエストで新しく知るアカウントを400までにしている
+  # (ProcessAccountServiceのDISCOVERIES_PER_REQUEST。知っているアカウントへのメンションは数えない)。その2倍
+  MAX_MENTIONS = 800
 
   def initialize(object)
     @object = object
@@ -53,11 +55,14 @@ class RemoteMentionRecorder
 
   private
 
+  # メンションの相手のURIを、文書の順に重なりを除いて返す。このサーバのURIはすべて、それ以外は上限の数まで
   def mention_hrefs(object_data)
-    Array.wrap(object_data['tag'])
-         .select { |tag| tag.is_a?(Hash) && tag['type'] == 'Mention' && tag['href'].is_a?(String) }
-         .filter_map { |tag| tag['href'].presence }
-         .uniq
+    hrefs = Array.wrap(object_data['tag'])
+                 .select { |tag| tag.is_a?(Hash) && tag['type'] == 'Mention' && tag['href'].is_a?(String) }
+                 .filter_map { |tag| tag['href'].presence }
+                 .uniq
+    local, others = hrefs.partition { |href| local_uri?(href) }
+    hrefs & (local + others.first(MAX_MENTIONS))
   end
 
   def resolve_later(hrefs)
@@ -65,7 +70,7 @@ class RemoteMentionRecorder
 
     candidates = hrefs.select { |href| remote_uri?(href) }
     blocked = blocked_domains(candidates)
-    candidates.reject { |href| blocked.include?(ActivityPubOrigin.host_of(href)) }.first(MAX_RESOLVE).each do |href|
+    candidates.reject { |href| blocked.include?(ActivityPubOrigin.host_of(href)) }.each do |href|
       ResolveMentionJob.set(wait: rand(RESOLVE_DELAY).seconds).perform_later(@object.id, href)
     end
   end
@@ -83,8 +88,11 @@ class RemoteMentionRecorder
 
   # http(s)の、このサーバ以外のURI(このサーバのアカウントは、すべて知っている)
   def remote_uri?(href)
-    ActivityPubOrigin.host_of(href).present? &&
-      !ActivityPubOrigin.same_host?(href, Rails.application.config.activitypub.base_url)
+    ActivityPubOrigin.host_of(href).present? && !local_uri?(href)
+  end
+
+  def local_uri?(href)
+    ActivityPubOrigin.same_host?(href, Rails.application.config.activitypub.base_url)
   end
 
   def remove_other_remote_mentions(current_actors)

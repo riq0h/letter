@@ -19,8 +19,8 @@ class RemoteActorRecorder
   # (MastodonもDISPLAY_NAME_LENGTH_HARD_LIMIT・NOTE_LENGTH_HARD_LIMITで切り詰める)
   MAX_DISPLAY_NAME_LENGTH = 500
   MAX_NOTE_LENGTH = 10_000
-  # プロフィール欄の数の上限(MastodonのMAX_PROFILE_FIELDSと同じ)
-  MAX_PROFILE_FIELDS = 50
+  # プロフィール欄の数の上限。超えた分は捨てる。Mastodonは50(ActivityPub::ProcessAccountService::MAX_PROFILE_FIELDS)。その2倍
+  MAX_PROFILE_FIELDS = 100
 
   # 文書から公開鍵のPEMを読む。publicKey.publicKeyPem を優先し、無ければ FEP-521a の
   # assertionMethod(Multikey)から復元する。読めなければnil
