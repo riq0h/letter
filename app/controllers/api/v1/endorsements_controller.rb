@@ -2,30 +2,42 @@
 
 module Api
   module V1
+    # プロフィールでおすすめするアカウント(Mastodonの endorsements。古い名前は pin)。
+    # letterにはこの機能が無いので、一覧はいつも空で、おすすめに加えることはできない
     class EndorsementsController < Api::BaseController
+      include RelationshipSerializer
+
       before_action -> { doorkeeper_authorize! :read, :'read:accounts' }, only: [:index]
-      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, except: [:index]
-      before_action :require_user!
+      before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: [:account_index]
+      before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, except: %i[index account_index]
+      before_action :require_user!, except: [:account_index]
+      before_action :set_account, except: [:index]
 
       # GET /api/v1/endorsements
       def index
-        # letterは2ユーザ限定のため推薦機能は不要
-        # 互換性のために空配列を返す
         render json: []
       end
 
-      # POST /api/v1/accounts/:id/pin
+      # GET /api/v1/accounts/:id/endorsements
+      def account_index
+        render json: []
+      end
+
+      # POST /api/v1/accounts/:id/endorse (pin)
       def create
-        # letter は2ユーザ限定のため推薦機能は不要
-        # 互換性のために422エラーを返す
         render_not_implemented('Feature')
       end
 
-      # DELETE /api/v1/accounts/:id/unpin
+      # POST /api/v1/accounts/:id/unendorse (unpin)
+      # おすすめに加えていないので、外すものは無い。今の関係を返す(Mastodonと同じ形)
       def destroy
-        # letter は2ユーザ限定のため推薦機能は不要
-        # 互換性のために422エラーを返す
-        render_not_implemented('Feature')
+        render json: serialized_relationship(@account)
+      end
+
+      private
+
+      def set_account
+        @account = Actor.find(params.expect(:id))
       end
     end
   end

@@ -8,9 +8,9 @@ module Api
 
       # show はMastodonに無い。一覧と同じ読み取りのスコープにする
       before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: %i[index show]
-      before_action -> { doorkeeper_authorize! :write, :'write:conversations' }, only: %i[destroy read]
+      before_action -> { doorkeeper_authorize! :write, :'write:conversations' }, only: %i[destroy read unread]
       before_action :require_user!
-      before_action :set_conversation, only: %i[show destroy read]
+      before_action :set_conversation, only: %i[show destroy read unread]
       after_action :insert_pagination_headers, only: [:index]
 
       # GET /api/v1/conversations
@@ -43,6 +43,15 @@ module Api
         return render_not_found('Conversation') unless @conversation
 
         @conversation.mark_as_read!
+        render json: serialized_conversation(@conversation)
+      end
+
+      # POST /api/v1/conversations/:id/unread
+      # 会話を未読に戻す(Mastodonと同じ)
+      def unread
+        return render_not_found('Conversation') unless @conversation
+
+        @conversation.mark_as_unread!
         render json: serialized_conversation(@conversation)
       end
 

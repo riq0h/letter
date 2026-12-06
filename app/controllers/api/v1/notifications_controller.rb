@@ -43,6 +43,11 @@ module Api
         }
       end
 
+      # GET /api/v1/notifications/unread_count (Mastodon 4.3以降)
+      def unread_count
+        render json: { count: unread_notifications_count }
+      end
+
       # GET /api/v1/notifications/:id
       def show
         activity_pub_objects = preload_activity_pub_objects([@notification])

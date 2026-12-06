@@ -50,6 +50,19 @@ module NotificationHelper
     params.fetch(:limit, 40).to_i.clamp(1, 80)
   end
 
+  # 既読位置(マーカー)より新しい通知の数(v1・v2の unread_count)。limit(既定・上限1000)で打ち切る
+  def unread_notifications_count
+    last_read_id = current_user.markers.for_timeline('notifications').first&.last_read_id.to_i
+
+    scope = current_user.notifications.where('id > ?', last_read_id)
+    scope = scope.where(notification_type: params[:types]) if params[:types].present?
+    scope = scope.where.not(notification_type: params[:exclude_types]) if params[:exclude_types].present?
+    scope = scope.where(from_account_id: params[:account_id]) if params[:account_id].present?
+
+    limit = (params[:limit] || 1000).to_i.clamp(1, 1000)
+    [scope.limit(limit).count, limit].min
+  end
+
   def apply_notification_pagination(notifications)
     max_id = params[:max_id] || params[:maxId]
     since_id = params[:since_id] || params[:sinceId]

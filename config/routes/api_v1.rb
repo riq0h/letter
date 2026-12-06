@@ -17,6 +17,7 @@ Rails.application.routes.draw do
       get '/accounts/relationships', to: 'accounts#relationships'
       get '/accounts/search', to: 'accounts#search'
       get '/accounts/lookup', to: 'accounts#lookup'
+      get '/accounts/familiar_followers', to: 'accounts/familiar_followers#index'
       get '/accounts/:id', to: 'accounts#show'
       get '/accounts/:id/statuses', to: 'accounts#statuses'
       get '/accounts/:id/followers', to: 'accounts#followers'
@@ -34,7 +35,7 @@ Rails.application.routes.draw do
 
       # ステータス
       post '/statuses/:id/quotes/:quoting_status_id/revoke', to: 'statuses#revoke_quote'
-      resources :statuses, only: %i[show create destroy update] do
+      resources :statuses, only: %i[index show create destroy update] do
         member do
           get :context
           get :history
@@ -86,20 +87,38 @@ Rails.application.routes.draw do
       get '/blocks', to: 'blocks#index'
 
       # メディア
-      resources :media, only: %i[create show update]
+      resources :media, only: %i[create show update destroy]
 
       # ダイレクトメッセージ
       resources :conversations, only: %i[index show destroy] do
         member do
           post :read
+          post :unread
         end
       end
 
       # 通知
       get '/notifications/policy', to: 'notifications/policies#show'
+      put '/notifications/policy', to: 'notifications/policies#update'
+      patch '/notifications/policy', to: 'notifications/policies#update'
+      # 通知の受け取りの申請(Mastodon 4.3以降)。letterは通知を絞らないので、申請は無い
+      namespace :notifications do
+        resources :requests, only: %i[index show] do
+          collection do
+            post :accept, to: 'requests#accept_bulk'
+            post :dismiss, to: 'requests#dismiss_bulk'
+            get :merged, to: 'requests#merged'
+          end
+          member do
+            post :accept
+            post :dismiss
+          end
+        end
+      end
       resources :notifications, only: %i[index show] do
         collection do
           post :clear
+          get :unread_count
         end
         member do
           post :dismiss
@@ -162,10 +181,13 @@ Rails.application.routes.draw do
       # 予約投稿
       resources :scheduled_statuses, only: %i[index show update destroy]
 
-      # Endorsements (stub)
+      # プロフィールでおすすめするアカウント(letterには無い機能。Mastodonと同じ口だけを用意する)
       get '/endorsements', to: 'endorsements#index'
+      get '/accounts/:id/endorsements', to: 'endorsements#account_index'
       post '/accounts/:id/pin', to: 'endorsements#create'
-      delete '/accounts/:id/unpin', to: 'endorsements#destroy'
+      post '/accounts/:id/endorse', to: 'endorsements#create'
+      post '/accounts/:id/unpin', to: 'endorsements#destroy'
+      post '/accounts/:id/unendorse', to: 'endorsements#destroy'
 
       # レポート（スタブ）
       post '/reports', to: 'reports#create'

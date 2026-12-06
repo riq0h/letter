@@ -23,11 +23,22 @@ Rails.application.routes.draw do
       get '/notifications/unread_count', to: 'notifications#unread_count'
       post '/notifications/clear', to: 'notifications#clear'
       get '/notifications/policy', to: 'notifications/policies#show'
+      put '/notifications/policy', to: 'notifications/policies#update'
+      patch '/notifications/policy', to: 'notifications/policies#update'
       get '/notifications/:group_key', to: 'notifications#show'
       post '/notifications/:group_key/dismiss', to: 'notifications#dismiss'
 
-      # フィルター (v2)
-      resources :filters
+      # フィルター (v2)。キーワードと隠す投稿は、1つずつも扱える(Mastodonと同じ)
+      resources :filters do
+        scope module: :filters do
+          resources :keywords, only: %i[index create]
+          resources :statuses, only: %i[index create]
+        end
+      end
+      namespace :filters do
+        resources :keywords, only: %i[show update destroy]
+        resources :statuses, only: %i[show destroy]
+      end
 
       # メディア (v2)
       resources :media, only: [:create]

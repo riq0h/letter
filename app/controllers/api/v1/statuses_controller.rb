@@ -12,9 +12,11 @@ module Api
 
       # 同期リプライバックフィルの時間予算(スレッド表示の許容追加レイテンシ)
       REPLIES_QUICK_BUDGET_SECONDS = 2.5
+      # GET /api/v1/statuses?id[]=… で一度に指定できる数。Mastodonは20件。その2倍
+      MAX_STATUS_IDS = 40
 
       # 必要なスコープはMastodonの Api::V1::StatusesController と Api::V1::Statuses 以下の各コントローラと同じ
-      before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: %i[show context history]
+      before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: %i[index show context history]
       before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: %i[reblogged_by favourited_by]
       before_action -> { doorkeeper_authorize! :read, :'read:statuses' }, only: %i[source quoted_by quotes]
       before_action -> { doorkeeper_authorize! :write, :'write:statuses' },
@@ -24,8 +26,22 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, only: %i[pin unpin]
       before_action -> { doorkeeper_authorize! :write, :'write:mutes' }, only: %i[mute unmute]
       after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by]
-      before_action :set_status, except: [:create]
+      before_action :set_status, except: %i[index create]
       before_action :check_status_visibility, only: %i[show context history reblogged_by favourited_by quoted_by quotes]
+
+      # GET /api/v1/statuses?id[]=…
+      # 指定した投稿のうち、見られるものを指定した順に返す(Mastodon 4.3以降。Api::V1::StatusesController#index と同じ)
+      def index
+        ids = Array(params[:id]).map(&:to_s).uniq
+        return render_validation_failed("Validation failed: You can request at most #{MAX_STATUS_IDS} statuses") if ids.size > MAX_STATUS_IDS
+
+        found = ActivityPubObject.where(id: ids, object_type: %w[Note Question])
+                                 .includes(:actor, :media_attachments, :tags, :poll, mentions: :actor).index_by(&:id)
+        statuses = ids.filter_map { |id| found[id] }.select { |status| status.visible_to?(current_user) }
+
+        preload_all_status_data(statuses)
+        render json: statuses.map { |status| serialized_status(status) }
+      end
 
       # GET /api/v1/statuses/:id
       def show

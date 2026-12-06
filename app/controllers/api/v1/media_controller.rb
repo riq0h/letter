@@ -50,6 +50,16 @@ module Api
         render_not_found('Media')
       end
 
+      # DELETE /api/v1/media/:id
+      # 投稿に付いていない添付だけを消せる。投稿に付いていれば422(Mastodon 4.4以降と同じ)
+      def destroy
+        media_attachment = current_user.media_attachments.find(params[:id])
+        return render_validation_failed('Media attachment is currently used by a status') if media_attachment[:object_id].present?
+
+        media_attachment.destroy
+        render_empty
+      end
+
       private
 
       # 変えられるのは、代替テキストと注目点。Mastodonの thumbnail(サムネイルの差し替え)には対応していない
