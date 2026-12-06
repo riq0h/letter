@@ -63,7 +63,7 @@
                   {},
                   class: "form-select",
                   style: "height: 2.60rem;",
-                  onchange: "this.form.requestSubmit()" %>
+                  data: { controller: "auto-submit", action: "change->auto-submit#submit" } %>
             </label>
           </div>
           
@@ -92,7 +92,7 @@
                   {},
                   class: "form-select",
                   style: "height: 2.60rem;",
-                  onchange: "this.form.requestSubmit()" %>
+                  data: { controller: "auto-submit", action: "change->auto-submit#submit" } %>
             </label>
           </div>
           
@@ -104,7 +104,7 @@
                     {},
                     class: "form-select",
                     style: "height: 2.60rem;",
-                    onchange: "this.form.requestSubmit()" %>
+                    data: { controller: "auto-submit", action: "change->auto-submit#submit" } %>
               </label>
             </div>
           <% end %>
@@ -153,80 +153,3 @@
         class: "btn-secondary btn-sm" %>
   </div>
 </div>
-
-<!-- JavaScript -->
-<script>
-function initializeCheckboxes() {
-  const selectAllCheckbox = document.getElementById('select_all');
-  const emojiCheckboxes = document.querySelectorAll('.emoji-checkbox');
-  
-  // 既存のイベントリスナーを削除（重複を避ける）
-  if (selectAllCheckbox) {
-    selectAllCheckbox.removeEventListener('change', handleSelectAll);
-    selectAllCheckbox.addEventListener('change', handleSelectAll);
-  }
-  
-  emojiCheckboxes.forEach(checkbox => {
-    checkbox.removeEventListener('change', handleIndividualCheck);
-    checkbox.addEventListener('change', handleIndividualCheck);
-  });
-}
-
-function handleSelectAll() {
-  const emojiCheckboxes = document.querySelectorAll('.emoji-checkbox');
-  emojiCheckboxes.forEach(checkbox => {
-    checkbox.checked = this.checked;
-  });
-}
-
-function handleIndividualCheck() {
-  const selectAllCheckbox = document.getElementById('select_all');
-  const emojiCheckboxes = document.querySelectorAll('.emoji-checkbox');
-  const checkedCount = document.querySelectorAll('.emoji-checkbox:checked').length;
-  
-  if (selectAllCheckbox) {
-    selectAllCheckbox.checked = checkedCount === emojiCheckboxes.length;
-    selectAllCheckbox.indeterminate = checkedCount > 0 && checkedCount < emojiCheckboxes.length;
-  }
-}
-
-// 初回読み込み時
-document.addEventListener('DOMContentLoaded', initializeCheckboxes);
-
-// ページ表示時（ブラウザの戻るボタンなど）
-window.addEventListener('pageshow', initializeCheckboxes);
-
-// Turbolinks/Turbo対応（もし使用している場合）
-document.addEventListener('turbo:load', initializeCheckboxes);
-document.addEventListener('turbolinks:load', initializeCheckboxes);
-
-function confirmBulkAction() {
-  const actionType = document.querySelector('select[name="action_type"]').value;
-  const checkedBoxes = document.querySelectorAll('.emoji-checkbox:checked');
-  
-  if (!actionType) {
-    alert('操作を選択してください');
-    return false;
-  }
-  
-  if (checkedBoxes.length === 0) {
-    alert('絵文字を選択してください');
-    return false;
-  }
-  
-  const actionNames = {
-    'enable': '有効化',
-    'disable': '無効化',
-    'delete': '削除',
-    'copy': 'ローカルにコピー'
-  };
-  
-  const message = `選択された${checkedBoxes.length}個の絵文字を${actionNames[actionType]}しますか？`;
-  
-  if (actionType === 'delete') {
-    return confirm(message + '\n\n削除操作は取り消すことができません。');
-  }
-  
-  return confirm(message);
-}
-</script>

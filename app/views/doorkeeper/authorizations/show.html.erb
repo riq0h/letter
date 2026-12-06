@@ -25,7 +25,7 @@
       
       <!-- コピーボタン -->
       <div class="text-center">
-        <button onclick="copyCode()" 
+        <button type="button" id="copy_authorization_code"
                 class="btn-secondary btn-sm">
           コードをコピー
         </button>
@@ -38,25 +38,24 @@
   </div>
 </div>
 
-<script>
-function copyCode() {
-  const code = document.getElementById('authorization_code').textContent;
-  navigator.clipboard.writeText(code).then(function() {
-    // 簡単なフィードバック
-    const button = event.target;
-    const originalText = button.textContent;
-    button.textContent = 'コピーしました！';
-    setTimeout(() => {
-      button.textContent = originalText;
-    }, 2000);
-  }).catch(function(err) {
-    // フォールバック：選択状態にする
+<%= javascript_tag nonce: true do %>
+  document.getElementById('copy_authorization_code').addEventListener('click', function(event) {
+    const button = event.currentTarget;
     const codeElement = document.getElementById('authorization_code');
-    const range = document.createRange();
-    range.selectNodeContents(codeElement);
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
+
+    navigator.clipboard.writeText(codeElement.textContent.trim()).then(function() {
+      const originalText = button.textContent;
+      button.textContent = 'コピーしました！';
+      setTimeout(function() {
+        button.textContent = originalText;
+      }, 2000);
+    }).catch(function() {
+      // コピーできないときは、選択した状態にする
+      const range = document.createRange();
+      range.selectNodeContents(codeElement);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
   });
-}
-</script>
+<% end %>

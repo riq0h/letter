@@ -7,6 +7,10 @@ class SessionsController < ApplicationController
   LOGIN_ATTEMPTS_PER_IP = 50
   LOGIN_ATTEMPTS_PER_USERNAME = 50
 
+  # ログインの後は、OAuthの認可を経てアプリのredirect_uri(他のサイトやアプリ独自のスキーム)へ
+  # 転送されることがある。form-action はフォーム送信後の転送にも効くので、この画面では指定しない
+  content_security_policy { |policy| policy.form_action(false) }
+
   before_action :redirect_if_signed_in, only: %i[new create]
   rate_limit to: LOGIN_ATTEMPTS_PER_IP, within: 5.minutes, by: -> { throttleable_remote_ip },
              with: -> { too_many_attempts }, store: RateLimitStore, name: 'ip', only: :create

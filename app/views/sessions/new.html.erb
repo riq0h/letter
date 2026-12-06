@@ -1,5 +1,7 @@
 <% content_for :title, "ログイン | #{blog_title}" %>
 <% content_for :description, "General Letter Publication System based on ActivityPub" %>
+<%# ログインの後にアプリの redirect_uri へ転送されることがあるので、この画面のポリシーが効くよう、必ず読み込み直させる %>
+<% content_for :head do %><meta name="turbo-visit-control" content="reload"><% end %>
 
 <!-- ブログ風ログインページ -->
 <div class="max-w-md mx-auto mt-16">
@@ -11,7 +13,7 @@
   </header>
 
   <!-- ログインフォーム -->
-  <%= form_with url: login_path, method: :post, local: true, class: "space-y-6", onsubmit: "return true" do |form| %>
+  <%= form_with url: login_path, method: :post, local: true, class: "space-y-6", data: { turbo: false } do |form| %>
     <div>
       <%= form.label :username, "ユーザ名", 
           class: "block text-sm text-gray-700 mb-2 form-label" %>

@@ -6,17 +6,15 @@
   <title><%= content_for?(:title) ? yield(:title) + ' | letter' : 'letter' %></title>
   <%= csrf_meta_tags %>
   <%= csp_meta_tag %>
-  
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  
-  <!-- Googleフォント -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@100;200;300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-  
-  <!-- カスタムスタイル -->
+  <%# このレイアウトはTurboを読み込まず、スクリプトにnonceを使う。Turboのページから来たときは読み込み直させる %>
+  <meta name="turbo-visit-control" content="reload">
+
+  <!-- Webフォント -->
+  <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+  <link href="https://fonts.bunny.net/css?family=noto-sans-jp:300,400,600&display=swap" rel="stylesheet" />
+
   <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
+  <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
   <style>
     body {
       font-family: 'Noto Sans JP', sans-serif;
@@ -48,5 +46,12 @@
 
     <%= yield %>
   </div>
+  <%# data-confirm-message の付いたボタンは、押したときに確かめる %>
+  <%= javascript_tag nonce: true do %>
+    document.addEventListener('click', function(event) {
+      const button = event.target.closest('[data-confirm-message]');
+      if (button && !window.confirm(button.dataset.confirmMessage)) event.preventDefault();
+    });
+  <% end %>
 </body>
 </html>

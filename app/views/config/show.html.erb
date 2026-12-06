@@ -11,7 +11,7 @@
   </header>
 
   <!-- 設定フォーム -->
-  <%= form_with url: config_path, method: :patch, local: true, multipart: true, class: "space-y-8", onsubmit: "return true" do |form| %>
+  <%= form_with url: config_path, method: :patch, local: true, multipart: true, class: "space-y-8" do |form| %>
     
     <!-- インスタンス情報セクション -->
     <section class="border border-gray-300 p-6">
@@ -84,24 +84,26 @@
           <%= form.label "actor[avatar]", "プロフィール画像", 
               class: "form-label" %>
           
-          <div class="border border-gray-300 border-dashed p-6 text-center hover:border-gray-400 transition-colors">
+          <div class="border border-gray-300 border-dashed p-6 text-center hover:border-gray-400 transition-colors"
+               data-controller="image-preview"
+               data-action="dragenter->image-preview#highlight dragover->image-preview#highlight dragleave->image-preview#unhighlight drop->image-preview#drop">
             <%= form.file_field "actor[avatar]", 
                 accept: "image/*",
                 class: "hidden",
                 id: "avatar_image_input",
-                onchange: "previewAvatarImage(this)" %>
+                data: { image_preview_target: "input", action: "change->image-preview#show" } %>
             <label for="avatar_image_input" class="cursor-pointer">
-              <div id="avatar_image_preview_container" class="<%= 'hidden' unless current_user&.avatar&.attached? %>">
+              <div id="avatar_image_preview_container" data-image-preview-target="container" class="<%= 'hidden' unless current_user&.avatar&.attached? %>">
                 <% if current_user&.avatar&.attached? %>
-                  <img id="avatar_image_preview" src="<%= current_user.avatar_url %>" class="mx-auto max-w-16 max-h-16 object-contain mb-2">
+                  <img id="avatar_image_preview" data-image-preview-target="image" src="<%= current_user.avatar_url %>" class="mx-auto max-w-16 max-h-16 object-contain mb-2">
                 <% else %>
-                  <img id="avatar_image_preview" class="mx-auto max-w-16 max-h-16 object-contain mb-2">
+                  <img id="avatar_image_preview" data-image-preview-target="image" class="mx-auto max-w-16 max-h-16 object-contain mb-2">
                 <% end %>
                 <p class="text-sm text-gray-600" class="text-normal">
                   クリックして変更
                 </p>
               </div>
-              <div id="avatar_upload_placeholder" class="<%= 'hidden' if current_user&.avatar&.attached? %>">
+              <div id="avatar_upload_placeholder" data-image-preview-target="placeholder" class="<%= 'hidden' if current_user&.avatar&.attached? %>">
                 <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
                   <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
@@ -120,24 +122,26 @@
           <%= form.label "actor[header]", "ヘッダー画像", 
               class: "form-label" %>
           
-          <div class="border border-gray-300 border-dashed p-6 text-center hover:border-gray-400 transition-colors">
+          <div class="border border-gray-300 border-dashed p-6 text-center hover:border-gray-400 transition-colors"
+               data-controller="image-preview"
+               data-action="dragenter->image-preview#highlight dragover->image-preview#highlight dragleave->image-preview#unhighlight drop->image-preview#drop">
             <%= form.file_field "actor[header]", 
                 accept: "image/*",
                 class: "hidden",
                 id: "header_image_input",
-                onchange: "previewHeaderImage(this)" %>
+                data: { image_preview_target: "input", action: "change->image-preview#show" } %>
             <label for="header_image_input" class="cursor-pointer">
-              <div id="header_image_preview_container" class="<%= 'hidden' unless current_user&.header&.attached? %>">
+              <div id="header_image_preview_container" data-image-preview-target="container" class="<%= 'hidden' unless current_user&.header&.attached? %>">
                 <% if current_user&.header&.attached? %>
-                  <img id="header_image_preview" src="<%= current_user.header_url %>" class="mx-auto max-w-32 max-h-16 object-contain mb-2">
+                  <img id="header_image_preview" data-image-preview-target="image" src="<%= current_user.header_url %>" class="mx-auto max-w-32 max-h-16 object-contain mb-2">
                 <% else %>
-                  <img id="header_image_preview" class="mx-auto max-w-32 max-h-16 object-contain mb-2">
+                  <img id="header_image_preview" data-image-preview-target="image" class="mx-auto max-w-32 max-h-16 object-contain mb-2">
                 <% end %>
                 <p class="text-sm text-gray-600" class="text-normal">
                   クリックして変更
                 </p>
               </div>
-              <div id="header_upload_placeholder" class="<%= 'hidden' if current_user&.header&.attached? %>">
+              <div id="header_upload_placeholder" data-image-preview-target="placeholder" class="<%= 'hidden' if current_user&.header&.attached? %>">
                 <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
                   <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
@@ -178,24 +182,24 @@
         </div>
 
         <!-- URL設定欄 -->
-        <div>
+        <div data-controller="profile-links">
           <div class="flex items-center justify-between mb-3">
             <label class="block text-sm text-gray-700" class="text-normal">
               プロフィールリンク
             </label>
-            <button type="button" onclick="addProfileLink()" 
+            <button type="button" data-action="profile-links#add" 
                     class="px-3 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer text-sm">
               追加
             </button>
           </div>
           
-          <div id="profile-links-container" class="space-y-3">
+          <div id="profile-links-container" class="space-y-3" data-profile-links-target="list">
             <!-- 既存のリンクがあれば表示、なければ最初の1つを表示 -->
             <% if current_user&.fields.present? %>
               <% begin %>
                 <% existing_links = JSON.parse(current_user.fields) %>
                 <% existing_links.each_with_index do |link, index| %>
-                  <div class="profile-link-item flex items-center gap-3">
+                  <div class="profile-link-item flex items-center gap-3" data-profile-links-target="item">
                     <div class="w-24">
                       <input type="text" name="actor[fields][][name]" 
                              value="<%= link['name'] %>"
@@ -209,7 +213,7 @@
                              class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm">
                     </div>
                     <div>
-                      <button type="button" onclick="removeProfileLink(this)" 
+                      <button type="button" data-profile-links-target="removeButton" data-action="profile-links#remove" 
                               class="delete-button px-3 py-2 border border-red-300 text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-sm <%= 'hidden' if existing_links.length <= 1 %>">
                         削除
                       </button>
@@ -218,7 +222,7 @@
                 <% end %>
               <% rescue JSON::ParserError %>
                 <!-- JSON解析エラーの場合はデフォルトを表示 -->
-                <div class="profile-link-item flex items-center gap-3">
+                <div class="profile-link-item flex items-center gap-3" data-profile-links-target="item">
                   <div class="w-24">
                     <input type="text" name="actor[fields][][name]" 
                            value=""
@@ -234,7 +238,7 @@
                            class="text-normal">
                   </div>
                   <div>
-                    <button type="button" onclick="removeProfileLink(this)" 
+                    <button type="button" data-profile-links-target="removeButton" data-action="profile-links#remove" 
                             class="delete-button px-3 py-2 border border-red-300 text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-sm hidden">
                       削除
                     </button>
@@ -243,7 +247,7 @@
               <% end %>
             <% else %>
               <!-- 既存データがない場合のデフォルト表示 -->
-              <div class="profile-link-item flex items-center gap-3">
+              <div class="profile-link-item flex items-center gap-3" data-profile-links-target="item">
                 <div class="w-24">
                   <input type="text" name="actor[fields][][name]" 
                          value=""
@@ -259,7 +263,7 @@
                          class="text-normal">
                 </div>
                 <div>
-                  <button type="button" onclick="removeProfileLink(this)" 
+                  <button type="button" data-profile-links-target="removeButton" data-action="profile-links#remove" 
                           class="delete-button px-3 py-2 border border-red-300 text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-sm hidden">
                     削除
                   </button>
@@ -388,7 +392,7 @@
         <div>
           <%= form.label "config[background_color]", "背景色", 
               class: "form-label" %>
-          <div class="flex items-center space-x-3">
+          <div class="flex items-center space-x-3" data-controller="color-preview">
             <%= form.text_field "config[background_color]", 
                 value: @config[:background_color],
                 placeholder: "#fdfbfb",
@@ -396,11 +400,12 @@
                 class: "flex-1 px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors font-mono",
                 style: "font-family: 'Noto Sans JP', sans-serif; font-weight: 400;",
                 id: "background_color_input",
-                oninput: "updateColorPreview(this.value)" %>
+                data: { color_preview_target: "input", action: "input->color-preview#update" } %>
             <div class="w-10 h-10 border border-gray-300" 
                  style="background-color: <%= @config[:background_color] %>;" 
                  title="現在の背景色"
-                 id="color_preview"></div>
+                 id="color_preview"
+                 data-color-preview-target="swatch"></div>
           </div>
           <p class="text-xs text-gray-500 mt-1" class="page-heading">
             #から始まる6桁のカラーコードで入力してください（例: #fdfbfb）
@@ -435,192 +440,3 @@
     </div>
   <% end %>
 </div>
-
-<script>
-function updateColorPreview(color) {
-  const preview = document.getElementById('color_preview');
-  if (color.match(/^#[0-9a-fA-F]{6}$/)) {
-    preview.style.backgroundColor = color;
-    preview.style.borderColor = '#d1d5db'; // gray-300
-  } else {
-    preview.style.backgroundColor = '#f3f4f6'; // gray-100
-    preview.style.borderColor = '#ef4444'; // red-500
-  }
-}
-
-function previewImageGeneric(input, previewId, previewContainerId, placeholderId) {
-  const file = input.files[0];
-  const preview = document.getElementById(previewId);
-  const previewContainer = document.getElementById(previewContainerId);
-  const placeholder = document.getElementById(placeholderId);
-  
-  if (file) {
-    const reader = new FileReader();
-    
-    reader.onload = function(e) {
-      preview.src = e.target.result;
-      previewContainer.classList.remove('hidden');
-      placeholder.classList.add('hidden');
-    };
-    
-    reader.readAsDataURL(file);
-  }
-}
-
-// プロフィール画像専用のプレビュー関数
-function previewAvatarImage(input) {
-  const file = input.files[0];
-  const preview = document.getElementById('avatar_image_preview');
-  const previewContainer = document.getElementById('avatar_image_preview_container');
-  const placeholder = document.getElementById('avatar_upload_placeholder');
-  
-  if (file) {
-    const reader = new FileReader();
-    
-    reader.onload = function(e) {
-      preview.src = e.target.result;
-      previewContainer.classList.remove('hidden');
-      placeholder.classList.add('hidden');
-    };
-    
-    reader.readAsDataURL(file);
-  }
-}
-
-// ドラッグ&ドロップ対応（汎用化）
-function setupDragAndDrop(dropZoneSelector, fileInputId, previewFunction) {
-  const dropZone = document.querySelector(dropZoneSelector);
-  const fileInput = document.getElementById(fileInputId);
-  
-  if (dropZone && fileInput) {
-    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-      dropZone.addEventListener(eventName, preventDefaults, false);
-    });
-    
-    function preventDefaults(e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    
-    ['dragenter', 'dragover'].forEach(eventName => {
-      dropZone.addEventListener(eventName, highlight, false);
-    });
-    
-    ['dragleave', 'drop'].forEach(eventName => {
-      dropZone.addEventListener(eventName, unhighlight, false);
-    });
-    
-    function highlight(e) {
-      dropZone.classList.add('border-gray-500', 'bg-gray-50');
-    }
-    
-    function unhighlight(e) {
-      dropZone.classList.remove('border-gray-500', 'bg-gray-50');
-    }
-    
-    dropZone.addEventListener('drop', handleDrop, false);
-    
-    function handleDrop(e) {
-      const dt = e.dataTransfer;
-      const files = dt.files;
-      
-      if (files.length > 0) {
-        fileInput.files = files;
-        previewFunction(fileInput);
-      }
-    }
-  }
-}
-
-// ヘッダー画像専用のプレビュー関数
-function previewHeaderImage(input) {
-  const file = input.files[0];
-  const preview = document.getElementById('header_image_preview');
-  const previewContainer = document.getElementById('header_image_preview_container');
-  const placeholder = document.getElementById('header_upload_placeholder');
-  
-  if (file) {
-    const reader = new FileReader();
-    
-    reader.onload = function(e) {
-      preview.src = e.target.result;
-      previewContainer.classList.remove('hidden');
-      placeholder.classList.add('hidden');
-    };
-    
-    reader.readAsDataURL(file);
-  }
-}
-
-// プロフィール画像のドラッグ&ドロップ設定
-document.addEventListener('DOMContentLoaded', function() {
-  setupDragAndDrop('[for="avatar_image_input"]', 'avatar_image_input', previewAvatarImage);
-  setupDragAndDrop('[for="header_image_input"]', 'header_image_input', previewHeaderImage);
-});
-
-// プロフィールリンクの追加
-function addProfileLink() {
-  const container = document.getElementById('profile-links-container');
-  const currentCount = container.querySelectorAll('.profile-link-item').length;
-  
-  // 最大5個まで
-  if (currentCount >= 5) {
-    alert('プロフィールリンクは最大5個まで設定できます。');
-    return;
-  }
-  
-  const newItem = document.createElement('div');
-  newItem.className = 'profile-link-item flex items-center gap-3';
-  newItem.innerHTML = `
-    <div class="w-24">
-      <input type="text" name="actor[fields][][name]" 
-             value=""
-             placeholder="ラベル"
-             class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm">
-    </div>
-    <div class="flex-1">
-      <input type="text" name="actor[fields][][value]" 
-             value=""
-             placeholder="値を入力"
-             class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm">
-    </div>
-    <div>
-      <button type="button" onclick="removeProfileLink(this)" 
-              class="delete-button px-3 py-1 border border-red-300 text-red-700 hover:bg-red-50 transition-colors cursor-pointer text-sm">
-        削除
-      </button>
-    </div>
-  `;
-  
-  container.appendChild(newItem);
-  updateDeleteButtonsVisibility();
-}
-
-// プロフィールリンクの削除
-function removeProfileLink(button) {
-  const item = button.closest('.profile-link-item');
-  item.remove();
-  updateDeleteButtonsVisibility();
-}
-
-// 削除ボタンの表示・非表示を更新
-function updateDeleteButtonsVisibility() {
-  const container = document.getElementById('profile-links-container');
-  const items = container.querySelectorAll('.profile-link-item');
-  const deleteButtons = container.querySelectorAll('.delete-button');
-  
-  // 1個の場合は削除ボタンを非表示、2個以上の場合は表示
-  deleteButtons.forEach(button => {
-    if (items.length <= 1) {
-      button.classList.add('hidden');
-    } else {
-      button.classList.remove('hidden');
-    }
-  });
-}
-
-// ページ読み込み時に削除ボタンの表示状態を設定
-document.addEventListener('DOMContentLoaded', function() {
-  updateDeleteButtonsVisibility();
-});
-</script>

@@ -8,6 +8,9 @@ class PostsController < ApplicationController
   before_action :set_post, only: %i[show_html embed]
   skip_after_action :set_x_frame_options, only: :embed
 
+  # 埋め込み用のページは、他のサイトのフレームに入れてよい(Mastodonの StatusesController#embed と同じ)
+  content_security_policy(only: :embed) { |policy| policy.frame_ancestors(false) }
+
   # GET /@{username}/{id}
   # HTML表示用。ActivityPubの取得(Acceptがactivity+json・ld+json)には、投稿のJSONを返す。
   # ブラウザのアドレスバーにある投稿のURLを、他サーバの検索欄に貼っても見つかるように(Mastodonと同じ)

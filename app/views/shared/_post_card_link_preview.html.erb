@@ -15,12 +15,13 @@
     <div class="mt-3 border border-gray-200 overflow-hidden">
       <a href="<%= link_preview.url %>" target="_blank" rel="noopener noreferrer" class="block hover:bg-gray-50 transition-colors">
         <% if link_preview.image.present? %>
-          <div class="bg-gray-100 overflow-hidden" style="height: 200px;">
+          <div class="bg-gray-100 overflow-hidden" style="height: 200px;" data-controller="image-fallback">
             <img src="<%= link_preview.image %>" 
                  alt="<%= link_preview.title %>"
                  class="w-full h-full object-cover"
                  loading="lazy"
-                 onerror="this.parentElement.style.display='none'">
+                 data-image-fallback-target="image"
+                 data-action="error->image-fallback#hide">
           </div>
         <% end %>
         

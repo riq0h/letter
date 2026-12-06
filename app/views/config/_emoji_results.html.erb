@@ -1,12 +1,12 @@
 <% if custom_emojis.any? %>
-  <div class="border border-gray-300 overflow-hidden">
+  <div class="border border-gray-300 overflow-hidden" data-controller="bulk-select">
     <!-- 一括操作バー -->
     <div class="border-b border-gray-300 px-4 sm:px-6 py-3">
       <%= form_with url: bulk_action_config_custom_emojis_path, method: :post, local: true, id: "bulk_form" do |form| %>
         <div class="flex items-center justify-between space-x-4">
           <div class="flex items-center space-x-4">
             <label class="inline-flex items-center flex-shrink-0">
-              <input type="checkbox" id="select_all" class="custom-checkbox">
+              <input type="checkbox" id="select_all" class="custom-checkbox" data-bulk-select-target="all" data-action="change->bulk-select#toggleAll">
               <span class="ml-2 text-xs text-gray-600 whitespace-nowrap">すべて選択</span>
             </label>
             
@@ -23,7 +23,8 @@
                       ]),
                       {},
                       class: "text-xs",
-                      style: "height: 2rem;" %>
+                      style: "height: 2rem;",
+                      data: { bulk_select_target: "action" } %>
                 </label>
               <% else %>
                 <label class="custom-select">
@@ -36,14 +37,15 @@
                       ]),
                       {},
                       class: "text-xs",
-                      style: "height: 2rem;" %>
+                      style: "height: 2rem;",
+                      data: { bulk_select_target: "action" } %>
                 </label>
               <% end %>
               
               <%= form.submit "実行", 
                   class: "btn-secondary text-xs whitespace-nowrap",
                   style: "height: 2rem;",
-                  onclick: "return confirmBulkAction()" %>
+                  data: { action: "click->bulk-select#confirm" } %>
               
               <%= form.hidden_field :tab, value: params[:tab] %>
             </div>
@@ -63,7 +65,8 @@
           <div class="flex items-center space-x-2 sm:space-x-4 min-w-0 flex-1">
             <input type="checkbox" name="emoji_ids[]" value="<%= emoji.id %>" 
                    class="emoji-checkbox custom-checkbox flex-shrink-0"
-                   form="bulk_form">
+                   form="bulk_form"
+                   data-bulk-select-target="item" data-action="change->bulk-select#toggleItem">
             
             <div class="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
               <% if emoji.image.attached? || emoji.image_url.present? %>

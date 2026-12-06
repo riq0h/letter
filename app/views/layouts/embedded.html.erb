@@ -37,7 +37,7 @@
       <%= yield %>
     </div>
 
-    <script>
+    <%= javascript_tag nonce: true do %>
       (function() {
         let lastHeight = 0;
 
@@ -101,6 +101,6 @@
           }
         }, 500);
       })();
-    </script>
+    <% end %>
   </body>
 </html>

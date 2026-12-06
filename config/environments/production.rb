@@ -41,6 +41,9 @@ Rails.application.configure do
   # Skip http-to-https redirect for the default health check endpoint.
   # config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
 
+  # Strict-Transport-Security は force_ssl(ActionDispatch::SSL)が付ける。max-age=63072000; includeSubDomains に preload を足す
+  config.ssl_options = { hsts: { preload: true } }
+
   # Log to STDOUT with the current request id as a default log tag.
   # コンテナを作り直すとdocker logsは消えるので、永続ボリュームのlog/letter.logにも書く(50MBごとに5世代)。
   # 起動時の掃除(bin/setupのlog:clearと、entrypointの大きいログの切り詰め)はlog/<環境名>.logを空にするので別の名前にする
@@ -98,13 +101,14 @@ Rails.application.configure do
   # 手前のプロキシ(Cloudflare など)の範囲を TRUSTED_PROXY_IP で足す(lib/trusted_proxy_list.rb)
   config.action_dispatch.trusted_proxies = TrustedProxyList.build(ENV['TRUSTED_PROXY_IP']) if ENV['TRUSTED_PROXY_IP'].present?
 
-  # カスタムデフォルトヘッダー（X-Frame-Optionsは個別に設定）
+  # カスタムデフォルトヘッダー（X-Frame-Optionsは個別に設定）。
+  # X-XSS-Protection は 0 にして、古いブラウザのXSSフィルタを止める(RailsとMastodonの既定と同じ。
+  # フィルタ自体が情報漏えいに使われるため)。Strict-Transport-Security は ssl_options で指定する
   config.action_dispatch.default_headers = {
     'X-Content-Type-Options' => 'nosniff',
-    'X-XSS-Protection' => '1; mode=block',
+    'X-XSS-Protection' => '0',
     'Referrer-Policy' => 'strict-origin-when-cross-origin',
     'X-Permitted-Cross-Domain-Policies' => 'none',
-    'Strict-Transport-Security' => 'max-age=63072000; includeSubDomains; preload',
     'Permissions-Policy' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
   }
 
