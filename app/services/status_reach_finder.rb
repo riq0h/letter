@@ -6,12 +6,17 @@
 #   フォローしていない相手のサーバにも投稿の写しがあるので、編集や削除が届かなければ古い内容が残る
 # - DM以外は、フォロワーに届ける。公開の投稿は、購読しているリレーにも届ける
 # 共有inboxがあればそれを使い、同じinboxは1回にまとめる。
-# unsafe: true(削除)のときは、公開範囲によらず反応した相手にも届け、凍結したアカウントも外さない。
-# 消したはずの投稿が、相手のサーバに残らないようにする
+# unsafe: true(削除)のときは、公開範囲によらず反応した相手と、編集で本文から外したメンションの相手
+# (過去の版でメンションした相手)にも届け、凍結したアカウントも外さない。消したはずの投稿が、相手のサーバに
+# 残らないようにする(Mastodonは外したメンションを通知しないメンションとして残し、削除も届ける)。
+# unmentioned_actor_ids(その編集で本文から外したメンションの相手)には、公開・未収載の投稿なら、その編集の
+# Updateも届ける。相手のサーバには写しがあり、届かなければメンションしたままの古い内容が残る。
+# フォロワー限定・DMでは、外した相手に新しい内容を届けない。その後の編集も届けない(Mastodonは届ける)
 class StatusReachFinder
-  def initialize(status, unsafe: false)
+  def initialize(status, unsafe: false, unmentioned_actor_ids: [])
     @status = status
     @unsafe = unsafe
+    @unmentioned_actor_ids = unmentioned_actor_ids
   end
 
   def inboxes
@@ -28,6 +33,8 @@ class StatusReachFinder
   def reached_actor_ids
     actor_ids = [replied_to_actor_id] + quoted_actor_ids + mentioned_actor_ids
     actor_ids += interacting_actor_ids if distributable? || @unsafe
+    actor_ids += formerly_mentioned_actor_ids if @unsafe
+    actor_ids += @unmentioned_actor_ids if distributable?
     actor_ids.compact.uniq
   end
 
@@ -43,6 +50,12 @@ class StatusReachFinder
 
   def mentioned_actor_ids
     @status.mentions.pluck(:actor_id)
+  end
+
+  # 編集で本文から外したメンションの相手。編集の前の版(status_edits)の本文にある、メンションのリンクの相手
+  def formerly_mentioned_actor_ids
+    urls = @status.status_edits.pluck(:content).flat_map { |html| ActivityPubContentProcessor.mention_link_urls(html) }
+    urls.empty? ? [] : Actor.where(ap_id: urls.uniq).pluck(:id)
   end
 
   # ブースト・お気に入り・引用・返信した相手。投稿を見られる範囲の外から反応されることもあるので、

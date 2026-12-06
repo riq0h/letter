@@ -343,6 +343,7 @@ class ActivityPubObject < ApplicationRecord
   # 途中で失敗したら何も残さない(MastodonのUpdateStatusServiceと同じ)。
   # 相手サーバへの配送とストリーミングは、確定してから行う
   def perform_edit!(params)
+    mentioned_before = mentions.pluck(:actor_id)
     retries = 0
     begin
       update_activity = nil
@@ -361,7 +362,7 @@ class ActivityPubObject < ApplicationRecord
     end
     return false unless edited
 
-    queue_activity_delivery(update_activity) if update_activity
+    deliver_edit(update_activity, mentioned_before) if update_activity
     StreamingEvent.publish_status_update(self)
 
     true
@@ -750,6 +751,21 @@ class ActivityPubObject < ApplicationRecord
   # ActivityPub配信をキューする
   def queue_activity_delivery(activity)
     enqueue_send_activity(activity, distribution_inboxes)
+  end
+
+  # 編集を伝えるUpdateを配送する。編集で本文から外したメンションの相手にも、公開・未収載の投稿なら
+  # この編集のUpdateだけは届ける(StatusReachFinder)
+  def deliver_edit(activity, mentioned_before)
+    unmentioned_actor_ids = unmentioned_reachable_actor_ids(mentioned_before - mentions.pluck(:actor_id))
+    enqueue_send_activity(activity, StatusReachFinder.new(self, unmentioned_actor_ids: unmentioned_actor_ids).inboxes)
+  end
+
+  # 外したメンションの相手のうち、Updateを届けてよい相手。ブロックした相手とドメインブロックしたサーバの相手は除く
+  # (MastodonのProcessMentionsServiceは、ブロックした相手へのメンションを消し、その相手には届けない)
+  def unmentioned_reachable_actor_ids(actor_ids)
+    return [] if actor_ids.empty?
+
+    Actor.where(id: actor_ids).reject { |target| actor.blocking?(target) || actor.domain_blocking?(target.domain) }.map(&:id)
   end
 
   # 投稿の活動(Create/Update/Delete)を届ける宛先

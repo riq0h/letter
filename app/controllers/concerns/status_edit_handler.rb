@@ -56,23 +56,6 @@ module StatusEditHandler
     }
   end
 
-  def process_mentions_and_tags_for_edit(edit_params)
-    return unless edit_params[:content]
-
-    content = edit_params[:content]
-    parsed_content = Content.new_from_text(content)
-
-    # メンションの処理
-    if parsed_content.mentions?
-      # parsed_content.mentionsはハッシュの配列なのでpluckは使用できない
-      mentions = parsed_content.mentions.map { |m| m[:username] }.uniq # rubocop:disable Rails/Pluck
-      edit_params[:mentions] = mentions
-    end
-
-    # ハッシュタグの処理
-    edit_params[:tags] = parsed_content.hashtags if parsed_content.hashtags?
-  end
-
   def build_current_version
     {
       account: serialized_account(@status.actor),

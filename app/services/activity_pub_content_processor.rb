@@ -24,6 +24,21 @@ class ActivityPubContentProcessor
     text.gsub(TextLinkingHelper::URL_PATTERN, ' ').scan(MENTION_HANDLE_PATTERN)
   end
 
+  # HTMLの本文にあるメンションのリンク(class に mention があり、hashtag が無い <a>)のリンク先。
+  # 自分の投稿では、リンク先はメンションした相手の ap_id
+  def self.mention_link_urls(html)
+    return [] unless html.to_s.include?('mention') && html.include?('<') && html.include?('>')
+
+    urls = Nokogiri::HTML5.fragment(html).css('a[href]').filter_map do |link|
+      classes = link['class'].to_s.split
+      link['href'] if classes.include?('mention') && classes.exclude?('hashtag')
+    end
+    urls.uniq
+  rescue ArgumentError
+    # 入れ子が深すぎるなど解析できないHTMLは、リンクにもしないので、リンクからは探さない
+    []
+  end
+
   def display_content
     return content_plaintext if content.blank?
     return content_plaintext unless sensitive?
@@ -39,13 +54,14 @@ class ActivityPubContentProcessor
   end
 
   # 自分の投稿の本文から、メンション・ハッシュタグを記録し、リンクにして保存する。
+  # 記録は本文から作り直し、編集で本文から消えたメンション・ハッシュタグは外す(MastodonのUpdateStatusServiceが
+  # ProcessMentionsService・ProcessHashtagsServiceを呼び直すのと同じ)。
   # 他サーバの投稿には使わない(本文は届いたまま保存し、メンション・タグは tag から記録する)
   def process_text_content
+    sync_mentions
+    sync_hashtags
     return if content.blank?
 
-    # テキスト内容の処理を実行
-    extract_mentions
-    extract_hashtags
     process_links
 
     wrapped_content = linked_content
@@ -129,20 +145,50 @@ class ActivityPubContentProcessor
 
   delegate :content, :summary, :sensitive?, to: :object
 
-  def extract_mentions
-    self.class.mention_handles(content).each { |username, domain| create_mention(username, domain) }
+  # 本文のメンションを記録し、本文に無いメンションを外す。外した相手は、APIの mentions にも、
+  # 配信する文書の tag・宛先にも出ない(Mastodonは外したメンションを通知しないメンションとして残すが、
+  # letterにはその区別が無いので記録を消す)
+  def sync_mentions
+    targets = mentioned_in_content.uniq.reject { |target_actor| unmentionable?(target_actor) }
+    object.mentions.where.not(actor_id: targets.map(&:id)).delete_all
+    targets.each { |target_actor| create_mention(target_actor) }
+    # 読み込み済みの関連を捨てる。編集の後の配送先や応答に、外したメンションが残らないようにする
+    object.mentions.reset
+    object.mentioned_actors.reset
+  end
+
+  # 本文が指すメンションの相手。@username@domain の表記の相手と、本文にすでにあるメンションのリンクの相手
+  # (リンクにした後の本文を処理し直しても、メンションが外れないように)
+  def mentioned_in_content
+    self.class.mention_handles(content).filter_map { |username, domain| find_actor(username, domain) } + linked_mention_actors
+  end
+
+  # 本文にあるメンションのリンクの、リンク先のアカウント
+  def linked_mention_actors
+    urls = self.class.mention_link_urls(content)
+    urls.empty? ? [] : Actor.where(ap_id: urls).to_a
+  end
+
+  # 本文のハッシュタグを記録し、本文に無いハッシュタグを外す(MastodonのProcessHashtagsServiceと同じ)。
+  # 外したタグは、タグのタイムラインにも、配信する文書の tag にも出ない
+  def sync_hashtags
+    tags = hashtag_names.filter_map { |tag_name| Tag.find_or_create_by_display_name(tag_name) }.uniq
+    # タグの使用数を減らすため、1件ずつ消す(ObjectTagのafter_destroy)
+    object.object_tags.where.not(tag_id: tags.map(&:id)).destroy_all
+    tags.each { |tag| object.object_tags.find_or_create_by(tag: tag) }
+    object.object_tags.reset
+    object.tags.reset
   end
 
   # リンクにするのと同じ形にした本文から探す。付けるタグとリンクが食い違わないようにする
-  def extract_hashtags
-    return unless content.match?(/[#＃]/)
+  def hashtag_names
+    return [] unless content.to_s.match?(/[#＃]/)
 
-    tag_names = if html_content?
-                  HashtagExtractor.extract_hashtags_from_html(normalized_html_content)
-                else
-                  HashtagExtractor.extract_hashtags(strip_tags_to_plain_text(content))
-                end
-    tag_names.each { |tag_name| create_hashtag(tag_name) }
+    if html_content?
+      HashtagExtractor.extract_hashtags_from_html(normalized_html_content)
+    else
+      HashtagExtractor.extract_hashtags(strip_tags_to_plain_text(content))
+    end
   end
 
   def html_content?
@@ -157,12 +203,7 @@ class ActivityPubContentProcessor
     LinkPreviewScheduler.schedule(object)
   end
 
-  def create_mention(username, domain)
-    target_actor = find_actor(username, domain)
-    return unless target_actor
-    return if unmentionable?(target_actor)
-
-    # 重複を防ぐためにトランザクション内で処理
+  def create_mention(target_actor)
     object.mentions.find_or_create_by(actor: target_actor)
   rescue ActiveRecord::RecordNotUnique
     # UNIQUE制約違反の場合は既存のレコードを返す
@@ -177,14 +218,6 @@ class ActivityPubContentProcessor
 
     author = object.actor
     target_actor.suspended? || author.blocking?(target_actor) || author.domain_blocking?(target_actor.domain)
-  end
-
-  def create_hashtag(tag_name)
-    # ハッシュタグ作成処理
-    tag = Tag.find_or_create_by_display_name(tag_name)
-    return unless tag
-
-    object.object_tags.find_or_create_by(tag: tag)
   end
 
   # 保存の前に取りに行ったアカウント(MentionAccountResolver)があれば、それを使う

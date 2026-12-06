@@ -301,10 +301,8 @@ module Api
         resolve_unknown_mentions(edit_params[:content]) if edit_params.key?(:content)
 
         if @status.perform_edit!(edit_params)
-          # メンションやタグの再処理
-          process_mentions_and_tags_for_edit(edit_params) if edit_params[:content]
-
-          render json: serialized_status(@status)
+          # 編集の後の投稿を返す(Mastodonと同じ)。先に読み込んだタグ・メンション・投票は古いので、読み直す
+          render json: serialized_status(@status.reload)
         else
           render_validation_error(@status)
         end

@@ -98,6 +98,25 @@ RSpec.describe StatusReachFinder do
     expect(inboxes(status, unsafe: true)).to eq(['https://followers.example/inbox'])
   end
 
+  it 'reaches the accounts that an edit stopped mentioning, only for a public or unlisted post' do
+    unlisted = own_post(visibility: 'unlisted')
+    followers_only = own_post(visibility: 'private')
+
+    expect(described_class.new(unlisted, unmentioned_actor_ids: [stranger.id]).inboxes)
+      .to contain_exactly('https://followers.example/inbox', stranger.inbox_url)
+    expect(described_class.new(followers_only, unmentioned_actor_ids: [stranger.id]).inboxes)
+      .to contain_exactly('https://followers.example/inbox')
+  end
+
+  it 'reaches the accounts that an earlier version of the post mentioned, only for its deletion' do
+    status = own_post(visibility: 'direct', content: '<p>Hi</p>')
+    create(:status_edit, object: status,
+                         content: %(<p><a href="#{stranger.ap_id}" class="h-card u-url mention"><span class="p-nickname">@ren</span></a> Hi</p>))
+
+    expect(inboxes(status)).to be_empty
+    expect(inboxes(status, unsafe: true)).to eq([stranger.inbox_url])
+  end
+
   it 'gives the reach to the edit and the creation of the post' do
     parent = remote_post(stranger)
     booster = remote_actor('aoi', 'boost.example')
