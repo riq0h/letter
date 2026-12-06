@@ -37,8 +37,9 @@
              quote: post.quoted? && !reblog %>
 
   <!-- 共通本文 -->
-  <%= render 'shared/post_card_content', 
-             content: display_content %>
+  <%= render 'shared/post_card_content',
+             content: display_content,
+             domain: post.actor&.domain %>
 
   <!-- 引用元(引用元を表示するので、リンクプレビューは出さない) -->
   <% if post.quoted? %>

@@ -28,17 +28,17 @@
         <div class="p-3">
           <% if link_preview.site_name.present? %>
             <div class="text-xs text-gray-500 mb-1">
-              <%= CGI.escapeHTML(link_preview.site_name) %>
+              <%= link_preview.site_name %>
             </div>
           <% end %>
           
           <div class="text-sm font-medium text-gray-900 line-clamp-2 mb-1">
-            <%= CGI.escapeHTML(link_preview.title) %>
+            <%= link_preview.title %>
           </div>
           
           <% if link_preview.description.present? %>
             <div class="text-xs text-gray-600 line-clamp-2">
-              <%= CGI.escapeHTML(truncate(link_preview.description, length: 120)) %>
+              <%= truncate(link_preview.description, length: 120) %>
             </div>
           <% end %>
           

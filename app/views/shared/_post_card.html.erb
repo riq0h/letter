@@ -25,7 +25,8 @@
         <div>
           <!-- ユーザ名 -->
           <div class="text-base text-gray-900" style="font-weight: 300;">
-            <%= link_to profile_path(post.actor.username), 
+            <%# 他サーバのアカウントと投稿は、相手のサーバのページを開く(このサーバのページは自分の投稿だけ) %>
+            <%= link_to quoted_actor_url(post.actor),
                         class: "hover:text-gray-600 transition-colors",
                         data: { turbo_frame: "_top" } do %>
               <%= display_name_for_frontend(post.actor.display_name.presence || post.actor.username, domain: post.actor.domain).html_safe %>
@@ -47,7 +48,7 @@
         <% if post.quoted? %>
           <span class="mr-2">引用</span>
         <% end %>
-        <%= link_to post_html_path(post.actor.username, post.id), 
+        <%= link_to quoted_post_url(post),
                     class: "hover:text-gray-700 transition-colors",
                     data: { turbo_frame: "_top" } do %>
           <time datetime="<%= post.published_at.iso8601 %>" title="<%= l(post.published_at, format: :long) %>">
