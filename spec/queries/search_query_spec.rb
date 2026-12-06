@@ -167,38 +167,17 @@ RSpec.describe SearchQuery do
     end
   end
 
-  describe '#build_japanese_friendly_fts_query (trigram)' do
+  describe '#fts_match_expression (trigram)' do
     it 'wraps a single word as a quoted substring without a prefix operator' do
-      q = described_class.new(query: 'クラッチ')
-      expect(q.send(:build_japanese_friendly_fts_query)).to eq('"クラッチ"')
+      expect(query.send(:fts_match_expression, ['クラッチ'])).to eq('"クラッチ"')
     end
 
     it 'joins multiple words with AND as quoted substrings' do
-      q = described_class.new(query: 'クラッチ バッグ')
-      expect(q.send(:build_japanese_friendly_fts_query)).to eq('"クラッチ" AND "バッグ"')
-    end
-  end
-
-  describe '#trigram_indexable?' do
-    it 'is true when a word has 3 or more characters' do
-      expect(described_class.new(query: 'バッグ').send(:trigram_indexable?)).to be true
+      expect(query.send(:fts_match_expression, %w[クラッチ バッグ])).to eq('"クラッチ" AND "バッグ"')
     end
 
-    it 'is false when all words are shorter than 3 characters' do
-      expect(described_class.new(query: '不便').send(:trigram_indexable?)).to be false
-    end
-  end
-
-  describe '#contains_special_characters?' do
-    let(:special_char_query) { described_class.new(query: 'test@example.com') }
-    let(:normal_query) { described_class.new(query: 'test query') }
-
-    it 'returns true with special characters' do
-      expect(special_char_query.send(:contains_special_characters?)).to be true
-    end
-
-    it 'returns false without special characters' do
-      expect(normal_query.send(:contains_special_characters?)).to be false
+    it 'doubles a quotation mark inside a word' do
+      expect(query.send(:fts_match_expression, ['a"b"c'])).to eq('"a""b""c"')
     end
   end
 end

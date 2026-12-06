@@ -3,6 +3,9 @@
 class SearchQuery
   include SearchOperators
 
+  # trigramの索引に載る語の最短の長さ(これより短い語は MATCH で1件も一致しない)
+  TRIGRAM_MIN_LENGTH = 3
+
   attr_accessor :query, :since_time, :until_time, :limit, :offset, :current_user
 
   def initialize(attributes = {})
@@ -75,31 +78,17 @@ class SearchQuery
   private
 
   def search_with_time_range
-    object_ids = matching_object_ids_with_time_range
-    return [] if object_ids.empty?
+    since_id = since_time.present? ? time_to_snowflake_id(since_time) : nil
+    until_id = until_time.present? ? time_to_snowflake_id(until_time) : nil
 
-    ActivityPubObject.where(id: object_ids)
-                     .includes(:actor, :media_attachments, :tags, :poll, mentions: :actor)
-                     .order('objects.id DESC')
+    load_posts(matching_object_ids(since_id: since_id, until_id: until_id))
   end
 
   def search_full_text_only
-    # 特殊文字を含む、または全語が3文字未満（trigramで索引不可）ならLIKE検索へ。
-    # trigramは3文字単位の索引なので、2文字以下はMATCHできずLIKEで拾う
-    if contains_special_characters? || !trigram_indexable?
-      execute_like_search
-    else
-      execute_fts5_search
-    end
+    load_posts(matching_object_ids)
   end
 
-  # trigramは3文字以上の語でないと索引一致しない
-  def trigram_indexable?
-    query.to_s.split(/\s+/).any? { |word| word.length >= 3 }
-  end
-
-  def execute_fts5_search
-    object_ids = matching_object_ids
+  def load_posts(object_ids)
     return [] if object_ids.empty?
 
     ActivityPubObject.where(id: object_ids)
@@ -107,134 +96,100 @@ class SearchQuery
                      .order('objects.id DESC')
   end
 
-  def execute_like_search
-    object_ids = try_like_search
-    return [] if object_ids.empty?
+  # 検索語を空白(全角スペースを含む)で区切り、すべての語を含む投稿のidを新しい順に返す。
+  # 3文字以上の語は trigram の全文検索索引で探し、3文字未満の語は索引に載らないので、
+  # 本文の部分一致(LIKE)を同じSQLの条件に足す。3文字以上の語が無ければ、部分一致だけで探す
+  def matching_object_ids(since_id: nil, until_id: nil)
+    terms = search_terms
+    return [] if terms.empty?
 
-    ActivityPubObject.where(id: object_ids)
-                     .includes(:actor, :media_attachments, :tags, :poll, mentions: :actor)
-                     .order('objects.id DESC')
-  end
-
-  def matching_object_ids
-    fts_results = try_fts5_search
-    return fts_results if fts_results.any?
-
-    try_like_search
-  end
-
-  def matching_object_ids_with_time_range
-    return [] unless fts5_table?
-
-    since_id = since_time.present? ? time_to_snowflake_id(since_time) : nil
-    until_id = until_time.present? ? time_to_snowflake_id(until_time) : nil
-    fts_query = build_japanese_friendly_fts_query
-
-    sql = build_time_range_sql(since_id, until_id)
-    params = build_time_range_params(sql, fts_query, since_id, until_id)
-
-    results = ActiveRecord::Base.connection.execute(
-      ActiveRecord::Base.sanitize_sql(params)
-    )
-
-    results.pluck('object_id')
-  end
-
-  def build_time_range_sql(since_id, until_id)
-    base_sql = <<~SQL.squish
-      SELECT fts.object_id
-      FROM post_search_fts fts
-      INNER JOIN objects o ON fts.object_id = o.id
-      INNER JOIN actors a ON o.actor_id = a.id
-      WHERE fts.content_plaintext MATCH ?
-    SQL
-
-    if since_id && until_id
-      "#{base_sql} AND fts.object_id BETWEEN ? AND ? AND a.local = 1 ORDER BY fts.object_id DESC LIMIT ? OFFSET ?"
-    elsif since_id
-      "#{base_sql} AND fts.object_id >= ? AND a.local = 1 ORDER BY fts.object_id DESC LIMIT ? OFFSET ?"
-    elsif until_id
-      "#{base_sql} AND fts.object_id <= ? AND a.local = 1 ORDER BY fts.object_id DESC LIMIT ? OFFSET ?"
-    else
-      "#{base_sql} AND a.local = 1 ORDER BY fts.object_id DESC LIMIT ? OFFSET ?"
+    indexed, short = terms.partition { |term| term.length >= TRIGRAM_MIN_LENGTH }
+    if indexed.any? && fts5_table?
+      begin
+        return execute_id_query(fts_sql(indexed, short, since_id, until_id))
+      rescue ActiveRecord::StatementInvalid, SQLite3::SQLException => e
+        Rails.logger.warn "FTS5 search failed: #{e.message}"
+      end
     end
-  end
 
-  def build_time_range_params(sql, fts_query, since_id, until_id)
-    if since_id && until_id
-      [sql, fts_query, since_id, until_id, limit, offset]
-    elsif since_id
-      [sql, fts_query, since_id, limit, offset]
-    elsif until_id
-      [sql, fts_query, until_id, limit, offset]
-    else
-      [sql, fts_query, limit, offset]
-    end
-  end
-
-  def try_fts5_search
-    return [] unless fts5_table?
-
-    fts_query = build_japanese_friendly_fts_query
-
-    sql = <<~SQL.squish
-      SELECT fts.object_id
-      FROM post_search_fts fts
-      INNER JOIN objects o ON fts.object_id = o.id
-      INNER JOIN actors a ON o.actor_id = a.id
-      WHERE fts.content_plaintext MATCH ?
-        AND a.local = 1
-      ORDER BY fts.object_id DESC
-      LIMIT ? OFFSET ?
-    SQL
-
-    results = ActiveRecord::Base.connection.execute(
-      ActiveRecord::Base.sanitize_sql([sql, fts_query, limit, offset])
-    )
-
-    results.pluck('object_id')
-  rescue SQLite3::SQLException => e
-    Rails.logger.warn "FTS5 search failed: #{e.message}"
+    execute_id_query(like_sql(terms, since_id, until_id))
+  rescue ActiveRecord::StatementInvalid, SQLite3::SQLException => e
+    Rails.logger.warn "Like search failed: #{e.message}"
     []
   end
 
-  def try_like_search
+  def search_terms
+    query.to_s.split(/[[:space:]]+/).compact_blank.uniq
+  end
+
+  def execute_id_query(sql_with_binds)
+    ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql(sql_with_binds)).pluck('object_id')
+  end
+
+  def fts_sql(indexed, short, since_id, until_id)
+    conditions = ['fts.content_plaintext MATCH ?']
+    binds = [fts_match_expression(indexed)]
+    add_like_conditions(conditions, binds, short)
+    add_id_range(conditions, binds, since_id, until_id)
+
+    sql = <<~SQL.squish
+      SELECT lps.object_id
+      FROM post_search_fts fts
+      INNER JOIN post_search lps ON lps.rowid = fts.rowid
+      INNER JOIN objects o ON lps.object_id = o.id
+      INNER JOIN actors a ON o.actor_id = a.id
+      WHERE #{conditions.join(' AND ')}
+        AND a.local = 1
+      ORDER BY lps.object_id DESC
+      LIMIT ? OFFSET ?
+    SQL
+    [sql, *binds, limit, offset]
+  end
+
+  def like_sql(terms, since_id, until_id)
+    conditions = []
+    binds = []
+    add_like_conditions(conditions, binds, terms)
+    add_id_range(conditions, binds, since_id, until_id)
+
     sql = <<~SQL.squish
       SELECT lps.object_id
       FROM post_search lps
       INNER JOIN objects o ON lps.object_id = o.id
       INNER JOIN actors a ON o.actor_id = a.id
-      WHERE lps.content_plaintext LIKE ? ESCAPE '\\'
+      WHERE #{conditions.join(' AND ')}
         AND a.local = 1
       ORDER BY lps.object_id DESC
       LIMIT ? OFFSET ?
     SQL
-
-    like_query = "%#{ActiveRecord::Base.sanitize_sql_like(query)}%"
-    results = ActiveRecord::Base.connection.execute(
-      ActiveRecord::Base.sanitize_sql([sql, like_query, limit, offset])
-    )
-
-    results.pluck('object_id')
-  rescue SQLite3::SQLException => e
-    Rails.logger.warn "Like search failed: #{e.message}"
-    []
+    [sql, *binds, limit, offset]
   end
 
-  # trigramトークナイザ向けのFTS5クエリを構築する。
-  # 各語を引用符で囲んだフレーズ（=連続部分文字列）にしてANDで結合する。
-  # trigramは言語を問わず3文字単位で索引するため、日本語の連続文字列の途中でも
-  # ヒットする（例:「クラッチバッグ」中の「バッグ」）。前方一致(*)や日本語/英語の
-  # 分岐は不要になった。3文字未満の語はtrigram側で空になり、呼び出し側のLIKEが拾う。
-  def build_japanese_friendly_fts_query
-    escaped_query = query.gsub('"', '""')
-    keywords = escaped_query.split(/\s+/).compact_blank
-    keywords.map { |word| "\"#{word}\"" }.join(' AND ')
+  def add_like_conditions(conditions, binds, terms)
+    terms.each do |term|
+      conditions << "lps.content_plaintext LIKE ? ESCAPE '\\'"
+      binds << "%#{ActiveRecord::Base.sanitize_sql_like(term)}%"
+    end
   end
 
-  def contains_special_characters?
-    special_chars = ['@', '"', '^', '*', '(', ')', '[', ']', '{', '}', '\\', '.', ':', '-', '+', '~', 'AND', 'OR', 'NOT', 'NEAR']
-    special_chars.any? { |char| query.include?(char) }
+  def add_id_range(conditions, binds, since_id, until_id)
+    if since_id
+      conditions << 'lps.object_id >= ?'
+      binds << since_id
+    end
+    return unless until_id
+
+    conditions << 'lps.object_id <= ?'
+    binds << until_id
+  end
+
+  # trigramトークナイザ向けのFTS5の検索式。
+  # 各語を引用符で囲んだフレーズ(=連続した部分文字列)にしてANDでつなぐ。
+  # 引用符の中では「.」「-」「:」やAND・ORなどもただの文字として扱われる。
+  # trigramは言語を問わず3文字単位で索引するので、日本語の連続した文字列の途中でも一致する
+  # (例:「クラッチバッグ」の中の「バッグ」)
+  def fts_match_expression(terms)
+    terms.map { |term| "\"#{term.gsub('"', '""')}\"" }.join(' AND ')
   end
 
   def fts5_table?
