@@ -4,6 +4,11 @@ class ApplicationJob < ActiveJob::Base
   # 一過性のSQLiteロック競合を各ジョブ内でその場リトライできるようにする
   include DatabaseLockRetryable
 
+  # トランザクションの中で積まれたジョブは、確定してから積み、巻き戻したときは積まない。
+  # ジョブの表は別のデータベース(queue)にあって、積んだ時点で確定する。確定前のトランザクションの中で
+  # 積むと、ワーカーが先に取り出し、まだ見えない記録を読めずにジョブを捨てる(ActiveJob::DeserializationError)
+  self.enqueue_after_transaction_commit = true
+
   # デッドロックが発生したジョブを自動的に再試行
   retry_on ActiveRecord::Deadlocked, wait: 1.minute, attempts: 3
 

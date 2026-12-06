@@ -4,8 +4,6 @@
 # RemoteQuoteRecorderが、投稿を取り込んだときに積む。取得できなければ、何もしない
 class FetchQuotedObjectJob < ApplicationJob
   queue_as :pull
-  # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
-  self.enqueue_after_transaction_commit = true
 
   # 同じサーバの投稿は、1つずつ取りに行く。応答の遅いサーバへの取得が重なっても、順番を待つジョブは
   # ワーカーを使わない(solid_queue の blocked)

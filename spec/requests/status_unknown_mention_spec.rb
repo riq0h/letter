@@ -37,7 +37,7 @@ RSpec.describe 'Mentioning an account this server does not know yet', type: :req
     ActivityPubObject.find(response.parsed_body['id'])
   end
 
-  # 投稿のCreate・Updateを届ける宛先(テストでは外側のトランザクションが確定しないので、配送のジョブは積まれない)
+  # 投稿のCreate・Updateを届ける宛先
   def delivery_inboxes(status)
     status.send(:distribution_inboxes)
   end

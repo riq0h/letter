@@ -18,7 +18,7 @@ RSpec.describe 'Editing the hashtags and mentions of a status', type: :request d
   let(:deliveries) { [] }
 
   before do
-    # 配送は保存の確定の後に積む。テストでは外側のトランザクションが確定しないので、積む前に受け取る
+    # 配送する活動と宛先を、ジョブに積む前に受け取る
     allow_any_instance_of(ActivityPubObject).to receive(:enqueue_send_activity) do |_status, activity, inboxes|
       deliveries << [activity, inboxes]
     end

@@ -6,8 +6,6 @@ class RemoteMediaDownloadJob < ApplicationJob
   include SsrfProtection
 
   queue_as :media
-  # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
-  self.enqueue_after_transaction_commit = true
   # 同じメディアのジョブが重なると、同じファイルを2回取り込んで添付が2つできるので、1本ずつ流す
   limits_concurrency to: 1, key: ->(media_attachment_id) { media_attachment_id }, duration: 1.hour
 
