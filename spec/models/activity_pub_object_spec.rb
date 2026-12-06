@@ -575,8 +575,7 @@ RSpec.describe ActivityPubObject, type: :model do
 
         result = object.build_activitypub_content
 
-        # 実際の出力に合わせて期待値を調整（!も含まれたURLになる）
-        expect(result).to include('href="https://example.com!')
+        expect(result).to include('href="https://example.com"')
         expect(result).to include('example.com')
         expect(result).to include('Check out')
       end
@@ -674,57 +673,32 @@ RSpec.describe ActivityPubObject, type: :model do
         expect(activity.activity_type).to eq('Update')
         expect(activity.actor_id).to eq(object.actor.id)
       end
-
-      it 'creates Update activity even for remote objects' do
-        remote_actor = create(:actor, :remote)
-        object = create(:activity_pub_object, local: false, actor: remote_actor, ap_id: 'https://remote.example.com/objects/456')
-
-        expect do
-          object.send(:create_update_activity)
-        end.to change(Activity, :count).by(1)
-
-        activity = Activity.last
-        expect(activity.activity_type).to eq('Update')
-        expect(activity.actor).to eq(remote_actor)
-      end
     end
 
-    describe '#queue_activity_delivery' do
-      it 'queues activity for delivery when local object and activity provided' do
-        object = create(:activity_pub_object, local: true)
-        activity_data = { 'type' => 'Create', 'object' => object.to_activitypub }
+    describe 'delivery of a new post' do
+      include ActiveJob::TestHelper
 
-        # ActivityPubDeliveryWorkerが存在しない場合は何もしない
-        expect do
-          object.send(:queue_activity_delivery, activity_data)
-        end.not_to raise_error
+      let(:author) { create(:actor, local: true) }
+      let(:follower) { create(:actor, :remote) }
+
+      before { create(:follow, :accepted, actor: follower, target_actor: author) }
+
+      def queued_deliveries
+        enqueued_jobs.select { |job| job[:job] == SendActivityJob }.map { |job| [Activity.find(job[:args].first), job[:args].second] }
       end
 
-      it 'does not queue delivery for remote objects' do
-        remote_actor = create(:actor, :remote)
-        object = create(:activity_pub_object, local: false, actor: remote_actor, ap_id: 'https://remote.example.com/objects/789')
-        activity_data = { 'type' => 'Create' }
+      it 'queues the Create of a post of this server for the inboxes of its followers' do
+        status = create(:activity_pub_object, actor: author)
 
-        # リモートオブジェクトは配信しない
-        expect do
-          object.send(:queue_activity_delivery, activity_data)
-        end.not_to raise_error
+        activity, inboxes = queued_deliveries.sole
+        expect(activity).to have_attributes(activity_type: 'Create', object_ap_id: status.ap_id, actor: author)
+        expect(inboxes).to eq([follower.inbox_url])
       end
 
-      it 'handles nil activity gracefully' do
-        object = create(:activity_pub_object, local: true)
+      it 'queues nothing for a post taken in from another server' do
+        create(:activity_pub_object, :remote, actor: follower)
 
-        expect do
-          object.send(:queue_activity_delivery, nil)
-        end.not_to raise_error
-      end
-
-      it 'handles empty activity gracefully' do
-        object = create(:activity_pub_object, local: true)
-
-        expect do
-          object.send(:queue_activity_delivery, {})
-        end.not_to raise_error
+        expect(queued_deliveries).to be_empty
       end
     end
   end

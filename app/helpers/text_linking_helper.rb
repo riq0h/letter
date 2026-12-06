@@ -2,8 +2,17 @@
 
 require 'English'
 module TextLinkingHelper
-  # 全角＜＞もURLの区切りとして扱う。www.で始まるURLも対象にする
-  URL_PATTERN = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
+  # URLに使える文字。全角＜＞もURLの区切りとして扱う。丸括弧は、URLの中で対になっているものだけを含める
+  # (Mastodon 4.5 までの twitter_regex.rb の valid_general_url_path_chars・valid_url_balanced_parens と同じ考え方)
+  URL_CHAR = %q([^\s<>＜＞"'()])
+  # URLの最後の文字にしないもの。URLに続けて書いた文の句読点や閉じ括弧を、リンクに含めない
+  # (Mastodon 4.5 までの valid_url_path_ending_chars と同じ考え方。日本語の「。」「、」なども加える)。URLの途中にあるものは含める
+  URL_LAST_CHAR = %q([^\s<>＜＞"'()!?*;:,.\[\]「」『』（）【】〔〕［］｛｝〈〉《》。、．，！？：；…])
+  # 対になった丸括弧。中の入れ子は1段まで
+  URL_PARENS = "\\(#{URL_CHAR}*(?:\\(#{URL_CHAR}*\\)#{URL_CHAR}*)*\\)".freeze
+  URL_REST = "(?:#{URL_CHAR}|#{URL_PARENS})*(?:#{URL_LAST_CHAR}|#{URL_PARENS})".freeze
+  # www.で始まるURLも対象にする
+  URL_PATTERN = /(https?:\/\/#{URL_REST}|www\.#{URL_REST})/
   # ASCIIの英数字・_ の直後(user@host の形)と、/ や = の直後(スキームの無いURLの途中など)の@は、
   # メンションの始まりにしない(MastodonのAccount::MENTION_REと同じ)。日本語などASCII以外の文字の直後は
   # メンションにする(日本語の文は空白を入れずに続けて書く。Mastodonは文字全般の直後を除く)
@@ -53,6 +62,13 @@ module TextLinkingHelper
     render_link_segments(link_segments(plain_text)).gsub("\n", '<br>')
   end
 
+  # タグを含まないテキストをエスケープし、URLだけをリンクにしたHTMLを返す。
+  # エスケープの前に区切るので、URLのすぐ後ろの引用符(&quot; になる)がリンクに混ざらない
+  def link_urls_in_plain_text(plain_text)
+    segments = split_link_segments([plain_text], URL_PATTERN) { |match| url_link_markup(ERB::Util.html_escape(match[0])) }
+    render_link_segments(segments).gsub("\n", '<br>')
+  end
+
   # 絵文字HTMLタグ (<img ... alt=":shortcode:" ...>) をショートコード形式 (:shortcode:) に変換
   def convert_emoji_html_to_shortcode(text)
     return text if text.blank?
@@ -61,7 +77,9 @@ module TextLinkingHelper
   end
 
   # リンク(<a>)か、リンクになっていない素のURL(ローカル投稿など)
-  LINK_OR_BARE_URL = /(<a\b[^>]*>.*?<\/a>)|(https?:\/\/[^\s<>＜＞"']+)/mi
+  LINK_OR_BARE_URL = /(<a\b[^>]*>.*?<\/a>)|(https?:\/\/#{URL_REST})/mi
+  # 最後の ; を欠いた文字実体(&quot・&#39 など)
+  HTML_ENTITY_STUB = /&(?:[a-z]+|#\d+|#x\h+)\z/i
   # 引用を理解しないサーバ向けに引用元を示す「RE: URL」の段落(Mastodon 4.5の quote-inline)。中のリンクは引用元なので、
   # リンクのプレビューにしない(引用と同じ投稿のカードが並ぶ)
   QUOTE_INLINE_BLOCK = /<(p|span)\b[^>]*\bclass="[^"]*\bquote-inline\b[^"]*"[^>]*>.*?<\/\1>/mi
@@ -76,7 +94,9 @@ module TextLinkingHelper
     return [] if content.blank?
 
     urls = content.gsub(QUOTE_INLINE_BLOCK, '').scan(LINK_OR_BARE_URL).filter_map do |link, bare_url|
-      link ? preview_link_target(link) : bare_url
+      # 本文はHTMLなので、URLのすぐ後ろの引用符などは &quot; と書かれている。最後の ; はURLに含めないので、
+      # 残った文字実体の切れ端(&quot)を落とす
+      link ? preview_link_target(link) : bare_url.sub(HTML_ENTITY_STUB, '')
     end
 
     # 本文はHTMLなので、URL中の & などは &amp; と書かれている。元の文字に戻してから使う
@@ -159,7 +179,7 @@ module TextLinkingHelper
   end
 
   def escape_and_format_text(text)
-    # 注意: <br>変換はURLリンク化の後に行う（apply_url_linksが<br>を跨いでマッチするのを防ぐため）
+    # <br>への変換はURLをリンクにした後に行う(URLの中に<br>が混ざらない)
     ERB::Util.html_escape(strip_tags_to_plain_text(text))
   end
 
@@ -285,12 +305,6 @@ module TextLinkingHelper
   def hashtag_link_markup(tag_name)
     tag_url = "#{Rails.application.config.activitypub.base_url}/tags/#{ERB::Util.url_encode(Tag.normalize(tag_name))}"
     %(<a href="#{tag_url}" class="mention hashtag" rel="tag">#<span>#{CGI.escapeHTML(tag_name)}</span></a>)
-  end
-
-  # エスケープ済みでタグを含まないテキスト専用。リンクにした結果へ重ねて使わない
-  # (属性値の中まで置き換えてしまう)。重ねる処理には link_plain_text を使う
-  def apply_url_links(text)
-    text.gsub(URL_PATTERN) { url_link_markup(::Regexp.last_match(1)) }
   end
 
   def build_mention_url(username, domain)

@@ -147,10 +147,8 @@ RSpec.describe AccountStatusesQuery do
     context 'when current_user is nil (unauthenticated)' do
       let(:current_user) { nil }
 
-      it 'only shows public statuses' do
-        result = query.call
-        expect(result).to include(public_status)
-        expect(result).not_to include(unlisted_status, private_status, direct_status)
+      it 'shows public and unlisted statuses, as Mastodon does' do
+        expect(query.call).to contain_exactly(public_status, unlisted_status)
       end
     end
 

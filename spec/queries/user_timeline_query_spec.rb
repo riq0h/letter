@@ -87,8 +87,8 @@ RSpec.describe UserTimelineQuery do
       result = query.apply(base_query)
 
       expect(result).to be_a(ActiveRecord::Relation)
-      expect { result.limit(1) }.not_to raise_error
-      expect { result.where(visibility: 'public') }.not_to raise_error
+      expect { result.limit(1).to_a }.not_to raise_error
+      expect { result.where(visibility: 'public').to_a }.not_to raise_error
     end
 
     it 'preserves original query structure' do
@@ -149,10 +149,10 @@ RSpec.describe UserTimelineQuery do
                                           .where(is_pinned_only: false)
                                           .order('objects.id DESC')
 
-        expect { query.apply(timeline_query) }.not_to raise_error
-
         result = query.apply(timeline_query)
+
         expect(result).to be_a(ActiveRecord::Relation)
+        expect { result.to_a }.not_to raise_error
       end
     end
   end

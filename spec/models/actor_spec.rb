@@ -314,17 +314,12 @@ RSpec.describe Actor, type: :model do
     let(:target_actor) { create(:actor, :remote) }
 
     describe '#unfollow!' do
-      it 'successfully calls ActorActivityDistributor to unfollow' do
-        expect do
-          actor.unfollow!(target_actor)
-        end.not_to raise_error
-      end
-    end
+      it 'ends the follow' do
+        create(:follow, :accepted, actor: actor, target_actor: target_actor)
 
-    describe '#should_distribute_profile_update?' do
-      it 'successfully calls ActorActivityDistributor for distribution check' do
-        result = actor.send(:should_distribute_profile_update?)
-        expect(result).to be_in([true, false])
+        actor.unfollow!(target_actor)
+
+        expect(Follow.exists?(actor: actor, target_actor: target_actor)).to be(false)
       end
     end
 

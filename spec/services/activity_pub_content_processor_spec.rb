@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe ActivityPubContentProcessor do
-  let(:actor) { create(:actor, :remote) }
+  let(:actor) { create(:actor, local: true, username: 'author') }
 
   describe '#sync_mentions' do
     it 'does not extract mentions from URLs inside anchor tags' do

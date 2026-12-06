@@ -193,7 +193,7 @@ RSpec.describe MediaAttachment, type: :model do
   end
 
   describe '#attached?' do
-    it 'returns true when file is attached (simulated)' do
+    it 'returns false when no file is attached' do
       expect(media_attachment.attached?).to be false
     end
   end

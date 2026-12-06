@@ -285,24 +285,5 @@ RSpec.describe TextLinkingHelper, type: :helper do
         expect(result).to eq("Line 1\nLine 2\nLine 3")
       end
     end
-
-    describe '#apply_url_links' do
-      it 'converts URLs to anchor tags' do
-        text = 'Visit https://example.com for info'
-        result = helper.send(:apply_url_links, text)
-
-        expect(result).to include('<a href="https://example.com"')
-        expect(result).to include('target="_blank"')
-        expect(result).to include('example.com</a>')
-      end
-
-      it 'handles multiple URLs' do
-        text = 'https://first.com and https://second.com'
-        result = helper.send(:apply_url_links, text)
-
-        expect(result).to include('href="https://first.com"')
-        expect(result).to include('href="https://second.com"')
-      end
-    end
   end
 end

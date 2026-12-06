@@ -157,25 +157,6 @@ RSpec.describe Activity, type: :model do
     end
   end
 
-  describe '#activitypub_url' do
-    context 'when activity is local' do
-      let(:activity) { create(:activity, local: true) }
-
-      it 'handles route URL generation' do
-        # activity_urlルートが存在しないためNoMethodErrorが発生することをテスト
-        expect { activity.activitypub_url }.to raise_error(NoMethodError)
-      end
-    end
-
-    context 'when activity is remote' do
-      let(:activity) { create(:activity, :remote) }
-
-      it 'returns ap_id' do
-        expect(activity.activitypub_url).to eq(activity.ap_id)
-      end
-    end
-  end
-
   describe '#processed?' do
     it 'returns true when processed is true' do
       activity = build(:activity, processed: true)

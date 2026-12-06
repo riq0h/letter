@@ -25,7 +25,7 @@ RSpec.describe MergedTimeline do
 
       merged = described_class.new([old_status, new_status], [reblog], 10)
 
-      # Sort is by sort_id (ID) descending; reblog sort_id = old_status.id
+      # Sort is by sort_id descending; the sort_id of a reblog comes from the time of the reblog
       # Reblogs don't remove the original status from the timeline
       expect(merged.items.first).to eq(new_status)
       expect(merged.items).to include(old_status)

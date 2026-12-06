@@ -108,7 +108,7 @@ RSpec.describe OutboxController, type: :controller do
         get :show, params: { username: actor.username, page: 'true', max_id: activities[2].id }
 
         json = parse_json
-        expect(json['orderedItems'].size).to be <= 2
+        expect(json['orderedItems'].size).to eq(2)
       end
 
       it 'does not include prev link on first page' do

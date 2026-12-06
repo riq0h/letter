@@ -31,8 +31,7 @@ RSpec.describe Api::V1::InstanceController, type: :controller do
 
       get :peers
 
-      json = response.parsed_body
-      expect(json).not_to include(nil)
+      expect(response.parsed_body).to eq([])
     end
   end
 

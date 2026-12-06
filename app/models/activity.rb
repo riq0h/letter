@@ -53,14 +53,6 @@ class Activity < ApplicationRecord
     nil
   end
 
-  def activitypub_url
-    if local?
-      Rails.application.routes.url_helpers.activity_url(id)
-    else
-      ap_id
-    end
-  end
-
   # === 処理メソッド ===
 
   def mark_as_processed!

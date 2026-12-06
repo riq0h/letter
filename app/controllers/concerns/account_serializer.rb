@@ -224,8 +224,7 @@ module AccountSerializer
     if text.include?('<') && text.include?('>')
       StrictHtmlSanitizer.sanitize(text)
     else
-      escaped_text = CGI.escapeHTML(text).gsub("\n", '<br>')
-      apply_url_links(escaped_text)
+      link_urls_in_plain_text(text)
     end
   end
 
@@ -281,6 +280,4 @@ module AccountSerializer
   end
 
   alias sanitize_field_name sanitize_plain_text
-
-  # apply_url_links メソッドは TextLinkingHelper から継承
 end

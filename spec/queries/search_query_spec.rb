@@ -3,6 +3,8 @@
 require 'rails_helper'
 
 RSpec.describe SearchQuery do
+  include ActiveSupport::Testing::TimeHelpers
+
   subject(:query) { described_class.new(attributes) }
 
   let(:attributes) { {} }
@@ -49,26 +51,27 @@ RSpec.describe SearchQuery do
     context 'when query is present' do
       let(:attributes) { { query: 'test content' } }
 
-      before do
-        create(:activity_pub_object, :note, actor: actor, content: 'test content')
-      end
+      let!(:matching) { create(:activity_pub_object, :note, actor: actor, content: 'test content') }
+
+      before { create(:activity_pub_object, :note, actor: actor, content: 'something else') }
 
       it 'returns matching posts' do
-        result = query.search
-        expect(result.to_a).to be_an(Array)
+        expect(query.search.to_a).to eq([matching])
       end
     end
 
     context 'with time range' do
       let(:attributes) { { query: 'test', since_time: 2.hours.ago, until_time: 1.hour.ago } }
 
+      let!(:in_range) { travel_to(90.minutes.ago) { create(:activity_pub_object, :note, actor: actor, content: 'test content') } }
+
       before do
-        create(:activity_pub_object, :note, actor: actor, content: 'test content')
+        travel_to(3.hours.ago) { create(:activity_pub_object, :note, actor: actor, content: 'test content, too early') }
+        create(:activity_pub_object, :note, actor: actor, content: 'test content, too late')
       end
 
       it 'searches within time range' do
-        result = query.search
-        expect(result.to_a).to be_an(Array)
+        expect(query.search.to_a).to eq([in_range])
       end
     end
   end
@@ -78,14 +81,11 @@ RSpec.describe SearchQuery do
 
     before do
       create(:activity_pub_object, :note, actor: actor, visibility: 'private')
-      create(:activity_pub_object, :note, actor: create(:actor, :remote), visibility: 'public')
+      create(:activity_pub_object, :note, :remote, actor: create(:actor, :remote), visibility: 'public')
     end
 
     it 'returns local public notes only' do
-      result = query.timeline
-      expect(result).to include(public_note)
-      # countには他のテストで作成されたpublicノートが含まれる可能性がある
-      expect(result.count).to be >= 1
+      expect(query.timeline).to contain_exactly(public_note)
     end
 
     context 'with pagination' do
@@ -136,11 +136,11 @@ RSpec.describe SearchQuery do
 
   describe '#posts_in_time_range' do
     it 'returns posts within time range' do
-      start_time = 2.hours.ago
-      end_time = 1.hour.ago
+      in_range = travel_to(90.minutes.ago) { create(:activity_pub_object, :note, actor: actor) }
+      travel_to(3.hours.ago) { create(:activity_pub_object, :note, actor: actor) }
+      create(:activity_pub_object, :note, actor: actor)
 
-      result = query.posts_in_time_range(start_time, end_time)
-      expect(result).to respond_to(:each)
+      expect(query.posts_in_time_range(2.hours.ago, 1.hour.ago)).to contain_exactly(in_range)
     end
   end
 
@@ -156,13 +156,16 @@ RSpec.describe SearchQuery do
     end
 
     context 'when query is present' do
+      let!(:matching) { create(:activity_pub_object, :note, actor: actor, content: 'search term') }
+
       before do
-        create(:activity_pub_object, :note, actor: actor, content: 'search term')
+        create(:activity_pub_object, :note, actor: actor, content: 'unrelated')
+        create(:activity_pub_object, :note, actor: create(:actor, local: true), content: 'search term of another account')
       end
 
       it 'searches for matching posts by actor' do
         result = query.user_posts_search(actor.id)
-        expect(result.to_a).to be_an(Array)
+        expect(result.to_a).to eq([matching])
       end
     end
   end

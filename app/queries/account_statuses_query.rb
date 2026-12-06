@@ -129,8 +129,8 @@ class AccountStatusesQuery
         %w[public unlisted]
       end
     else
-      # 未認証ユーザ：public のみ表示
-      %w[public]
+      # 未認証ユーザ：public, unlisted を表示(MastodonのAccountStatusesFilterの distributable_visibility と同じ)
+      %w[public unlisted]
     end
   end
 end
