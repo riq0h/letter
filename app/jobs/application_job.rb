@@ -9,8 +9,9 @@ class ApplicationJob < ActiveJob::Base
   # 積むと、ワーカーが先に取り出し、まだ見えない記録を読めずにジョブを捨てる(ActiveJob::DeserializationError)
   self.enqueue_after_transaction_commit = true
 
-  # デッドロックが発生したジョブを自動的に再試行
-  retry_on ActiveRecord::Deadlocked, wait: 1.minute, attempts: 3
+  # データベースのロックが空かずに失敗したジョブは、間を置いてやり直す。SQLiteのアダプタは、ロックの競合
+  # (database is locked)を ActiveRecord::StatementTimeout にする(ActiveRecord::Deadlocked は起きない)
+  retry_on ActiveRecord::StatementTimeout, wait: :polynomially_longer, attempts: 5
 
   # 基盤となるレコードが利用できない場合、ほとんどのジョブは無視しても安全
   discard_on ActiveJob::DeserializationError

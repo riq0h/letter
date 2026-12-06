@@ -7,6 +7,11 @@
 class ProcessQuoteRequestAnswerJob < ApplicationJob
   queue_as :default
 
+  # 承認の証明を取りに行けなかった(作者のサーバの一時的な不調)ときは、時間を置いて取り直す
+  retry_on ActivityPubHttpClient::TemporaryFailure, wait: :polynomially_longer, attempts: 8 do |job, error|
+    Rails.logger.warn "💬 Gave up verifying the quote approval for #{job.arguments.first}: #{error.message}"
+  end
+
   def perform(quote_post_id, answer, sender_id, authorization_uri = nil)
     quote_post = QuotePost.find_by(id: quote_post_id)
     return unless quote_post&.actor&.local?
@@ -35,7 +40,7 @@ class ProcessQuoteRequestAnswerJob < ApplicationJob
     author = quote_post.quoted_object.actor
     return false unless ActivityPubOrigin.same_host?(uri, author.ap_id)
 
-    json = ActivityPubHttpClient.fetch_verified(uri, signing_actor: quote_post.actor)
+    json = ActivityPubHttpClient.fetch_verified!(uri, signing_actor: quote_post.actor)
     json.is_a?(Hash) && json['type'] == 'QuoteAuthorization' &&
       ActivityPubOrigin.value_or_id(json['attributedTo']) == author.ap_id &&
       ActivityPubOrigin.value_or_id(json['interactingObject']) == quote_post.object.ap_id &&

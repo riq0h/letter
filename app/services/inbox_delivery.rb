@@ -8,6 +8,8 @@
 # - まとめて送るときは、応答しないサーバの待ち時間が積み上がらないよう、並べて送る
 # (MastodonのActivityPub::DeliveryWorker が宛先ごとに行うことと同じ)
 class InboxDelivery
+  include DatabaseLockRetryable
+
   # 同時に送る宛先の数
   CONCURRENCY = 8
 
@@ -28,7 +30,7 @@ class InboxDelivery
 
     result = ActivitySender.new.send_activity(activity: @payload, target_inbox: inbox_url, signing_actor: @signing_actor)
     record(domain, result)
-    RedeliverActivityJob.schedule(@payload, inbox_url, @signing_actor) if UnavailableServer.delivery_failure?(result)
+    schedule_redelivery(inbox_url) if UnavailableServer.delivery_failure?(result)
     result
   end
 
@@ -58,6 +60,15 @@ class InboxDelivery
     deliver(inbox_url)
   rescue StandardError => e
     Rails.logger.error "💥 Error sending #{@payload['type']} activity to #{inbox_url}: #{e.class}: #{e.message}"
+  end
+
+  # 届かなかった宛先の送り直しを予定に入れる。ロックの競合などで登録できなかった宛先は、warnに残して諦める
+  # (呼び出したジョブをやり直すと、届いた宛先にも送り直すことになるため)
+  def schedule_redelivery(inbox_url)
+    with_database_lock_retry { RedeliverActivityJob.schedule(@payload, inbox_url, @signing_actor) }
+  rescue StandardError => e
+    Rails.logger.warn "⚠️ Could not schedule redelivery of #{@payload['type']} #{@payload['id']} to #{inbox_url}: " \
+                      "#{e.class}: #{e.message}"
   end
 
   def domain_of(inbox_url)

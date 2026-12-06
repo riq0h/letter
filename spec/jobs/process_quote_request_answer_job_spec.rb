@@ -20,8 +20,8 @@ RSpec.describe ProcessQuoteRequestAnswerJob do
   end
 
   it 'records a verified approval and redistributes the post so others can show the quote' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).with(authorization_uri, signing_actor: me)
-                                                            .and_return(authorization)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!).with(authorization_uri, signing_actor: me)
+                                                             .and_return(authorization)
 
     expect { described_class.perform_now(quote_post.id, 'Accept', author.id, authorization_uri) }
       .to change { Activity.where(activity_type: 'Update', object_ap_id: my_post.ap_id).count }.by(1)
@@ -32,7 +32,7 @@ RSpec.describe ProcessQuoteRequestAnswerJob do
   end
 
   it 'ignores an approval that does not cover this quote' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!)
       .and_return(authorization(interacting: 'https://remote.example.com/statuses/other'))
 
     described_class.perform_now(quote_post.id, 'Accept', author.id, authorization_uri)
@@ -41,11 +41,11 @@ RSpec.describe ProcessQuoteRequestAnswerJob do
   end
 
   it 'ignores an approval hosted somewhere other than the author server' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!)
 
     described_class.perform_now(quote_post.id, 'Accept', author.id, 'https://elsewhere.example/approvals/1')
 
-    expect(ActivityPubHttpClient).not_to have_received(:fetch_verified)
+    expect(ActivityPubHttpClient).not_to have_received(:fetch_verified!)
     expect(quote_post.reload).not_to be_approved
   end
 

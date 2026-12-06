@@ -14,13 +14,18 @@ class FetchForwardedObjectJob < ApplicationJob
   limits_concurrency to: 1, key: ->(object_uri, *) { object_uri }, duration: 15.minutes
   # データベースのロックなどで取り込めなかったときは、時間を置いてやり直す
   retry_on CreateActivityOrganizer::RetryableFailure, wait: :polynomially_longer, attempts: 5
+  # 元のサーバが一時的に応答しなかったときは、間を置いて取り直す(ApplyForwardedChangeJobの確かめ直しと同じ間隔)。
+  # リレーから多くの投稿が届くので、回数は少なくする
+  retry_on ActivityPubHttpClient::TemporaryFailure, wait: 5.minutes, attempts: 3 do |job, error|
+    Rails.logger.warn "🔀 Gave up fetching forwarded object #{job.arguments.first}: #{error.message}"
+  end
 
   # delivered_to_id: 個人のinboxに届いたときの、そのinboxの持ち主のid
   def perform(object_uri, claimed_actor_uri, relay_id = nil, delivered_to_id = nil)
     return if ActivityPubObject.exists?(ap_id: object_uri)
     return if claimed_actor_uri && !ActivityPubOrigin.same_host?(object_uri, claimed_actor_uri)
 
-    object = ActivityPubHttpClient.fetch_verified(object_uri, signing_actor: Actor.find_by(local: true))
+    object = ActivityPubHttpClient.fetch_verified!(object_uri, signing_actor: Actor.find_by(local: true))
     return unless object.is_a?(Hash) && object['id'] == object_uri
 
     author_uri = ActivityPubOrigin.value_or_id(object['attributedTo'])

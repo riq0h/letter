@@ -6,6 +6,12 @@ class ActivityPubHttpClient
   include SsrfProtection
   include ActivityPubUtilityHelpers
 
+  # 相手のサーバの一時的な不調(応答が無い・5xxなど)で取得できなかった。ジョブはこれを上げて、時間を置いて取り直す
+  class TemporaryFailure < StandardError; end
+
+  # 時間を置けば取れる見込みのある応答(5xxのほか、混んでいる・待ちきれなかったという答え)
+  TEMPORARY_FAILURE_STATUSES = [408, 429].freeze
+
   USER_AGENT = InstanceConfig.user_agent
   ACCEPT_HEADERS = 'application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams"'
   DEFAULT_TIMEOUT = 10
@@ -16,6 +22,16 @@ class ActivityPubHttpClient
 
   def self.fetch_verified(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
     new.fetch_verified(uri, timeout: timeout, signing_actor: signing_actor)
+  end
+
+  # fetch_verified と同じ。ただし、相手のサーバの一時的な不調で取得できなかったときは TemporaryFailure を上げる
+  # (時間を置いて取り直すジョブが使う)。それ以外で取得できなければ nil
+  def self.fetch_verified!(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
+    client = new
+    json = client.fetch_verified(uri, timeout: timeout, signing_actor: signing_actor)
+    raise TemporaryFailure, "#{uri} (HTTP #{client.last_status || 'no response'})" if json.nil? && client.temporarily_unavailable?
+
+    json
   end
 
   # 識別子を検証して取得する(投稿・アクターなど、名義が問題になる文書はこちらを使う)。
@@ -42,6 +58,7 @@ class ActivityPubHttpClient
 
   def fetch_object(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
     @last_status = @last_status_uri = nil
+    @network_failure = false
     return nil unless validate_url_for_ssrf!(uri)
     # HTTP署名が明示的に指定されている場合は署名付きで送信
     return fetch_with_signature(uri, signing_actor, timeout) if signing_actor
@@ -64,6 +81,7 @@ class ActivityPubHttpClient
 
     JSON.parse(response.body)
   rescue StandardError => e
+    @network_failure = transient_network_error?(e)
     log_fetch_failure(uri, e)
     nil
   end
@@ -77,6 +95,14 @@ class ActivityPubHttpClient
   # 直前の取得で、最後に受け取った応答のステータス(応答が無ければnil)
   attr_reader :last_status
 
+  # 直前の取得が、相手のサーバの一時的な不調(接続できない・応答が無い・5xx・408・429)で失敗したか。
+  # 404・410などの答えや、取得先として使えないURLは含めない(取り直しても同じ結果になる)
+  def temporarily_unavailable?
+    return true if @network_failure
+
+    @last_status.present? && (@last_status >= 500 || TEMPORARY_FAILURE_STATUSES.include?(@last_status))
+  end
+
   private
 
   # 相手のサーバの事情(応答が無い・壊れたJSONなど)はwarn、こちらの不具合はerrorで残す
@@ -86,6 +112,15 @@ class ActivityPubHttpClient
     when JSON::ParserError, *OutboundHttp::NETWORK_ERRORS then Rails.logger.warn "⚠️ #{message}"
     else Rails.logger.error "❌ #{message}"
     end
+  end
+
+  # 接続できない・応答が途切れたなど、時間を置けば取れる見込みのある失敗か(ファイル記述子の不足のような、
+  # こちら側の事情によるOSのエラーも、時間を置けば直る見込みがあるので含む)。
+  # 取得先として使えないアドレスや、大きすぎる応答は含めない(取り直しても同じ結果になる)
+  def transient_network_error?(error)
+    return false if error.is_a?(OutboundHttp::BlockedAddressError) || error.is_a?(OutboundHttp::BodyTooLargeError)
+
+    OutboundHttp::NETWORK_ERRORS.any? { |klass| error.is_a?(klass) }
   end
 
   def record_status(uri, response)
@@ -236,6 +271,7 @@ class ActivityPubHttpClient
     @final_uri = uri
     JSON.parse(response.body)
   rescue StandardError => e
+    @network_failure = transient_network_error?(e)
     log_fetch_failure(uri, e)
     nil
   end

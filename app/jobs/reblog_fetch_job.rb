@@ -2,6 +2,10 @@
 
 class ReblogFetchJob < ApplicationJob
   queue_as :default
+  # ブーストされた投稿の元のサーバが一時的に応答しなかったときは、間を置いて取り直す
+  retry_on ActivityPubHttpClient::TemporaryFailure, wait: 5.minutes, attempts: 3 do |job, error|
+    Rails.logger.warn "📢 Gave up fetching a boosted post for #{job.arguments.first['id']}: #{error.message}"
+  end
   discard_on ActiveRecord::RecordNotFound
 
   def perform(activity_data, sender_id)
@@ -35,6 +39,6 @@ class ReblogFetchJob < ApplicationJob
 
   def find_or_fetch_target(ap_id)
     ActivityPubObject.find_by(ap_id: ap_id) ||
-      Search::RemoteResolverService.new.resolve_remote_status(ap_id)
+      Search::RemoteResolverService.new.resolve_remote_status(ap_id, temporary_failure: true)
   end
 end

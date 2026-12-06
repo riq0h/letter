@@ -56,11 +56,13 @@ module Search
     end
 
     # fetch_quote: false のときは、取得した投稿が引用している未知の投稿を取りに行かない
-    def resolve_remote_status(url, fetch_quote: true)
+    # temporary_failure: true なら、相手のサーバの一時的な不調で取得できなかったときに
+    # ActivityPubHttpClient::TemporaryFailure を上げる(時間を置いて取り直すジョブが使う)
+    def resolve_remote_status(url, fetch_quote: true, temporary_failure: false)
       return nil unless url_query?(url)
 
       begin
-        response = fetch_activitypub_object(url)
+        response = temporary_failure ? ActivityPubHttpClient.fetch_verified!(url) : fetch_activitypub_object(url)
         return nil unless response
 
         activitypub_id = response['id']
@@ -70,6 +72,8 @@ module Search
         return existing_object if existing_object
 
         create_remote_object(response, fetch_quote: fetch_quote)
+      rescue ActivityPubHttpClient::TemporaryFailure
+        raise
       rescue StandardError => e
         Rails.logger.warn "リモート投稿解決エラー: #{e.message}"
         nil

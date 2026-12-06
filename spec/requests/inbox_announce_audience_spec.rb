@@ -82,7 +82,7 @@ RSpec.describe 'Boosts from other servers and the audience of the boosted post',
       note_uri = 'https://other.example/notes/2'
       resolver = instance_double(Search::RemoteResolverService)
       allow(Search::RemoteResolverService).to receive(:new).and_return(resolver)
-      allow(resolver).to receive(:resolve_remote_status).with(note_uri) do
+      allow(resolver).to receive(:resolve_remote_status).with(note_uri, temporary_failure: true) do
         create(:activity_pub_object, :remote, :private, actor: author, ap_id: note_uri)
       end
 

@@ -16,15 +16,11 @@ class SendActivityJob < ApplicationJob
     # 配送内容は宛先によらず同じなので1回だけ組み立てる
     activity_data = build_activity_data(@activity)
     InboxDelivery.new(activity_data, @activity.actor).deliver_all(target_inboxes)
-
-    @activity.update!(
-      delivered: true,
-      delivered_at: Time.current,
-      delivery_attempts: @activity.delivery_attempts + 1
-    )
+    record_delivered
   rescue StandardError => e
-    # 宛先ごとの配送の失敗はActivitySenderが受け止める(送り直しはRedeliverActivityJob)ので、ここに来るのは
-    # 配送の前後の処理の失敗。例外を上げ直し、ジョブの失敗として残す
+    # 宛先ごとの配送の失敗と送り直しの登録の失敗はInboxDeliveryが受け止め、済んだ記録は失敗しても
+    # 上げないので、ここに来るのは配送の前の処理(活動を読む・組み立てる)の失敗。
+    # 例外を上げ直す(ロックの競合なら、ApplicationJobのretry_onでやり直す)
     Rails.logger.error "💥 SendActivityJob error for activity #{activity_id}: #{e.class}: #{e.message}"
     @activity&.update(
       delivery_attempts: (@activity.delivery_attempts || 0) + 1,
@@ -41,6 +37,15 @@ class SendActivityJob < ApplicationJob
   rescue ActiveRecord::RecordNotFound
     Rails.logger.info "⏭️ Activity #{activity_id} no longer exists; not delivering it"
     nil
+  end
+
+  # 配送の済んだ記録。ロックの競合などで書けなくても、ジョブをやり直して同じ宛先に送り直すことはしない
+  def record_delivered
+    with_database_lock_retry do
+      @activity.update!(delivered: true, delivered_at: Time.current, delivery_attempts: @activity.delivery_attempts + 1)
+    end
+  rescue StandardError => e
+    Rails.logger.warn "⚠️ Delivered activity #{@activity.id} but could not record it: #{e.class}: #{e.message}"
   end
 
   def build_activity_data(activity)

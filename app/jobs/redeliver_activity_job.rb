@@ -50,12 +50,15 @@ class RedeliverActivityJob < ApplicationJob
     WITHDRAWABLE_TYPES.include?(payload['type']) && !Activity.exists?(ap_id: payload['id'])
   end
 
+  # 成否の記録に失敗しても(ロックの競合など)、送り直しの予定は続ける(InboxDelivery#recordと同じ)
   def record_result(domain, result)
     if UnavailableServer.delivery_failure?(result)
       UnavailableServer.record_failure(domain, result[:error])
     else
       UnavailableServer.record_success(domain)
     end
+  rescue StandardError => e
+    Rails.logger.warn "⚠️ Failed to record delivery result for #{domain}: #{e.class}: #{e.message}"
   end
 
   def retry_later(payload, inbox_url, signing_actor, retries)

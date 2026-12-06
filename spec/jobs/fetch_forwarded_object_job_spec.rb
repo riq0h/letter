@@ -14,7 +14,7 @@ RSpec.describe FetchForwardedObjectJob do
 
   it 'imports the copy fetched from the origin, attributed to its real author' do
     create(:follow, :accepted, actor: create(:actor, local: true), target_actor: author)
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).with(object_uri, signing_actor: anything).and_return(original)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!).with(object_uri, signing_actor: anything).and_return(original)
 
     described_class.perform_now(object_uri, author.ap_id)
 
@@ -24,7 +24,7 @@ RSpec.describe FetchForwardedObjectJob do
   end
 
   it 'does not store a forwarded post that is unrelated to anyone here' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(original)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!).and_return(original)
 
     described_class.perform_now(object_uri, author.ap_id)
 
@@ -33,7 +33,7 @@ RSpec.describe FetchForwardedObjectJob do
 
   it 'stores an unrelated post that arrived at the inbox of someone here' do
     owner = create(:actor, local: true)
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(original.merge('to' => ["#{author.ap_id}/followers"]))
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!).and_return(original.merge('to' => ["#{author.ap_id}/followers"]))
 
     described_class.perform_now(object_uri, author.ap_id, nil, owner.id)
 
@@ -41,7 +41,7 @@ RSpec.describe FetchForwardedObjectJob do
   end
 
   it 'does not treat a remote account as the owner of the inbox' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(original)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!).and_return(original)
 
     described_class.perform_now(object_uri, author.ap_id, nil, author.id)
 
@@ -49,7 +49,7 @@ RSpec.describe FetchForwardedObjectJob do
   end
 
   it 'does nothing when the origin says the author is someone else' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!)
       .and_return(original(author_uri: 'https://origin.example/users/bob'))
 
     described_class.perform_now(object_uri, author.ap_id)
@@ -58,18 +58,18 @@ RSpec.describe FetchForwardedObjectJob do
   end
 
   it 'does not even fetch when the object is not on the claimed author host' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!)
 
     described_class.perform_now('https://attacker.example/notes/1', author.ap_id)
 
-    expect(ActivityPubHttpClient).not_to have_received(:fetch_verified)
+    expect(ActivityPubHttpClient).not_to have_received(:fetch_verified!)
   end
 
   describe 'a post relayed by its URL only' do
     let(:relay) { create(:relay, :accepted) }
 
     it 'imports it, attributed to the author named by its origin, and remembers the relay' do
-      allow(ActivityPubHttpClient).to receive(:fetch_verified).with(object_uri, signing_actor: anything).and_return(original)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified!).with(object_uri, signing_actor: anything).and_return(original)
 
       described_class.perform_now(object_uri, nil, relay.id)
 
@@ -79,7 +79,7 @@ RSpec.describe FetchForwardedObjectJob do
     end
 
     it 'does nothing when the origin names an author on another server' do
-      allow(ActivityPubHttpClient).to receive(:fetch_verified)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified!)
         .and_return(original(author_uri: 'https://elsewhere.example/users/mallory'))
 
       described_class.perform_now(object_uri, nil, relay.id)
