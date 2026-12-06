@@ -41,8 +41,8 @@ module Api
         enqueue_replies_backfill(@status)
 
         thread = StatusContextQuery.new(@status, current_user)
-        ancestors = thread.ancestors
-        descendants = thread.descendants
+        ancestors = reject_hidden_statuses(thread.ancestors, 'thread')
+        descendants = reject_hidden_statuses(thread.descendants, 'thread')
         preload_all_status_data(ancestors + descendants)
 
         render json: {

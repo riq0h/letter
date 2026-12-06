@@ -46,10 +46,7 @@ module Api
         timeline_query = TimelineQuery.new(current_user, public_timeline_params)
         statuses = timeline_query.build_public_timeline
 
-        preload_all_status_data(statuses)
-
-        @paginated_items = statuses
-        render json: statuses.map { |status| serialized_status(status) }
+        render_filtered_timeline(statuses, 'public')
       end
 
       # GET /api/v1/timelines/tag/:hashtag
@@ -57,10 +54,7 @@ module Api
         timeline_query = TimelineQuery.new(current_user, tag_timeline_params)
         statuses = timeline_query.build_hashtag_timeline(params[:hashtag])
 
-        preload_all_status_data(statuses)
-
-        @paginated_items = statuses
-        render json: statuses.map { |status| serialized_status(status) }
+        render_filtered_timeline(statuses, 'public')
       end
 
       # GET /api/v1/timelines/list/:id
@@ -71,10 +65,11 @@ module Api
         return render_not_found('List') unless list
 
         timeline_items = TimelineQuery.new(current_user, timeline_params).build_list_timeline(list)
-        preload_timeline_items(timeline_items)
-
         @paginated_items = timeline_items
-        render json: timeline_items.map { |item| serialize_timeline_item(item) }
+        visible = reject_hidden_statuses(timeline_items, 'home')
+        preload_timeline_items(visible)
+
+        render json: visible.map { |item| serialize_timeline_item(item) }
       end
 
       private
@@ -85,14 +80,25 @@ module Api
         true
       end
 
+      # hideのフィルタに一致した投稿を外して返す。ページの境は外す前の並びで決めるので、
+      # 外した投稿があっても、次のページは続きから始まる
+      def render_filtered_timeline(statuses, filter_context)
+        @paginated_items = statuses.to_a
+        visible = reject_hidden_statuses(@paginated_items, filter_context)
+        preload_all_status_data(visible)
+
+        render json: visible.map { |status| serialized_status(status) }
+      end
+
       def build_home_timeline_data
         timeline_query = TimelineQuery.new(current_user, timeline_params)
-        timeline_items = timeline_query.build_home_timeline
+        fetched_items = timeline_query.build_home_timeline
+        timeline_items = reject_hidden_statuses(fetched_items, 'home')
         preload_timeline_items(timeline_items)
 
         {
           json: timeline_items.map { |item| serialize_timeline_item(item) },
-          pagination_ids: extract_ids(timeline_items)
+          pagination_ids: extract_ids(fetched_items)
         }
       end
 

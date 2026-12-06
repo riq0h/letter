@@ -116,7 +116,7 @@ module Api
         first_ids = {}
         notifications.each do |notification|
           status = resolve_notification_status(notification, activity_pub_objects)
-          next if deleted_status_notification?(notification, status)
+          next if unlisted_notification?(notification, status, activity_pub_objects)
 
           key = build_group_key(notification, status)
           next if first_ids.key?(key)
@@ -129,20 +129,27 @@ module Api
         [nil, false]
       end
 
-      # 投稿についての通知で、その投稿が消えているもの(一覧に出さない)
+      # 一覧に出さない通知。投稿が消えているものと、hideのフィルタに一致した投稿についてのもの
+      def unlisted_notification?(notification, status, activity_pub_objects)
+        deleted_status_notification?(notification, status) || filtered_out_notification?(notification, activity_pub_objects)
+      end
+
+      # 投稿についての通知で、その投稿が消えているもの
       def deleted_status_notification?(notification, status)
         status_notification?(notification) && notification.activity_type == 'ActivityPubObject' && status.nil?
       end
 
       def add_v2_pagination_headers(groups, limit, next_max_id)
-        return if groups.empty?
+        return if groups.empty? && next_max_id.nil?
 
         links = []
         filters = v2_notification_filter_params(limit)
 
         links << "<#{api_v2_notifications_url(**filters, max_id: next_max_id)}>; rel=\"next\"" if next_max_id
 
-        links << "<#{api_v2_notifications_url(**filters, min_id: groups.first[:page_max_id])}>; rel=\"prev\"" if params[:max_id].present?
+        if groups.any? && params[:max_id].present?
+          links << "<#{api_v2_notifications_url(**filters, min_id: groups.first[:page_max_id])}>; rel=\"prev\""
+        end
 
         response.headers['Link'] = links.join(', ') if links.any?
       end
@@ -176,8 +183,8 @@ module Api
           from_account = notification.from_account
           status = resolve_notification_status(notification, activity_pub_objects)
 
-          # ステータス通知で対象ステータスが削除済みの場合はスキップ
-          next if deleted_status_notification?(notification, status)
+          # 投稿が消えている通知と、フィルタで隠す通知は出さない
+          next if unlisted_notification?(notification, status, activity_pub_objects)
 
           accounts[from_account.id.to_s] = serialized_account(from_account) unless accounts.key?(from_account.id.to_s)
           statuses[status.id.to_s] = serialized_status(status) if status && !statuses.key?(status.id.to_s)

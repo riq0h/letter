@@ -22,7 +22,8 @@ module TimelineItemSerializer
         id: item.timeline_id,
         created_at: item.created_at.iso8601,
         account: serialized_account(item.actor),
-        reblog: reblogged_status
+        reblog: reblogged_status,
+        filtered: reblogged_status[:filtered]
       }.merge(default_interaction_data)
     else
       # 通常のステータスまたはActivityPubObject

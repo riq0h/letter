@@ -27,6 +27,7 @@ module Streaming
       memoize(:home_item, sort_id) do
         item = timeline_query.home_feed_item(sort_id)
         next unless item
+        next if status_filter_matcher.hidden?(item.is_a?(Reblog) ? item.object : item, 'home')
 
         if item.is_a?(Reblog)
           preload_event([item.object], accounts: [item.actor])
@@ -41,21 +42,26 @@ module Streaming
     def home_status(status_id)
       return unless memoize(:in_home, status_id) { timeline_query.home_feed_includes?(status_id) }
 
-      status(status_id)
+      status(status_id, filter_context: 'home')
     end
 
     # 購読しているタイムラインに載る投稿
     def timeline_status(subscription, status_id)
       return unless in_timeline?(subscription, status_id)
 
-      status(status_id)
+      status(status_id, filter_context: subscription.list? ? 'home' : 'public')
     end
 
-    def status(status_id)
-      memoize(:status, status_id) do
-        status = ActivityPubObject.includes(STATUS_INCLUDES).find_by(id: status_id)
-        next unless status&.visible_to?(current_user)
+    # filter_context: 流す先の一覧の文脈。hideのフィルタがその文脈で一致した投稿は流さない
+    def status(status_id, filter_context: nil)
+      status = memoize(:status_record, status_id) do
+        record = ActivityPubObject.includes(STATUS_INCLUDES).find_by(id: status_id)
+        record if record&.visible_to?(current_user)
+      end
+      return unless status
+      return if filter_context && status_filter_matcher.hidden?(status, filter_context)
 
+      memoize(:status, status_id) do
         preload_event([status])
         serialized_status(status).to_json
       end
@@ -67,6 +73,8 @@ module Streaming
         next unless notification
 
         objects = preload_activity_pub_objects([notification])
+        next if filtered_out_notification?(notification, objects)
+
         preload_event(objects.values, accounts: [notification.from_account].compact)
         notification_json_with_preloaded(notification, objects).to_json
       end

@@ -24,6 +24,14 @@ module NotificationHelper
     }
   end
 
+  # hideのフィルタ(通知の文脈)に一致した投稿についての通知か
+  def filtered_out_notification?(notification, activity_pub_objects)
+    return false if status_filter_matcher.empty?
+    return false unless status_notification?(notification) && notification.activity_type == 'ActivityPubObject'
+
+    status_filter_matcher.hidden?(activity_pub_objects[notification.activity_id], 'notifications')
+  end
+
   def preload_activity_pub_objects(notifications)
     object_ids = notifications.filter_map do |notification|
       notification.activity_id if notification.activity_type == 'ActivityPubObject'

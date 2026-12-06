@@ -175,6 +175,8 @@ RSpec.describe StatusSerializationHelper do
       one = quoting_posts(1, 'one')
       three = quoting_posts(3, 'three')
       statuses = nil
+      # フィルタは最初に使うときに1回だけ読むので、数える前に読んでおく
+      harness.send(:status_filter_matcher)
 
       queries = count_queries { statuses = serialize_page(*three) }
 

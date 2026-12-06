@@ -8,6 +8,7 @@ module StatusSerializationHelper
   include TextLinkingHelper
   include StatusSerializer
   include PollSerializer
+  include StatusFiltering
 
   # APIで返すリンクに付ける属性。StrictHtmlSanitizerが保存済みのリンクに付けるものとそろえる
   API_LINK_ATTRIBUTES = 'rel="nofollow noopener" target="_blank"'
@@ -75,7 +76,7 @@ module StatusSerializationHelper
       quoted: quoted_by_current_user?(status),
       quotes_count: quotes_count_for(status),
       quote_approval: quote_approval_data(status),
-      filtered: [],
+      filtered: serialized_filter_results(status),
       application: status.local? ? { name: 'letter', website: nil } : nil
     }
   end

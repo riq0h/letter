@@ -30,6 +30,7 @@ module Api
 
         # ActivityPubObjectsを一括取得してN+1を回避
         activity_pub_objects = preload_activity_pub_objects(@notifications)
+        reject_filtered_out_notifications!(activity_pub_objects)
         preload_all_status_data(activity_pub_objects.values) if activity_pub_objects.any?
 
         # 通知送信者のアカウント絵文字・最終投稿日もプリロード
@@ -100,6 +101,17 @@ module Api
         # id降順のソート位置に挿入（末尾追加ではなく正しい位置に挿入）
         insert_index = @notifications.index { |n| n.id < marker_id_int } || @notifications.size
         @notifications.insert(insert_index, marker_notification)
+      end
+
+      # hideのフィルタに一致した投稿についての通知を外す。既読位置(マーカー)の通知は、Moshidonが
+      # 一覧の中から探すので残す(投稿のfilteredは付くので、表示するかはクライアントが決める)
+      def reject_filtered_out_notifications!(activity_pub_objects)
+        return if status_filter_matcher.empty?
+
+        marker_id = current_user.markers.for_timeline('notifications').first&.last_read_id
+        @notifications.reject! do |notification|
+          notification.id.to_s != marker_id && filtered_out_notification?(notification, activity_pub_objects)
+        end
       end
 
       # 差し込むのは、すべての種類を求める一覧で、クライアントが知らない種類の通知がマーカーのときだけ。

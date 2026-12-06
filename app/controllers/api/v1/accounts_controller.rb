@@ -76,12 +76,15 @@ module Api
           end
         end
 
+        # ページの境は、hideのフィルタに一致した投稿を外す前の並びで決める
+        @paginated_items = statuses.to_a
+        statuses = reject_hidden_statuses(@paginated_items, 'account')
+
         # preload用にActivityPubObjectのみ抽出（Reblogの場合はobjectを取得）
         preload_all_status_data(statuses.map { |s| s.is_a?(Reblog) ? s.object : s })
         # ブーストを包むアカウントも先読みする(ページに本人の投稿が無いと、投稿の先読みに含まれない)
         preload_account_data(statuses.filter_map { |s| s.actor if s.is_a?(Reblog) }.uniq(&:id))
 
-        @paginated_items = statuses
         render json: statuses.map { |status|
           if status.is_a?(Reblog)
             reblogged = serialized_status(status.object)
