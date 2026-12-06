@@ -38,10 +38,11 @@ class MentionAccountResolver
 
   private
 
-  # 本文に書かれた他サーバのアカウントのうち、まだ知らないもの([username, 小文字のdomain])
+  # 本文に書かれた他サーバのアカウントのうち、まだ知らないもの([username, 小文字のdomain])。
+  # 本文はクライアントが書いた文なので、プレーンテキストとして探す(保存するときと同じ)
   def unknown_handles(content)
     local_domain = Rails.application.config.activitypub.domain
-    ActivityPubContentProcessor.mention_handles(content)
+    ActivityPubContentProcessor.mention_handles(content, html: false)
                                .select { |_username, domain| domain.present? && !domain.casecmp?(local_domain) }
                                .map { |username, domain| [username, domain.downcase] }
                                .uniq { |username, domain| self.class.key(username, domain) }

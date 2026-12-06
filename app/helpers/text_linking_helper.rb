@@ -4,7 +4,11 @@ require 'English'
 module TextLinkingHelper
   # 全角＜＞もURLの区切りとして扱う。www.で始まるURLも対象にする
   URL_PATTERN = /(https?:\/\/[^\s<>＜＞"']+|www\.[^\s<>＜＞"']+)/
-  MENTION_PATTERN = /@([a-zA-Z0-9_.-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
+  # ASCIIの英数字・_ の直後(user@host の形)と、/ や = の直後(スキームの無いURLの途中など)の@は、
+  # メンションの始まりにしない(MastodonのAccount::MENTION_REと同じ)。日本語などASCII以外の文字の直後は
+  # メンションにする(日本語の文は空白を入れずに続けて書く。Mastodonは文字全般の直後を除く)
+  MENTION_LOOKBEHIND = /(?<![=\/\w])/
+  MENTION_PATTERN = /#{MENTION_LOOKBEHIND}@([a-zA-Z0-9_.-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/
   # リンクにしてよいテキスト。リンクの内側と、中身がそのまま出力される要素の内側は除く
   LINKABLE_TEXT_XPATH = 'descendant-or-self::text()[not(ancestor::a or ancestor::script or ancestor::style or ancestor::textarea or ' \
                         'ancestor::title or ancestor::xmp or ancestor::iframe or ancestor::noembed or ' \
@@ -287,10 +291,6 @@ module TextLinkingHelper
   # (属性値の中まで置き換えてしまう)。重ねる処理には link_plain_text を使う
   def apply_url_links(text)
     text.gsub(URL_PATTERN) { url_link_markup(::Regexp.last_match(1)) }
-  end
-
-  def apply_mention_links(text)
-    text.gsub(MENTION_PATTERN) { mention_link_markup(::Regexp.last_match(1), ::Regexp.last_match(2)) }
   end
 
   def build_mention_url(username, domain)

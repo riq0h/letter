@@ -59,6 +59,8 @@ class StatusCreationService
       actor: @actor,
       object_type: 'Note',
       content: content,
+      # 本文はクライアントが書いた文(プレーンテキスト)
+      content_from_client: true,
       summary: @options[:spoiler_text],
       sensitive: @options[:sensitive],
       visibility: visibility,

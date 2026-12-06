@@ -4,7 +4,8 @@ class ActivityPubContentProcessor
   include TextLinkingHelper
   include ActorAttachmentProcessing
 
-  MENTION_HANDLE_PATTERN = /@([a-zA-Z0-9_.-]+)(?:@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))?/
+  # @の直前の文字は、リンクにするとき(TextLinkingHelper::MENTION_PATTERN)と同じ決まりで見る
+  MENTION_HANDLE_PATTERN = /#{TextLinkingHelper::MENTION_LOOKBEHIND}@([a-zA-Z0-9_.-]+)(?:@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}))?/
 
   def initialize(object)
     @object = object
@@ -12,15 +13,12 @@ class ActivityPubContentProcessor
 
   # 本文に書かれたメンションの表記を [username, domain] の並びで返す(domain が無い表記は nil)。
   # リンクにするときと同じ順で、URLを先に除く。URLの中の @user@domain はメンションにしない
-  # (MastodonのAccount::MENTION_REもURLの中を拾わない)。HTMLでは、<a>の中も見ない
-  def self.mention_handles(content)
+  # (MastodonのAccount::MENTION_REもURLの中を拾わない)。html が真なら、<a>の中も見ない。
+  # クライアントが書いた文は、< や > があってもプレーンテキストなので、html: false で呼ぶ
+  def self.mention_handles(content, html:)
     return [] if content.blank? || content.exclude?('@')
 
-    text = if content.include?('<') && content.include?('>')
-             content.gsub(/<a\b[^>]*>.*?<\/a>/mi, '')
-           else
-             content
-           end
+    text = html ? content.gsub(/<a\b[^>]*>.*?<\/a>/mi, '') : content
     text.gsub(TextLinkingHelper::URL_PATTERN, ' ').scan(MENTION_HANDLE_PATTERN)
   end
 
@@ -66,17 +64,16 @@ class ActivityPubContentProcessor
 
     wrapped_content = linked_content
     object.update_column(:content, wrapped_content) if wrapped_content != content
+    # 本文はリンクにしたHTMLになった。同じ投稿をこの後に保存し直すとき(DMの会話を付けるときなど)は、
+    # クライアントが書いた文として扱わない
+    object.content_from_client = false
   end
 
   # 保存する形の本文。URL・メンション・ハッシュタグをリンクにして、段落で包む(自分の投稿だけ)
   def linked_content
     return content if content.blank?
 
-    linked = if html_content?
-               link_html(normalized_html_content)
-             else
-               link_plain_text(strip_tags_to_plain_text(content))
-             end
+    linked = html_content? ? link_html(normalized_html_content) : link_plain_text(plain_text)
     # ActivityPub標準に従ってpタグで囲む
     wrap_content_in_p(linked)
   end
@@ -160,10 +157,12 @@ class ActivityPubContentProcessor
     object.mentioned_actors.reset
   end
 
-  # 本文が指すメンションの相手。@username@domain の表記の相手と、本文にすでにあるメンションのリンクの相手
-  # (リンクにした後の本文を処理し直しても、メンションが外れないように)
+  # 本文が指すメンションの相手。@username@domain の表記の相手と、HTMLの本文では、すでにあるメンションのリンクの相手
+  # (リンクにした後の本文を処理し直しても、メンションが外れないように)。プレーンテキストに書かれた <a> は文字なので見ない
   def mentioned_in_content
-    self.class.mention_handles(content).filter_map { |username, domain| find_actor(username, domain) } + linked_mention_actors
+    html = html_content?
+    actors = self.class.mention_handles(content, html: html).filter_map { |username, domain| find_actor(username, domain) }
+    html ? actors + linked_mention_actors : actors
   end
 
   # 本文にあるメンションのリンクの、リンク先のアカウント
@@ -190,12 +189,23 @@ class ActivityPubContentProcessor
     if html_content?
       HashtagExtractor.extract_hashtags_from_html(normalized_html_content)
     else
-      HashtagExtractor.extract_hashtags(strip_tags_to_plain_text(content))
+      HashtagExtractor.extract_hashtags(plain_text)
     end
   end
 
+  # 本文をHTMLとして扱うか。クライアントが書いた文(content_from_client)は、< や > があってもプレーンテキスト
+  # (Mastodonと同じく、自分の投稿の文はHTMLとして解釈しない)。それ以外の本文は、< と > があればHTMLとみなす
+  # (保存した後の形の本文を、もう一度処理するとき)
   def html_content?
-    content.include?('<') && content.include?('>')
+    return false if object.content_from_client
+
+    content.to_s.include?('<') && content.to_s.include?('>')
+  end
+
+  # リンクにするプレーンテキスト。クライアントが書いた文は、前後の空白を除いて書かれたまま使う
+  # (タグに見える部分も実体参照も文字のまま)。それ以外は、タグを除いて実体参照を文字に戻す
+  def plain_text
+    object.content_from_client ? content.to_s.strip : strip_tags_to_plain_text(content)
   end
 
   def normalized_html_content

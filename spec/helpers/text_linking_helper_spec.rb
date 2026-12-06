@@ -304,23 +304,5 @@ RSpec.describe TextLinkingHelper, type: :helper do
         expect(result).to include('href="https://second.com"')
       end
     end
-
-    describe '#apply_mention_links' do
-      it 'converts mentions to anchor tags' do
-        text = 'Hello @user@example.com!'
-        result = helper.send(:apply_mention_links, text)
-
-        expect(result).to include('<a href="https://example.com/users/user"')
-        expect(result).to include('@user</span></a>')
-      end
-
-      it 'handles multiple mentions' do
-        text = '@alice@first.com and @bob@second.com'
-        result = helper.send(:apply_mention_links, text)
-
-        expect(result).to include('https://first.com/users/alice')
-        expect(result).to include('https://second.com/users/bob')
-      end
-    end
   end
 end

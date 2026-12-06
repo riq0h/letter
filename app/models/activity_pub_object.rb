@@ -40,6 +40,10 @@ class ActivityPubObject < ApplicationRecord
 
   # 保存の前に取りに行った、本文のメンションのアカウント(MentionAccountResolver#resolve の結果)
   attr_accessor :resolved_mention_actors
+  # 本文(content)に、クライアントが書いた文(Mastodon APIの status)を入れたとき true(StatusCreationService・編集)。
+  # 文はプレーンテキストで、< や > があってもHTMLとして扱わない(Mastodonと同じ)。保存の後に、エスケープして
+  # リンクにした形を content に保存する(ActivityPubContentProcessor#process_text_content)
+  attr_accessor :content_from_client
   # 他サーバから取得して取り込むとき true(検索・ブーストの対象・返信の親・引用元・ピン留め)。IDを投稿日時から
   # 作り、古い投稿は新着として配らない。相手のサーバから届いた投稿(Create)は、届いた時刻のIDのまま新着として扱う
   # (Mastodonが、届いた投稿にだけ override_timestamps を付けるのと同じ)
@@ -526,7 +530,12 @@ class ActivityPubObject < ApplicationRecord
 
   def edit_attributes(params)
     attributes = {}
-    attributes[:content] = params[:content] if params.key?(:content)
+    # 本文はクライアントが書いた文(プレーンテキスト)。保存してある本文(リンクにしたHTML)と同じなら、
+    # 変わらないので入れ直さない
+    if params.key?(:content) && params[:content] != content
+      attributes[:content] = params[:content]
+      attributes[:content_from_client] = true
+    end
     attributes[:summary] = params[:summary] if params.key?(:summary)
     # 閲覧注意かCW(summary)が送られたときは、閲覧注意の指定があるか、CWが付いていれば閲覧注意にする
     # (MastodonのUpdateStatusServiceと同じ)
@@ -709,8 +718,10 @@ class ActivityPubObject < ApplicationRecord
   def extract_plaintext
     return if content.blank?
 
-    # HTMLタグを除去してプレーンテキストを抽出
-    self.content_plaintext = ActionController::Base.helpers.strip_tags(content)
+    # HTMLタグを除去してプレーンテキストを抽出。クライアントが書いた文はタグを含まないので、
+    # エスケープしてから除く(< や > で囲まれた部分も文字として残す)
+    html = content_from_client ? ERB::Util.html_escape(content) : content
+    self.content_plaintext = ActionController::Base.helpers.strip_tags(html)
                                                    .gsub(/\s+/, ' ')
                                                    .strip
   end
