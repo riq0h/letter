@@ -34,8 +34,9 @@ module ActivityPubVisibilityHelper
     # Private: 宛先にフォロワーコレクションを含む(フォロワー限定。メンション付きのリプライもここ)
     return 'private' if (to + cc).any? { |recipient| followers_collection?(recipient) }
 
-    # Direct: メンションされたアクターのみが宛先
-    mentions = extract_mentions_from_tags(object_data['tag'])
+    # Direct: メンションされたアクターのみが宛先。メンションはSetで引く(宛先とメンションを数万ずつ並べた
+    # 文書でも、比べる回数が両方の数の積にならないように)
+    mentions = extract_mentions_from_tags(object_data['tag']).to_set
     return 'direct' if mentions.any? && (to + cc).all? { |recipient| mentions.include?(recipient) }
 
     # Private: フォロワーのみ（as:Public が含まれない）
