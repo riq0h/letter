@@ -357,7 +357,7 @@ module Api
 
         render json: {
           id: @status.id.to_s,
-          text: html_to_source_text(@status.content || ''),
+          text: StatusSourceText.new(@status).text,
           spoiler_text: @status.summary || ''
         }
       end
@@ -370,7 +370,7 @@ module Api
         # 応答は消す前に作る。削除して下書きに戻すクライアントのために、元の文(text)を添え、
         # 添付は投稿から外すだけで残す(Mastodonと同じ)。delete_mediaが真なら添付も消す。
         # 残した添付は、使われなければCacheCleanupJobが片付ける
-        json = serialized_status(@status).merge(text: html_to_source_text(@status.content || ''))
+        json = serialized_status(@status).merge(text: StatusSourceText.new(@status).text)
 
         # 投稿を消せなかったときは、添付の切り離しも巻き戻す
         destroyed = false
@@ -396,45 +396,6 @@ module Api
         original.merge(id: reblog.timeline_id, created_at: reblog.created_at.iso8601, account: serialized_account(reblog.actor),
                        reblog: original, content: '', spoiler_text: '', media_attachments: [], mentions: [], tags: [],
                        emojis: [], poll: nil, card: nil, in_reply_to_id: nil, in_reply_to_account_id: nil)
-      end
-
-      # HTML contentを編集用のプレーンテキストに変換
-      def html_to_source_text(html)
-        return '' if html.blank?
-
-        text = html.dup
-
-        # メンションリンクを@user@domain形式に復元
-        local_domain = Rails.application.config.activitypub.domain
-        text.gsub!(/<a\s[^>]*class="[^"]*mention[^"]*"[^>]*href="([^"]*)"[^>]*>.*?<span[^>]*>@(\w[^<]*)<\/span>.*?<\/a>/i) do
-          href = ::Regexp.last_match(1)
-          username = ::Regexp.last_match(2)
-          domain = begin
-            URI.parse(href).host
-          rescue URI::InvalidURIError
-            nil
-          end
-          if domain && domain != local_domain
-            "@#{username}@#{domain}"
-          else
-            "@#{username}"
-          end
-        end
-
-        # URLリンクをURL文字列に復元
-        text.gsub!(/<a\s[^>]*href="([^"]*)"[^>]*>[^<]*<\/a>/i, '\1')
-
-        # <br>を改行に変換
-        text.gsub!(/<br\s*\/?>/, "\n")
-
-        # 段落区切りを改行に変換
-        text.gsub!(/<\/p>\s*<p[^>]*>/, "\n\n")
-
-        # 残りのHTMLタグを除去
-        text.gsub!(/<[^>]+>/, '')
-
-        # HTMLエンティティをデコード
-        CGI.unescapeHTML(text).strip
       end
 
       # 編集した本文に書かれた、まだ知らない他サーバのアカウントを、保存の前に取りに行く
