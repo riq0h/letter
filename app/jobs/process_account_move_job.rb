@@ -44,7 +44,10 @@ class ProcessAccountMoveJob < ApplicationJob
       next unless local&.local?
 
       already = local.blocking?(target) || Follow.exists?(actor: local, target_actor: target)
-      Follow.create!(actor: local, target_actor: target) unless already
+      unless already
+        Follow.create!(actor: local, target_actor: target, show_reblogs: follow.show_reblogs,
+                       notify: follow.notify, languages: follow.languages)
+      end
       follow.keep_home_feed = true
       follow.unfollow!
     end

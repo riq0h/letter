@@ -20,7 +20,10 @@ class HomeFeedManager
           actor_id: object.actor_id, created_at: Time.current },
         unique_by: :sort_id
       )
-      publish_to_streaming(result, object.id) if publish
+      return unless publish
+
+      publish_to_streaming(result, object.id)
+      notify_about_new_status(object) if result.rows.any?
     rescue StandardError => e
       Rails.logger.warn "[HomeFeed] Failed to add status #{object.id}: #{e.message}"
     end
@@ -28,6 +31,8 @@ class HomeFeedManager
     def add_reblog(reblog, publish: true)
       return unless reblog
       return unless followed_actor_ids.include?(reblog.actor_id)
+      # ブーストを出さない設定の相手(Mastodonの filter_from_home の hiding_reblogs と同じ)
+      return if hidden_reblog_actor_ids.include?(reblog.actor_id)
       return unless %w[public unlisted].include?(reblog.object&.visibility)
       # 同じ投稿(元の投稿か、ほかの人のブースト)がもうホームの新しい方にあれば入れない
       # (Mastodonの「ブーストをまとめる」と同じ。フォロー中の何人かが同じ投稿をブーストしても1回だけ出る)
@@ -60,6 +65,17 @@ class HomeFeedManager
       Rails.logger.warn "[HomeFeed] Failed to remove reblog #{reblog_id}: #{e.message}"
     end
 
+    # ブーストを出さない設定にした相手のブーストを、ホームから外す。まとめていた同じ投稿は入れ直す
+    def remove_reblogs_by_actor(actor_id)
+      return unless hidden_reblog_actor_ids.include?(actor_id)
+
+      HomeFeedEntry.where(actor_id: actor_id).where.not(reblog_id: nil).pluck(:reblog_id).each do |reblog_id|
+        remove_reblog(reblog_id)
+      end
+    rescue StandardError => e
+      Rails.logger.warn "[HomeFeed] Failed to remove reblogs of actor #{actor_id}: #{e.message}"
+    end
+
     # フォローした相手の最近の投稿とブーストを、合わせて新しい順に MERGE_LIMIT 件まで入れる
     # (Mastodonの merge_into_home と同じ)。ホームに MERGE_LIMIT 件以上あるときは、ホームにある最も古い
     # エントリより新しいものだけを入れる。ホームを作っていない(空の)ときは何もしない
@@ -68,7 +84,8 @@ class HomeFeedManager
       return unless followed_actor_ids.include?(actor_id)
 
       oldest = HomeFeedEntry.count >= MERGE_LIMIT ? HomeFeedEntry.minimum(:sort_id).to_i : 0
-      entries = (recent_status_entries(actor_id) + recent_reblog_entries(actor_id))
+      reblog_entries = hidden_reblog_actor_ids.include?(actor_id) ? [] : recent_reblog_entries(actor_id)
+      entries = (recent_status_entries(actor_id) + reblog_entries)
                 .max_by(MERGE_LIMIT) { |entry| entry[:sort_id].to_i }
                 .select { |entry| entry[:sort_id].to_i >= oldest }
       HomeFeedEntry.insert_all(entries, unique_by: :sort_id) if entries.any?
@@ -107,6 +124,14 @@ class HomeFeedManager
       user.followed_actors.pluck(:id) + [user.id]
     end
 
+    # フォロー中で、ブーストをホームに出さない設定(follows.show_reblogs が偽)の相手
+    def hidden_reblog_actor_ids
+      user = local_user
+      return [] unless user
+
+      user.follows.accepted.where(show_reblogs: false).pluck(:target_actor_id)
+    end
+
     private
 
     def local_user
@@ -119,7 +144,7 @@ class HomeFeedManager
     # 無ければ元の投稿を、ホームに出る投稿(作者をフォロー中など)のときだけ入れる(Mastodonは元の投稿までは入れ直さない)。
     # 入れ直すのは新しく届いたものではないので、ホームを見ている接続には配らない(Mastodonと同じ)
     def restore_aggregated(object_id, removed_reblog_id)
-      later_reblog = Reblog.where(object_id: object_id, actor_id: followed_actor_ids)
+      later_reblog = Reblog.where(object_id: object_id, actor_id: followed_actor_ids - hidden_reblog_actor_ids)
                            .where('reblogs.id > ?', removed_reblog_id).order(:id).first
       return add_reblog(later_reblog, publish: false) if later_reblog
 
@@ -157,14 +182,48 @@ class HomeFeedManager
     end
 
     def should_appear_in_feed?(object)
-      # フォロー中アクター or 自分自身の投稿
-      return true if followed_actor_ids.include?(object.actor_id)
+      # フォロー中アクター or 自分自身の投稿。フォローで言語を選んでいれば、その言語の投稿だけ
+      # (Mastodonの filter_from_home と同じ。フォロー中タグの投稿には言語の指定を当てない)
+      return true if followed_actor_ids.include?(object.actor_id) && wanted_language?(object.actor_id, object.language)
 
       # フォロー中タグにマッチ（publicのみ）
       tag_ids = followed_tag_ids
       return true if tag_ids.any? && object.visibility == 'public' && ObjectTag.exists?(object_id: object.id, tag_id: tag_ids)
 
       false
+    end
+
+    def wanted_language?(actor_id, language)
+      follow = follow_of(actor_id)
+      follow.nil? || follow.wants_language?(language)
+    end
+
+    def follow_of(actor_id)
+      user = local_user
+      return unless user
+
+      user.follows.accepted.find_by(target_actor_id: actor_id)
+    end
+
+    # 通知を有効にした相手(follows.notify)の新しい投稿を通知する(Mastodonの FeedInsertWorker#notify? と同じ)。
+    # ブースト・他人への返信・フォローで選んでいない言語の投稿・ミュートした相手の投稿は通知しない。
+    # 公開範囲は見ないので、自分宛のダイレクトの投稿も通知する
+    def notify_about_new_status(object)
+      follow = follow_of(object.actor_id)
+      return unless follow&.notify?
+      return unless follow.wants_language?(object.language)
+      return if reply_to_someone_else?(object)
+      return if follow.actor.muting?(object.actor)
+
+      Notification.create_status_notification(object, follow.actor)
+    rescue StandardError => e
+      Rails.logger.warn "[HomeFeed] Failed to notify about status #{object.id}: #{e.message}"
+    end
+
+    def reply_to_someone_else?(object)
+      return false if object.in_reply_to_ap_id.blank?
+
+      ActivityPubObject.where(ap_id: object.in_reply_to_ap_id).pick(:actor_id) != object.actor_id
     end
 
     def backfill_statuses(user)
@@ -201,11 +260,14 @@ class HomeFeedManager
     end
 
     def recent_status_entries(actor_id)
+      follow = follow_of(actor_id)
       ActivityPubObject.where(actor_id: actor_id, object_type: %w[Note Question], is_pinned_only: false,
                               visibility: %w[public unlisted private])
                        .order(id: :desc).limit(MERGE_LIMIT)
-                       .pluck(:id, :created_at)
-                       .map do |id, created_at|
+                       .pluck(:id, :created_at, :language)
+                       .filter_map do |id, created_at, language|
+                         next unless follow.nil? || follow.wants_language?(language)
+
                          { sort_id: id.to_s, object_id: id.to_s, reblog_id: nil, actor_id: actor_id, created_at: created_at }
       end
     end
@@ -221,7 +283,7 @@ class HomeFeedManager
     end
 
     def backfill_reblogs(user)
-      f_ids = user.followed_actors.pluck(:id) + [user.id]
+      f_ids = user.followed_actors.pluck(:id) + [user.id] - hidden_reblog_actor_ids
 
       Reblog.joins(:object)
             .where(actor_id: f_ids)

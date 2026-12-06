@@ -39,14 +39,20 @@ class FollowInteractor
     @actor = actor
   end
 
-  # リモートまたはローカルアクターをフォロー
+  # フォローごとの設定として受け取るもの(Mastodonの FollowService の reblogs / notify / languages にあたる)
+  FOLLOW_OPTIONS = %i[show_reblogs notify languages].freeze
+
+  # リモートまたはローカルアクターをフォロー。options には FOLLOW_OPTIONS を渡せる
   def follow(target_actor_uri_or_actor, options = {})
     target_actor = resolve_target_actor(target_actor_uri_or_actor)
     return failure('Target actor not found') unless target_actor
 
-    # 既にフォロー中か確認
+    # フォロー中・申請中なら、渡された設定だけを変える(Mastodonの change_follow_options! と同じ)
     existing_follow = Follow.find_by(actor: @actor, target_actor: target_actor)
-    return success(existing_follow) if existing_follow
+    if existing_follow
+      existing_follow.update!(options.slice(*FOLLOW_OPTIONS))
+      return success(existing_follow)
+    end
 
     # フォロー関係を作成
     follow = create_follow_relationship(target_actor, options)
@@ -146,7 +152,7 @@ class FollowInteractor
     nil
   end
 
-  def create_follow_relationship(target_actor, _options = {})
+  def create_follow_relationship(target_actor, options = {})
     follow_id = Letter::Snowflake.generate
     follow_params = {
       id: follow_id,
@@ -154,7 +160,7 @@ class FollowInteractor
       target_actor: target_actor,
       ap_id: generate_follow_ap_id(target_actor, follow_id),
       follow_activity_ap_id: generate_follow_ap_id(target_actor, follow_id)
-    }
+    }.merge(options.slice(*FOLLOW_OPTIONS))
 
     # ローカルフォローは手動承認が必要かどうかを確認
     if target_actor.local?
@@ -170,6 +176,8 @@ class FollowInteractor
   rescue ActiveRecord::RecordNotUnique
     # 同時リクエストで既に作成されていた場合は既存のレコードを返す
     Follow.find_by(actor: @actor, target_actor: target_actor)
+  rescue ActiveRecord::RecordInvalid
+    raise
   rescue StandardError => e
     Rails.logger.error "❌ Failed to create follow relationship: #{e.message}"
     nil

@@ -9,6 +9,11 @@ class Follow < ApplicationRecord
 
   include SelfReferenceValidation
 
+  # 言語コード(ja、pt-BR など)
+  LANGUAGE_FORMAT = /\A[a-z]{2,3}(-[A-Za-z0-9]+)*\z/
+
+  validate :languages_are_language_codes
+
   # === アソシエーション ===
   belongs_to :actor, inverse_of: :follows
   belongs_to :target_actor, class_name: 'Actor', inverse_of: :reverse_follows
@@ -30,12 +35,14 @@ class Follow < ApplicationRecord
 
   # === コールバック ===
   before_validation :set_defaults, on: :create
+  before_validation :normalize_languages
   after_create :send_follow_activity, if: :should_send_follow_activity?
   after_create :update_follower_counts, if: :accepted?
   after_update :update_follower_counts, if: :saved_change_to_accepted?
   after_destroy :update_follower_counts_on_destroy
   after_commit :merge_into_home_feed, on: %i[create update], if: :merge_into_home_feed?
   after_commit :remove_from_home_feed, on: :destroy, if: :remove_from_home_feed?
+  after_commit :apply_show_reblogs_to_home_feed, on: :update, if: :show_reblogs_changed_for_home_feed?
 
   # === 状態管理メソッド ===
 
@@ -53,6 +60,15 @@ class Follow < ApplicationRecord
 
   def remote_follow?
     !actor.local?
+  end
+
+  # この言語の投稿をホームに出すか(Mastodonの FeedManager#filter_from_home と同じ)。
+  # 言語を選んでいないフォローと、言語の分からない投稿は、すべて出す
+  def wants_language?(language)
+    return true if languages.blank? || language.blank?
+
+    primary = language.to_s.downcase.split('-').first
+    languages.any? { |wanted| wanted.downcase.split('-').first == primary }
   end
 
   def accept!
@@ -124,6 +140,17 @@ class Follow < ApplicationRecord
     set_activity_ids
     set_default_accepted_status
     auto_accept_local_follows
+  end
+
+  # 空の指定は「すべての言語」(NULL)にする(Mastodonの Follow と同じ)
+  def normalize_languages
+    self.languages = Array.wrap(languages).map { |language| language.to_s.strip }.compact_blank.uniq.presence
+  end
+
+  def languages_are_language_codes
+    return if languages.blank? || languages.all? { |language| language.match?(LANGUAGE_FORMAT) }
+
+    errors.add(:languages, :invalid)
   end
 
   def set_activity_ids
@@ -210,6 +237,19 @@ class Follow < ApplicationRecord
 
   def remove_from_home_feed?
     accepted? && !keep_home_feed && Actor.exists?(id: actor_id, local: true)
+  end
+
+  # ブーストを出さないようにしたら、ホームにある相手のブーストを外す。出すように戻したら、最近のブーストを入れ直す
+  def apply_show_reblogs_to_home_feed
+    if show_reblogs?
+      MergeHomeFeedJob.perform_later(target_actor_id)
+    else
+      HideReblogsFromHomeFeedJob.perform_later(target_actor_id)
+    end
+  end
+
+  def show_reblogs_changed_for_home_feed?
+    saved_change_to_show_reblogs? && accepted? && Actor.exists?(id: actor_id, local: true)
   end
 
   # 相手のサーバにフォローを断ったことを伝える(相手側のフォローも外れる)

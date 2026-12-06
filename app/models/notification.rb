@@ -123,6 +123,17 @@ class Notification < ApplicationRecord
     )
   end
 
+  # フォロー中で通知を有効にした相手(follows.notify)の新しい投稿の通知
+  def self.create_status_notification(status, recipient)
+    safe_create!(
+      account: recipient,
+      from_account: status.actor,
+      activity_type: 'ActivityPubObject',
+      activity_id: status.id.to_s,
+      notification_type: 'status'
+    )
+  end
+
   # ブーストした投稿が編集されたことの通知。同じ投稿の前の編集の通知は、新しい通知に置き換える
   def self.create_update_notification(status, recipient)
     attrs = { account: recipient, from_account: status.actor, activity_type: 'ActivityPubObject',

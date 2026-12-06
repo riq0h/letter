@@ -36,7 +36,7 @@ class TimelineQuery
     end
 
     statuses = apply_requested_filters(paginate(statuses, limit * 2))
-    reblogs = filter?(:exclude_reblogs) ? [] : fetch_reblogs(followed_ids)
+    reblogs = filter?(:exclude_reblogs) ? [] : fetch_reblogs(followed_ids - HomeFeedManager.hidden_reblog_actor_ids)
 
     MergedTimeline.merge(statuses, reblogs, limit, oldest_first: cursor[:min_id].present?).to_a
   end

@@ -124,6 +124,7 @@ module Api
       # POST /api/v1/accounts/:id/follow
       def follow
         return render_follow_error if cannot_follow_self?
+        return render_error('This action is not allowed', :forbidden) if follow_not_allowed?
 
         existing_follow = find_existing_follow
         return render_existing_follow_response(existing_follow) if existing_follow
@@ -291,8 +292,11 @@ module Api
         current_user.follows.find_by(target_actor: @account)
       end
 
+      # フォロー中・申請中の相手には、送られてきた設定だけを反映する(Mastodonの change_follow_options! と同じ)
       def render_existing_follow_response(existing_follow)
         log_existing_follow_status(existing_follow)
+        return render_validation_error(existing_follow) unless existing_follow.update(follow_options)
+
         render json: serialized_relationship(@account)
       end
 

@@ -40,8 +40,7 @@ module RelationshipSerializer
     {
       id: account.id.to_s,
       following: following,
-      showing_reblogs: following,
-      notifying: false,
+      **follow_option_fields(following_rel),
       followed_by: followed_by_rel&.accepted? || false,
       blocking: @relationship_cache[:blocking].include?(account.id),
       blocked_by: @relationship_cache[:blocked_by].include?(account.id),
@@ -51,7 +50,6 @@ module RelationshipSerializer
       requested_by: followed_by_rel.present? && !followed_by_rel.accepted?,
       domain_blocking: account.domain.present? && @relationship_cache[:domain_blocking].include?(account.domain),
       endorsed: false,
-      languages: nil,
       note: note&.comment || ''
     }
   end
@@ -66,8 +64,7 @@ module RelationshipSerializer
     {
       id: account.id.to_s,
       following: following,
-      showing_reblogs: following,
-      notifying: false,
+      **follow_option_fields(following_relationship),
       followed_by: followed_by_relationship&.accepted? || false,
       blocking: current_user.blocking?(account),
       blocked_by: current_user.blocked_by?(account),
@@ -77,8 +74,17 @@ module RelationshipSerializer
       requested_by: followed_by_relationship.present? && !followed_by_relationship.accepted?,
       domain_blocking: account.domain.present? ? current_user.domain_blocking?(account.domain) : false,
       endorsed: false,
-      languages: nil,
       note: note&.comment || ''
+    }
+  end
+
+  # フォローごとの設定。フォロー中と申請中のどちらでも、保存している値を返す
+  # (Mastodonの REST::RelationshipSerializer の showing_reblogs / notifying / languages と同じ)
+  def follow_option_fields(follow)
+    {
+      showing_reblogs: follow&.show_reblogs || false,
+      notifying: follow&.notify || false,
+      languages: follow&.languages.presence
     }
   end
 end
