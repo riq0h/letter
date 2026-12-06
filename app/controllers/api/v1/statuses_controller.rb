@@ -3,7 +3,7 @@
 module Api
   module V1
     class StatusesController < Api::BaseController
-      include StatusSerializationHelper
+      include TimelineItemSerializer
       include ApiPagination
       include StatusActions
       include ScheduledStatusHandling
@@ -138,9 +138,9 @@ module Api
           create_announce_activity(@status)
         end
 
-        render json: serialized_reblog(reblog)
+        render json: reblog_response(reblog)
       rescue ActiveRecord::RecordNotUnique
-        render json: serialized_reblog(current_user.reblogs.find_by!(object: @status))
+        render json: reblog_response(current_user.reblogs.find_by!(object: @status))
       end
 
       # GET /api/v1/statuses/:id/reblogged_by
@@ -396,11 +396,9 @@ module Api
 
       # ブーストへの応答は、Mastodonと同じく、元の投稿を reblog に入れたブーストそのもの。
       # 件数は操作の後の値にする
-      def serialized_reblog(reblog)
-        original = serialized_status(@status.reload)
-        original.merge(id: reblog.timeline_id, created_at: reblog.created_at.iso8601, account: serialized_account(reblog.actor),
-                       reblog: original, content: '', spoiler_text: '', media_attachments: [], mentions: [], tags: [],
-                       emojis: [], poll: nil, card: nil, in_reply_to_id: nil, in_reply_to_account_id: nil)
+      def reblog_response(reblog)
+        reblog.object = @status.reload
+        serialized_reblog(reblog)
       end
 
       # 編集した本文に書かれた、まだ知らない他サーバのアカウントを、保存の前に取りに行く

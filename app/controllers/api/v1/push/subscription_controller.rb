@@ -5,6 +5,7 @@ module Api
     module Push
       class SubscriptionController < Api::BaseController
         include VapidKeyHelper
+        include DatabaseLockRetryable
 
         before_action -> { doorkeeper_authorize! :push }
         before_action :require_user!
@@ -65,19 +66,10 @@ module Api
             current_data['policy'] = WebPushSubscription.normalize_policy(params.dig(:data, :policy)) if params.dig(:data, :policy).present?
             @subscription.data_hash = current_data
 
-            retries = 0
-            begin
-              if @subscription.save
-                render json: serialized_subscription(@subscription)
-              else
-                render_validation_error(@subscription)
-              end
-            rescue ActiveRecord::StatementInvalid => e
-              raise unless e.message.include?('database is locked') && retries < 2
-
-              retries += 1
-              sleep(0.1 * retries)
-              retry
+            if with_database_lock_retry { @subscription.save }
+              render json: serialized_subscription(@subscription)
+            else
+              render_validation_error(@subscription)
             end
           else
             render_not_found('Push subscription')

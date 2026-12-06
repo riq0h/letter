@@ -6,7 +6,7 @@ class TagsController < ApplicationController
   PAGE_SIZE = 30
 
   def show
-    @tag = Tag.find_by(name: normalized_tag_name)
+    @tag = Tag.find_normalized(params[:name])
 
     unless @tag
       render 'errors/not_found', status: :not_found
@@ -22,10 +22,6 @@ class TagsController < ApplicationController
   end
 
   private
-
-  def normalized_tag_name
-    params[:name].unicode_normalize(:nfkc).strip.downcase
-  end
 
   # 1ページぶんだけをSQLで読む。並びは投稿のIDの新しい順(APIのタグのタイムライン、MastodonのTagFeedと同じ)で、
   # 続きは max_id の投稿より古いIDから読む。IDはタグ付けの索引(tag_id, object_id)の順なので、

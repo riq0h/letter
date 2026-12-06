@@ -4,7 +4,7 @@ module Api
   module V2
     class SearchController < Api::BaseController
       include StatusSerializationHelper
-      include SearchHashtagSerializer
+      include TagSerializer
 
       before_action -> { doorkeeper_authorize! :read, :'read:search' }
       before_action :require_user!
@@ -41,7 +41,7 @@ module Api
         render json: {
           accounts: accounts.map { |account| serialized_account(account) },
           statuses: statuses.map { |status| serialized_status(status) },
-          hashtags: hashtags.map { |hashtag| serialized_hashtag(hashtag) }
+          hashtags: hashtags.map { |hashtag| serialized_tag(hashtag) }
         }
       end
     end

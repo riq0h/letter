@@ -3,7 +3,7 @@
 module Api
   module V1
     class AccountsController < Api::BaseController
-      include StatusSerializationHelper
+      include TimelineItemSerializer
       include ApiPagination
       include FeaturedTagSerializer
       include AccountRelationshipActions
@@ -85,21 +85,7 @@ module Api
         # ブーストを包むアカウントも先読みする(ページに本人の投稿が無いと、投稿の先読みに含まれない)
         preload_account_data(statuses.filter_map { |s| s.actor if s.is_a?(Reblog) }.uniq(&:id))
 
-        render json: statuses.map { |status|
-          if status.is_a?(Reblog)
-            reblogged = serialized_status(status.object)
-            reblogged.merge(
-              id: status.timeline_id,
-              created_at: status.created_at.iso8601,
-              account: serialized_account(status.actor),
-              reblog: reblogged,
-              content: '',
-              visibility: status.object.visibility
-            )
-          else
-            serialized_status(status)
-          end
-        }
+        render json: statuses.map { |status| serialize_timeline_item(status) }
       end
 
       # GET /api/v1/accounts/:id/followers

@@ -366,22 +366,12 @@ class WebPushDelivery
       Nokogiri::HTML5.fragment(html).text.strip.truncate(BODY_LENGTH)
     end
 
-    # VAPID公開キー
     def vapid_public_key
-      key = ENV['VAPID_PUBLIC_KEY'] || Rails.application.credentials.dig(:vapid, :public_key)
-      return nil unless key
-
-      # Base64エンコードされたPEM形式をデコード
-      Base64.decode64(key)
+      VapidKey.public_pem
     end
 
-    # VAPID秘密キー
     def vapid_private_key
-      key = ENV['VAPID_PRIVATE_KEY'] || Rails.application.credentials.dig(:vapid, :private_key)
-      return nil unless key
-
-      # Base64エンコードされたPEM形式をデコード
-      Base64.decode64(key)
+      VapidKey.private_pem
     end
 
     # WebPush暗号化キーの適切な検証
