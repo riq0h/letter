@@ -3,6 +3,9 @@
 class TimelineQuery
   # タグのタイムラインのany・all・noneのそれぞれで使うタグの数の上限(MastodonのTagFeed::LIMIT_PER_MODEは4。その2倍)
   TAG_LIMIT_PER_MODE = 8
+  # ホームのフィードを1回に読む件数の下限(limit×2 がこれより少ないとき)と、読み足す回数の上限
+  FEED_READ_SIZE = 40
+  FEED_READ_ROUNDS = 5
 
   def initialize(user, params = {})
     @user = user
@@ -25,51 +28,36 @@ class TimelineQuery
     # フォロー中タグの投稿を追加
     followed_tag_ids = user.followed_tags.pluck(:tag_id)
     if followed_tag_ids.any?
-      tag_object_ids = ObjectTag.where(tag_id: followed_tag_ids)
-                                .joins(object: :actor)
-                                .where(objects: { visibility: 'public', object_type: %w[Note Question] })
-                                .pluck(:object_id)
-      statuses = statuses.or(base_timeline_query.where(objects: { id: tag_object_ids })) if tag_object_ids.any?
+      tagged = ObjectTag.where(tag_id: followed_tag_ids)
+                        .joins(:object)
+                        .where(objects: { visibility: 'public', object_type: %w[Note Question] })
+                        .select(:object_id)
+      statuses = statuses.or(base_timeline_query.where(objects: { id: tagged }))
     end
 
-    statuses = apply_pagination_filters(statuses).limit(limit * 2)
-    statuses = apply_requested_filters(statuses.to_a)
-
+    statuses = apply_requested_filters(paginate(statuses, limit * 2))
     reblogs = filter?(:exclude_reblogs) ? [] : fetch_reblogs(followed_ids)
 
-    MergedTimeline.merge(statuses, reblogs, limit).to_a
+    MergedTimeline.merge(statuses, reblogs, limit, oldest_first: cursor[:min_id].present?).to_a
   end
 
+  # フィードを新しい順(min_id があるときは min_id のすぐ新しい側から古い順)に読み、見せないもの(DMや知らない相手への
+  # 返信など)を除いてlimit件そろえる。除いたぶんは続きを読み足すので、まだ続きがあるのに少なく返すことが減る
   def build_home_timeline_from_feed
-    # フィードテーブルからエントリ取得（キャッシュDB — プライマリDBとロック競合なし）
-    entries = visible_feed_entries.order(Arel.sql('sort_id DESC'))
-    entries = entries.where(sort_id: ...(params[:max_id])) if params[:max_id].present?
-    entries = entries.where('sort_id > ?', params[:since_id]) if params[:since_id].present? && params[:min_id].blank?
-    entries = entries.where('sort_id > ?', params[:min_id]) if params[:min_id].present?
+    position = cursor
+    read_size = [limit * 2, FEED_READ_SIZE].max
+    items = []
 
-    # Mastodon 5.0互換: ブーストを除外する指定
-    entries = entries.where(reblog_id: nil) if filter?(:exclude_reblogs)
+    FEED_READ_ROUNDS.times do
+      entries = feed_entries_page(position, read_size)
+      items.concat(visible_feed_items(entries))
+      break if items.size >= limit || entries.size < read_size
 
-    entries = entries.limit(limit * 2).to_a
+      position = position.merge((position[:min_id] ? :min_id : :max_id) => entries.last.sort_id)
+    end
 
-    # フィードが空ならlegacyにフォールバック
-    return build_home_timeline_legacy if entries.empty? && params[:max_id].blank? && params[:since_id].blank?
-
-    # エントリをステータスとリブログに分離
-    status_entries = entries.select { |e| e.reblog_id.nil? }
-    reblog_entries = entries.reject { |e| e.reblog_id.nil? }
-
-    # プライマリDBからオブジェクトとリブログを一括取得
-    statuses = load_statuses_from_entries(status_entries)
-    reblogs = load_reblogs_from_entries(reblog_entries)
-
-    # DMフィルタとリプライフィルタをRuby側で適用
-    statuses = apply_ruby_filters(statuses, user)
-    statuses = apply_requested_filters(statuses)
-
-    # sort_id順に再構成
-    sort_order = entries.map(&:sort_id)
-    build_sorted_timeline(statuses, reblogs, sort_order, limit)
+    items = items.first(limit)
+    cursor[:min_id] ? items.reverse : items
   end
 
   def build_public_timeline
@@ -78,16 +66,15 @@ class TimelineQuery
     # （ローカルTLで実測6.4秒、連合TLで2〜5.5秒）を選んでしまう。
     # 各インデックスは20260611000001/000004で作成。削除時はここも要修正
     index = local_only? ? 'idx_objects_local_id_desc' : 'idx_objects_public_id_desc'
-    statuses = public_timeline_scope.from(Arel.sql(%("objects" INDEXED BY "#{index}")))
-    apply_pagination_filters(statuses).limit(limit)
+    paginate(public_timeline_scope.from(Arel.sql(%("objects" INDEXED BY "#{index}"))), limit)
   end
 
   def build_hashtag_timeline(hashtag_name)
-    apply_pagination_filters(hashtag_timeline_scope(hashtag_name)).limit(limit)
+    paginate(hashtag_timeline_scope(hashtag_name), limit)
   end
 
   def build_list_timeline(list)
-    apply_pagination_filters(list_timeline_scope(list)).limit(limit)
+    paginate(list_timeline_scope(list), limit)
   end
 
   # 各タイムラインに載る投稿の条件(並び順・件数・ページングを除く)。ストリーミングで、
@@ -217,43 +204,45 @@ class TimelineQuery
                                        :poll, :tags,
                                        { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
                               actor: { avatar_attachment: :blob, header_attachment: :blob })
-                    .order('reblogs.created_at DESC')
     reblogs = timeline_filter.exclude_hidden_reblogs(reblogs)
-    apply_reblog_pagination_filters(reblogs).limit(limit * 2)
+    IdPagination.reblog_page(reblogs, limit * 2, **cursor)
   end
 
-  def apply_pagination_filters(query)
-    query = query.where(objects: { id: ...(params[:max_id]) }) if params[:max_id].present?
-    query = query.where('objects.id > ?', params[:since_id]) if params[:since_id].present? && params[:min_id].blank?
-    query = query.where('objects.id > ?', params[:min_id]) if params[:min_id].present?
-    query
+  # リクエストのページ位置(max_id・since_id・min_id)
+  def cursor
+    @cursor ||= { max_id: params[:max_id].presence, since_id: params[:since_id].presence, min_id: params[:min_id].presence }
   end
 
-  def apply_reblog_pagination_filters(query)
-    if params[:max_id].present?
-      max_time = snowflake_to_time(params[:max_id])
-      query = query.where(reblogs: { created_at: ...max_time }) if max_time
-    end
-    if params[:since_id].present? && params[:min_id].blank?
-      since_time = snowflake_to_time(params[:since_id])
-      query = query.where('reblogs.created_at > ?', since_time) if since_time
-    end
-    if params[:min_id].present?
-      min_time = snowflake_to_time(params[:min_id])
-      query = query.where('reblogs.created_at > ?', min_time) if min_time
-    end
-    query
-  end
-
-  def snowflake_to_time(id)
-    return nil if id.blank?
-
-    Letter::Snowflake.extract_timestamp(id)
-  rescue ArgumentError, RangeError
-    nil
+  # 投稿をIDでページングし、新しい順の配列で返す
+  def paginate(statuses, count)
+    IdPagination.page(statuses, count, **cursor, column: ActivityPubObject.arel_table[:id])
   end
 
   # フィードベースのタイムライン構築用ヘルパー
+
+  # フィードの1回ぶん。position に min_id があればそのすぐ新しい側から古い順、無ければ新しい順
+  def feed_entries_page(position, count)
+    entries = visible_feed_entries
+    entries = entries.where(reblog_id: nil) if filter?(:exclude_reblogs)
+    lower = position[:min_id] || position[:since_id]
+
+    entries = entries.where(sort_id: ...(position[:max_id].to_s)) if position[:max_id]
+    entries = entries.where('sort_id > ?', lower.to_s) if lower
+    entries.order(sort_id: position[:min_id] ? :asc : :desc).limit(count).to_a
+  end
+
+  # フィードのエントリを投稿とブーストにし、ホームに見せるものだけをエントリの並びのまま返す
+  def visible_feed_items(entries)
+    return [] if entries.empty?
+
+    statuses = load_statuses_from_entries(entries.select { |e| e.reblog_id.nil? })
+    reblogs = load_reblogs_from_entries(entries.reject { |e| e.reblog_id.nil? })
+    statuses = apply_requested_filters(apply_ruby_filters(statuses, user))
+
+    items_by_sort_id = statuses.index_by { |status| status.id.to_s }
+    reblogs.each { |reblog| items_by_sort_id[reblog.timeline_id] = reblog }
+    entries.filter_map { |entry| items_by_sort_id[entry.sort_id] }
+  end
 
   # ブロック・ミュート・ドメインブロックした相手のものを除いたホームのフィード
   def visible_feed_entries
@@ -338,17 +327,5 @@ class TimelineQuery
     return {} if ap_ids.empty?
 
     ActivityPubObject.where(ap_id: ap_ids).pluck(:ap_id, :actor_id).to_h
-  end
-
-  def build_sorted_timeline(statuses, reblogs, sort_order, limit)
-    # sort_idからオブジェクトへのマップを構築
-    items_by_sort_id = {}
-
-    statuses.each { |s| items_by_sort_id[s.id.to_s] = s }
-    reblogs.each { |r| items_by_sort_id[r.timeline_id] = r }
-
-    # sort_order順に並べて返却
-    result = sort_order.filter_map { |sort_id| items_by_sort_id[sort_id] }
-    result.first(limit)
   end
 end

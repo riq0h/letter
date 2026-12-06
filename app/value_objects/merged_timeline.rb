@@ -1,21 +1,24 @@
 # frozen_string_literal: true
 
 # タイムラインのマージを行うValueObject
-# ステータスとリブログを時系列で統合し、重複を除去する
+# ステータスとリブログを時系列で統合し、重複を除去する。
+# 新しい方からlimit件を残す。oldest_first なら古い方からlimit件を残す(min_id のページ)。
+# どちらも新しい順に並べて返す
 class MergedTimeline
   attr_reader :items, :limit
 
-  def initialize(statuses, reblogs, limit)
+  def initialize(statuses, reblogs, limit, oldest_first: false)
     @statuses = statuses
     @reblogs = reblogs
     @limit = limit
+    @oldest_first = oldest_first
     @items = merge_timelines
     freeze
   end
 
   # ファクトリメソッド
-  def self.merge(statuses, reblogs, limit)
-    new(statuses, reblogs, limit)
+  def self.merge(statuses, reblogs, limit, oldest_first: false)
+    new(statuses, reblogs, limit, oldest_first: oldest_first)
   end
 
   # Enumerableメソッドを委譲
@@ -60,10 +63,11 @@ class MergedTimeline
     merged_items = []
 
     all_items = build_timeline_items(status_array, reblog_array)
-    all_items = all_items.sort_by { |item| -item[:sort_id].to_i }
+    all_items = all_items.sort_by { |item| item[:sort_id].to_i }
+    all_items.reverse! unless @oldest_first
 
     process_timeline_items(all_items, seen_status_ids, merged_items)
-    merged_items
+    @oldest_first ? merged_items.reverse : merged_items
   end
 
   def build_timeline_items(status_array, reblog_array)

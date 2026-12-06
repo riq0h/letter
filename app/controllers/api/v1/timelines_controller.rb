@@ -81,6 +81,12 @@ module Api
 
       private
 
+      # タイムラインは、返したものがあれば必ず next を出す(Mastodonの Api::V1::Timelines::BaseController と同じ)。
+      # 見せない投稿を除いたり件数を丸めたりするので、返した件数では続きの有無が分からない
+      def next_page_expected?(_ids)
+        true
+      end
+
       def build_home_timeline_data
         timeline_query = TimelineQuery.new(current_user, timeline_params)
         timeline_items = timeline_query.build_home_timeline

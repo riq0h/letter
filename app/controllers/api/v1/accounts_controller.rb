@@ -2,7 +2,7 @@
 
 module Api
   module V1
-    class AccountsController < Api::BaseController # rubocop:disable Metrics/ClassLength
+    class AccountsController < Api::BaseController
       include StatusSerializationHelper
       include ApiPagination
       include FeaturedTagSerializer
@@ -56,11 +56,11 @@ module Api
         query = filtered_account_statuses(service_params)
         if truthy?(service_params[:pinned])
           # 固定投稿のみを取得(ほかの絞り込みも当てる)
-          pinned_statuses = query.pinned_only.limit(limit_param)
+          pinned_statuses = query.pinned_only(**pagination_cursor).limit(limit_param)
           statuses = pinned_statuses.map(&:object)
         else
           # 通常の投稿を取得
-          statuses = query.with_includes.ordered.limit(limit_param).call
+          statuses = query.with_includes.page(limit_param, **pagination_cursor)
 
           # リブログをマージ(ブースト・メディア・タグのどれかで絞るときは混ぜない)
           if account_reblogs_may_occur?(service_params)
@@ -69,11 +69,10 @@ module Api
                               .where(objects: { visibility: %w[public unlisted] })
                               .includes(object: [:actor, :media_attachments, :tags, :poll, { mentions: :actor }],
                                         actor: { avatar_attachment: :blob, header_attachment: :blob })
-                              .order(created_at: :desc)
             # 他人のプロフィールでは、ブロック・ミュート中の相手の投稿のブーストを出さない(Mastodonと同じ)
             reblogs = UserTimelineQuery.new(current_user).exclude_hidden_reblogs(reblogs) if current_user && current_user != @account
-            reblogs = apply_reblog_pagination_filters(reblogs, service_params).limit(limit_param)
-            statuses = MergedTimeline.merge(statuses, reblogs, limit_param).to_a
+            reblogs = IdPagination.reblog_page(reblogs, limit_param, **pagination_cursor)
+            statuses = MergedTimeline.merge(statuses, reblogs, limit_param, oldest_first: params[:min_id].present?).to_a
           end
         end
 
@@ -410,7 +409,7 @@ module Api
         query = query.only_media if truthy?(service_params[:only_media])
         query = query.exclude_replies if truthy?(service_params[:exclude_replies])
         query = query.exclude_direct if truthy?(service_params[:exclude_direct])
-        query.paginate(max_id: service_params[:max_id], since_id: service_params[:since_id], min_id: service_params[:min_id])
+        query
       end
 
       # MastodonのAccountStatusesFilter#reblogs_may_occur?と同じ
@@ -421,30 +420,6 @@ module Api
       # "true"・"1"などを真、"false"・"0"などを偽と読む(Mastodonのtruthy_param?と同じ)
       def truthy?(value)
         ActiveModel::Type::Boolean.new.cast(value) == true
-      end
-
-      def apply_reblog_pagination_filters(query, service_params)
-        if service_params[:max_id].present?
-          max_time = snowflake_to_time(service_params[:max_id])
-          query = query.where(reblogs: { created_at: ...max_time }) if max_time
-        end
-        if service_params[:since_id].present?
-          since_time = snowflake_to_time(service_params[:since_id])
-          query = query.where('reblogs.created_at > ?', since_time) if since_time
-        end
-        if service_params[:min_id].present?
-          min_time = snowflake_to_time(service_params[:min_id])
-          query = query.where('reblogs.created_at > ?', min_time) if min_time
-        end
-        query
-      end
-
-      def snowflake_to_time(id)
-        return nil if id.blank?
-
-        Letter::Snowflake.extract_timestamp(id)
-      rescue ArgumentError, RangeError
-        nil
       end
     end
   end

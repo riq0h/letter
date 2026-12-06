@@ -58,25 +58,24 @@ RSpec.describe AccountStatusesQuery do
     end
   end
 
-  describe '#paginate' do
-    let!(:first_status) { create(:activity_pub_object, :note, actor: account) }
-    let!(:second_status) { create(:activity_pub_object, :note, actor: account) }
-    let!(:third_status) { create(:activity_pub_object, :note, actor: account) }
-
-    context 'with max_id' do
-      it 'returns statuses before max_id' do
-        result = query.paginate(max_id: third_status.id).call
-        expect(result).to include(first_status, second_status)
-        expect(result).not_to include(third_status)
+  describe '#page' do
+    let!(:statuses) do
+      [40, 30, 20, 10].map do |minutes|
+        create(:activity_pub_object, :note, actor: account,
+                                            id: Letter::Snowflake.generate_at(minutes.minutes.ago, sequence: 0))
       end
     end
 
-    context 'with since_id' do
-      it 'returns statuses after since_id' do
-        result = query.paginate(since_id: first_status.id).call
-        expect(result).to include(second_status, third_status)
-        expect(result).not_to include(first_status)
-      end
+    it 'returns statuses before max_id, newest first' do
+      expect(query.page(2, max_id: statuses[3].id)).to eq([statuses[2], statuses[1]])
+    end
+
+    it 'returns the newest statuses after since_id' do
+      expect(query.page(2, since_id: statuses[0].id)).to eq([statuses[3], statuses[2]])
+    end
+
+    it 'returns the statuses right after min_id, newest first' do
+      expect(query.page(2, min_id: statuses[0].id)).to eq([statuses[2], statuses[1]])
     end
   end
 

@@ -14,7 +14,8 @@ class AccountStatusesQuery
     @relation
   end
 
-  def pinned_only
+  # 固定投稿の一覧。並びは固定した順のままで、max_id・since_id・min_id は投稿のIDの範囲だけを絞る
+  def pinned_only(max_id: nil, since_id: nil, min_id: nil)
     refresh_remote_pins unless @account.local?
 
     pinned_relation = @account.pinned_statuses
@@ -24,6 +25,10 @@ class AccountStatusesQuery
     # 可視性フィルタリングを適用
     pinned_relation = apply_visibility_filters_to_pinned(pinned_relation)
     pinned_relation = @filters.reduce(pinned_relation) { |relation, filter| filter.call(relation) }
+    object_id = ActivityPubObject.arel_table[:id]
+    lower = min_id.presence || since_id.presence
+    pinned_relation = pinned_relation.where(object_id.lt(max_id)) if max_id.present?
+    pinned_relation = pinned_relation.where(object_id.gt(lower)) if lower
     pinned_relation.ordered
   end
 
@@ -47,13 +52,10 @@ class AccountStatusesQuery
     filter { |relation| tag ? relation.merge(ActivityPubObject.tagged_with(tag.id)) : relation.none }
   end
 
-  def paginate(max_id: nil, since_id: nil, min_id: nil)
-    filter do |relation|
-      relation = relation.where(objects: { id: ...(max_id) }) if max_id.present?
-      relation = relation.where('objects.id > ?', since_id) if since_id.present?
-      relation = relation.where('objects.id > ?', min_id) if min_id.present?
-      relation
-    end
+  # IDでページングし、新しい順の配列で返す(max_id・since_id・min_id の意味は IdPagination と同じ)
+  def page(count, max_id: nil, since_id: nil, min_id: nil)
+    IdPagination.page(@relation, count, max_id: max_id, since_id: since_id, min_id: min_id,
+                                        column: ActivityPubObject.arel_table[:id])
   end
 
   def exclude_pinned(pinned_ids)
