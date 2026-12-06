@@ -51,11 +51,13 @@ validate_environment() {
         fi
     fi
     
-    # 本番環境の場合はSECRET_KEY_BASEをチェック・生成
-    if [ "$RAILS_ENV" = "production" ] && [ -z "$SECRET_KEY_BASE" ]; then
-        echo "本番環境用のSECRET_KEY_BASEを生成中..."
-        export SECRET_KEY_BASE=$(bundle exec rails secret)
-        echo "OK: SECRET_KEY_BASEを生成しました"
+    # 本番では SECRET_KEY_BASE(または、それを入れた credentials を開く鍵)が要る。起動のたびに作り直すと、
+    # ログインやプッシュ通知の購読解除のリンクが再起動のたびに使えなくなるので、作らずに止める
+    # (Mastodon も設定が無ければ起動しない)
+    if [ "$RAILS_ENV" = "production" ] && [ -z "$SECRET_KEY_BASE" ] && [ -z "$RAILS_MASTER_KEY" ] && [ ! -f config/master.key ]; then
+        echo "ERROR: SECRET_KEY_BASEが設定されていません"
+        echo "       .env に SECRET_KEY_BASE=<bin/rails secret の出力> を書いてから、コンテナを作り直してください"
+        exit 1
     fi
     
     # 本番環境での追加チェック
@@ -205,8 +207,7 @@ main() {
     
     # 環境変数設定
     RAILS_ENV=${RAILS_ENV:-development}
-    secret_key=${SECRET_KEY_BASE:-$(bundle exec rails secret)}
-    
+
     # 依存関係の確認（インストールはDockerfileで完了済み）
     echo "依存関係の確認中..."
     if BUNDLE_FROZEN=true bundle check > /dev/null 2>&1; then
@@ -219,8 +220,10 @@ main() {
     # アセットはスキップしない: /appはbind-mountされておりイメージビルド時の
     # プリコンパイル結果は古くなる。ビューで新しいTailwindクラスを使うと
     # CSSに含まれずスタイルが欠落するため、起動時に毎回再ビルドする(数秒)。
+    # SECRET_KEY_BASE は、渡されていればそのまま引き継ぐ。無ければ bin/setup が .env の値を使い、
+    # それも無ければ Rails の既定(本番では credentials)に任せる
     echo "bin/setupを実行中..."
-    RAILS_ENV="${RAILS_ENV}" SECRET_KEY_BASE="${secret_key}" SKIP_BUNDLE_INSTALL=true SKIP_PROCESS_MANAGEMENT=true bundle exec ruby bin/setup --skip-server
+    RAILS_ENV="${RAILS_ENV}" SKIP_BUNDLE_INSTALL=true SKIP_PROCESS_MANAGEMENT=true bundle exec ruby bin/setup --skip-server
     start_solid_queue
     
     

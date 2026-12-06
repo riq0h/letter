@@ -1,2 +1,2 @@
-web: bin/rails server -p $PORT
-worker: bin/rails solid_queue:start
+web: SOLID_QUEUE_IN_PUMA=false bin/rails server -p $PORT
+worker: bin/jobs

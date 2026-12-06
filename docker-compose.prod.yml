@@ -15,14 +15,9 @@ services:
       # 本番環境設定
       RAILS_ENV: production
       RAILS_LOG_LEVEL: info
-      RAILS_LOG_TO_STDOUT: true
-      RAILS_SERVE_STATIC_FILES: true
       
       # 本番用のActivityPub設定
       ACTIVITYPUB_PROTOCOL: https
-      
-      # セキュリティ設定
-      FORCE_SSL: ${FORCE_SSL:-true}
       
       # パフォーマンス設定
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
@@ -35,10 +30,8 @@ services:
       - .:/app
       - storage:/app/storage
       - logs:/app/log
-      - uploads:/app/public/uploads
       - assets:/app/app/assets/builds
       - public_assets:/app/public/assets
-      - database_files:/app/db/storage
       - tmp:/app/tmp
       
     # 本番環境用リソース制限
@@ -72,13 +65,9 @@ volumes:
     driver: local
   logs:
     driver: local  
-  uploads:
-    driver: local
   assets:
     driver: local
   public_assets:
-    driver: local
-  database_files:
     driver: local
   tmp:
     driver: local

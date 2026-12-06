@@ -6,7 +6,6 @@ RUN apt-get update -qq && \
     apt-get upgrade -y && \
     apt-get install --no-install-recommends -y \
     curl \
-    jq \
     libsqlite3-0 \
     sqlite3 \
     && rm -rf /var/lib/apt/lists/*
@@ -21,8 +20,6 @@ RUN apt-get update -qq && \
     git \
     libyaml-dev \
     libsqlite3-dev \
-    nodejs \
-    npm \
     pkg-config \
     libvips-dev \
     libpng-dev \
@@ -42,33 +39,26 @@ ENV BUNDLE_PATH="/usr/local/bundle"
 
 # 依存関係ファイルをコピー
 COPY --link Gemfile Gemfile.lock ./
-COPY --link package*.json ./
 
-# gemをインストール(Gemfile.lock のとおりに入れ、書き換えない)
+# gemをインストール(Gemfile.lock のとおりに入れ、書き換えない)。ダウンロードした .gem はイメージに残さない
 RUN BUNDLE_FROZEN=true bundle install --jobs 4 --retry 3 && \
-    rm -rf ~/.bundle/cache
-
-# Node.js依存関係をインストール
-RUN npm ci --omit=dev && \
-    npm cache clean --force
+    rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache
 
 # アプリケーションコードをコピー
 COPY --link . .
 
-# アセットをプリコンパイル（本番ビルド用のダミーシークレット使用）
+# アセットをプリコンパイルする(ダミーのシークレットを使う)。本番では、アセットはコンテナの起動のたびに
+# bin/setup が作り直す。ここで作ったものは、アセットのボリュームを初めて作るときの中身になる
 RUN SECRET_KEY_BASE_DUMMY=1 bundle exec rails assets:precompile
 
 # 実行時ステージ
 FROM base AS runner
 
-# 実行時依存関係をインストール（ヘルスチェック用procpsとnpm含む）
+# 実行時依存関係をインストール。ヘルスチェックは curl、ncurses-bin は管理ツールの画面の消去(clear)、
+# inotify-tools は開発用の Procfile.dev.watch が使う
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y \
     procps \
-    nodejs \
-    npm \
-    file \
-    postgresql-client \
     curl \
     sqlite3 \
     gzip \
@@ -101,7 +91,8 @@ RUN groupadd --system --gid 1000 letter && \
 
 # ビルダーステージから成果物をコピー
 COPY --from=builder --chown=letter:letter /app /app
-COPY --from=builder --chown=letter:letter /usr/local/bundle /usr/local/bundle
+# gem は root の持ち物のままにし、実行するユーザ(letter)からは読むだけにする(Rails の既定の Dockerfile と同じ)
+COPY --from=builder /usr/local/bundle /usr/local/bundle
 
 # bundlerのPATHと環境変数を設定
 ENV PATH="/app/bin:/usr/local/bundle/bin:$PATH"

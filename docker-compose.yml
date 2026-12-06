@@ -3,16 +3,19 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # 作業ツリーの docker/entrypoint.sh を使う(イメージにコピーしたものは、イメージを作り直すまで古いまま)。
+    # entrypoint を指定するとイメージの CMD は使われないので、command も指定する
+    entrypoint: ["bash", "/app/docker/entrypoint.sh"]
+    command: ["bin/docker-start"]
     ports:
-      - "3002:3002"
+      # このホストからだけ受ける(本番の docker-compose.prod.yml と重ねて使っても、外には開かない)
+      - "127.0.0.1:3002:3002"
     volumes:
       # For development: mount source for live editing
       - .:/app
-      - node_modules:/app/node_modules
       # Persistent storage
       - storage:/app/storage
       - logs:/app/log
-      - uploads:/app/public/uploads
     env_file:
       - .env
     stdin_open: true
@@ -25,7 +28,5 @@ services:
       start_period: 30s
 
 volumes:
-  node_modules:
   storage:
   logs:
-  uploads:

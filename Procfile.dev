@@ -1,2 +1,2 @@
-web: bin/rails server -p 3000
-worker: bin/rails solid_queue:start
+web: SOLID_QUEUE_IN_PUMA=false bin/rails server -p 3000
+worker: bin/jobs

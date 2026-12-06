@@ -1,10 +1,30 @@
 #!/usr/bin/env ruby
 require "fileutils"
+require "securerandom"
 
 APP_ROOT = File.expand_path("..", __dir__)
 
 def system!(*args)
   system(*args, exception: true)
+end
+
+# .envに書いてある値(読めないとき・無いときは nil)
+def env_file_value(key)
+  return nil unless File.readable?(".env")
+
+  File.foreach(".env") do |line|
+    name, value = line.strip.split("=", 2)
+    next unless name == key && value
+
+    value = value.sub(/\A(["'])(.*)\1\z/, '\2')
+    return value unless value.empty?
+  end
+  nil
+end
+
+# SECRET_KEY_BASE の代わりに、credentials から読める見込みがあるか(credentials を開く鍵があるか)
+def credentials_key_available?
+  !ENV["RAILS_MASTER_KEY"].to_s.empty? || !env_file_value("RAILS_MASTER_KEY").nil? || File.exist?("config/master.key")
 end
 
 def print_header(message)
@@ -51,7 +71,7 @@ FileUtils.chdir APP_ROOT do
   
   # 環境に応じた設定値を決定
   domain = is_production ? 'your-domain.example.com' : 'localhost'
-  protocol = is_production ? 'https' : ''
+  protocol = is_production ? 'https' : 'http'
   queue_in_puma = is_production ? 'false' : 'true'
   
   env_template = <<~ENV
@@ -68,7 +88,7 @@ FileUtils.chdir APP_ROOT do
     VAPID_PUBLIC_KEY=
     VAPID_PRIVATE_KEY=
 
-    # ActivityPubではHTTPSでなければ通信できません#{is_production ? '' : '（ローカル開発時は空欄可）'}
+    # ActivityPubではHTTPSでなければ通信できません#{is_production ? '' : '（ローカル開発では http）'}
     ACTIVITYPUB_PROTOCOL=#{protocol}
 
     # Rails環境設定
@@ -128,8 +148,21 @@ FileUtils.chdir APP_ROOT do
     end
   else
     print_warning ".envファイルが見つかりません。デフォルト設定で作成します"
+    env_content = env_template
+    new_secret_key = nil
+    if is_production
+      # 本番では SECRET_KEY_BASE も作って書く(.env は所有者だけが読める。.env.template には書かない)
+      new_secret_key = SecureRandom.hex(64)
+      env_content += <<~ENV
+
+        # Cookieやリンクの署名に使う秘密の値。変えると、ログインなどがすべて切れます
+        SECRET_KEY_BASE=#{new_secret_key}
+      ENV
+    end
     begin
-      File.write(".env", env_template, perm: 0o600)
+      File.write(".env", env_content, perm: 0o600)
+      # 書けた値だけを使う(書けなかった値で起動すると、次の起動で別の値になり、ログインがすべて切れる)
+      ENV["SECRET_KEY_BASE"] = new_secret_key if new_secret_key && ENV["SECRET_KEY_BASE"].to_s.empty?
       print_success ".envファイルを作成しました（#{rails_env}環境用のデフォルト設定）"
     rescue SystemCallError => e
       # コンテナからは作業ツリーに書けないことがある。渡されている環境変数で起動を続ける
@@ -165,9 +198,17 @@ FileUtils.chdir APP_ROOT do
   # 3. データベースの確認と準備
   print_info "3. データベースの確認と準備..."
   
-  # 環境変数設定
-  secret_key = ENV['SECRET_KEY_BASE'] || `bundle exec rails secret`.strip
-  env_cmd = "RAILS_ENV=#{rails_env} SECRET_KEY_BASE=\"#{secret_key}\""
+  # Railsのタスクに渡す環境変数。値はコマンドラインに並べない(同じホストのほかのユーザから ps で読める)。
+  # SECRET_KEY_BASE は、渡された環境変数か .env の値を使う。本番でどちらも無く、credentials も開けなければ止める
+  # (起動のたびに作り直すと、ログインやプッシュ通知の購読解除のリンクが再起動のたびに使えなくなる)
+  secret_key = ENV['SECRET_KEY_BASE'].to_s.empty? ? env_file_value("SECRET_KEY_BASE") : ENV['SECRET_KEY_BASE']
+  if is_production && secret_key.nil? && !credentials_key_available?
+    print_error "SECRET_KEY_BASEが設定されていません"
+    print_info ".env に SECRET_KEY_BASE=<bin/rails secret の出力> を書いてから、もう一度実行してください"
+    exit 1
+  end
+  task_env = { "RAILS_ENV" => rails_env }
+  task_env["SECRET_KEY_BASE"] = secret_key if secret_key
   
   # storageディレクトリの確実な作成
   unless Dir.exist?("storage")
@@ -180,7 +221,7 @@ FileUtils.chdir APP_ROOT do
   # 3つのデータベース(primary・cache・queue)すべてが対象
   print_info "データベースの準備(db:prepare)..."
   begin
-    system! "#{env_cmd} bin/rails db:prepare"
+    system!(task_env, "bin/rails", "db:prepare")
     print_success "データベースの準備が完了しました (#{rails_env}環境)"
   rescue => e
     print_error "データベースの準備に失敗しました: #{e.message}"
@@ -247,7 +288,7 @@ FileUtils.chdir APP_ROOT do
   
   unless File.exist?("config/queue.yml")
     print_info "queue.ymlが存在しないため、Solid Queueをインストールします..." 
-    system("#{env_cmd} bin/rails solid_queue:install 2>/dev/null")
+    system(task_env, "bin/rails", "solid_queue:install", out: File::NULL, err: File::NULL)
   else
     print_success "queue.ymlが既に存在します"
   end
@@ -262,14 +303,6 @@ FileUtils.chdir APP_ROOT do
     print_success "すべてのSolid関連データベースが正常にセットアップされました"
   else
     print_warning "一部のSolid関連データベースに問題があります (Cache:#{cache_ok} Queue:#{queue_ok})"
-  end
-
-  # production環境の場合はSECRET_KEY_BASEをチェック
-  if rails_env == 'production' && ENV['SECRET_KEY_BASE'].nil?
-    print_info "production環境用のSECRET_KEY_BASEを生成中..."
-    secret_key = `bundle exec rails secret`.strip
-    ENV['SECRET_KEY_BASE'] = secret_key
-    print_success "SECRET_KEY_BASEを生成しました"
   end
 
 
@@ -290,8 +323,12 @@ FileUtils.chdir APP_ROOT do
     print_success "アセットのプリコンパイルをスキップしました"
   else
     print_info "5. アセットのプリコンパイル..."
-    system! "#{env_cmd} bin/rails assets:precompile"
-    print_success "アセットのプリコンパイルが完了しました"
+    if system(task_env, "bin/rails", "assets:precompile")
+      print_success "アセットのプリコンパイルが完了しました"
+    else
+      # 失敗しても起動は続ける(本番では、前回作ったアセットがボリュームに残っているので、それを使う)
+      print_error "アセットのプリコンパイルに失敗しました。前回のアセットのまま続けます"
+    end
   end
 
   # 6. 既存プロセスの確認と停止
@@ -496,7 +533,7 @@ FileUtils.chdir APP_ROOT do
     puts "  pkill -f 'rails server|solid.*queue'"
     puts ""
     print_info "統合管理ツール:"
-    puts "  bin/letter_manager.rb - アカウントの作成や削除、システムの再起動"
+    puts "  bin/letter_manager.rb - アカウントの作成や削除、状態の確認"
   else
     print_success "サーバの起動をスキップしました (--skip-server)"
   end
