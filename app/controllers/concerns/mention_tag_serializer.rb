@@ -79,9 +79,10 @@ module MentionTagSerializer
     # タグ名の存在をバリデート
     return nil unless tag&.name
 
+    # 名前とURLは、ほかのAPIのハッシュタグ(TagSerializer)と同じ
     {
-      name: (tag.display_name || tag.name).to_s,
-      url: "#{Rails.application.config.activitypub.base_url}/tags/#{tag.name}"
+      name: tag.displayed_name,
+      url: tag.url
     }
   rescue StandardError => e
     Rails.logger.warn "Failed to serialize tag #{tag&.id}: #{e.message}"

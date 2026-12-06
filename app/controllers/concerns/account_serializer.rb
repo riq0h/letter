@@ -172,17 +172,20 @@ module AccountSerializer
   end
 
   # 自分のアカウントにだけ付ける値(MastodonのCredentialAccountSerializerと同じ)。indexable(全文検索に
-  # 載せてよいか)は自分のものだけを持っているので、ここで返す
+  # 載せてよいか)は自分のものだけを持っているので、ここで返す。
+  # 投稿の既定値(privacy・sensitive・language・quote_policy)は、update_credentials で保存した設定
   def self_account_attributes(account)
     {
       indexable: account.indexable || false,
       source: {
-        privacy: 'public',
-        sensitive: false,
+        privacy: account.setting('posting:default:visibility'),
+        sensitive: account.setting('posting:default:sensitive') || false,
         language: account_language(account),
         quote_policy: account.setting('posting:default:quote_policy'),
         note: account.note || '',
         fields: account_source_fields(account),
+        # 承認を待っているフォローリクエストの数(Mastodonと同じく40件まで数える)
+        follow_requests_count: account.reverse_follows.where(accepted: false).limit(40).count,
         discoverable: account.discoverable || false,
         indexable: account.indexable || false
       }
@@ -201,12 +204,9 @@ module AccountSerializer
     []
   end
 
+  # 新しい投稿の既定の言語。投稿に補う言語(ActivityPubObject#default_language)と同じ
   def account_language(account)
-    if account.respond_to?(:language) && account.language.present?
-      account.language
-    else
-      Rails.application.config.activitypub.default_locale
-    end
+    account.setting('posting:default:language').presence || Rails.application.config.activitypub.default_locale
   end
 
   # 既定の画像も絶対URLで返す。相対URLは、クライアントが自分のオリジンで読もうとして壊れる

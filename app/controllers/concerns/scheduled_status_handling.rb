@@ -49,8 +49,8 @@ module ScheduledStatusHandling
     # textパラメータは削除（statusを使用）
     base_params.delete('text')
 
-    # visibilityのデフォルト値を確保
-    base_params['visibility'] ||= 'public'
+    # 公開範囲の指定が無ければ、投稿と同じくユーザの既定の設定にする
+    base_params['visibility'] = current_user.setting('posting:default:visibility').presence || 'public' if base_params['visibility'].blank?
 
     base_params['poll'] = poll_params if poll_params.present?
 

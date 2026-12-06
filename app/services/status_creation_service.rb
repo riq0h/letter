@@ -51,8 +51,9 @@ class StatusCreationService
     end
   end
 
+  # 公開範囲と閲覧注意は、指定が無ければユーザの既定の設定(MastodonのPostStatusServiceと同じ)
   def build_status(id)
-    visibility = @options[:visibility].presence || 'public'
+    visibility = @options[:visibility].presence || @actor.setting('posting:default:visibility').presence || 'public'
 
     ActivityPubObject.new(
       id: id,
@@ -62,7 +63,7 @@ class StatusCreationService
       # 本文はクライアントが書いた文(プレーンテキスト)
       content_from_client: true,
       summary: @options[:spoiler_text],
-      sensitive: @options[:sensitive],
+      sensitive: requested_sensitive,
       visibility: visibility,
       # 選ばれた言語は、言語のタグに見えるときだけ使う。使えなければ空にし、モデルが既定の言語で補う
       language: ActivityPubLanguage.from_client(@options[:language]),
@@ -85,6 +86,11 @@ class StatusCreationService
 
     status.in_reply_to_ap_id = ActivityPubObject.where(id: reply_id, object_type: %w[Note Question]).pick(:ap_id)
     reject!(status, REPLY_NOT_FOUND) if status.in_reply_to_ap_id.nil?
+  end
+
+  def requested_sensitive
+    sensitive = ActiveModel::Type::Boolean.new.cast(@options[:sensitive])
+    sensitive.nil? ? @actor.setting('posting:default:sensitive') : sensitive
   end
 
   # 指定がなければユーザの既定の設定

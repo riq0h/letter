@@ -40,7 +40,8 @@ module Api
 
       # GET /api/v1/notifications/unread_count (Mastodon 4.3以降)
       def unread_count
-        render json: { count: unread_notifications_count }
+        limit = unread_count_limit
+        render json: { count: [unread_notifications.limit(limit).count, limit].min }
       end
 
       # GET /api/v1/notifications/:id
@@ -54,16 +55,14 @@ module Api
 
       # POST /api/v1/notifications/clear
       def clear
-        current_user.notifications.delete_all
-        # マーカーも削除して整合性を保つ
-        current_user.markers.for_timeline('notifications').destroy_all
+        clear_notifications!
         render_empty
       end
 
       # POST /api/v1/notifications/:id/dismiss
       def dismiss
-        update_marker_if_needed(@notification)
         @notification.destroy!
+        repoint_notifications_marker!
         render_empty
       end
 
@@ -133,22 +132,6 @@ module Api
 
         types = Array(params[:types])
         types.empty? || FULL_LIST_TYPES.all? { |type| types.include?(type) }
-      end
-
-      # 削除対象の通知がマーカーの場合、直前の通知にマーカーを移動
-      def update_marker_if_needed(notification)
-        marker = current_user.markers.for_timeline('notifications').first
-        return unless marker&.last_read_id == notification.id.to_s
-
-        older = current_user.notifications
-                            .where(id: ...notification.id)
-                            .order(id: :desc)
-                            .first
-        if older
-          marker.update!(last_read_id: older.id.to_s)
-        else
-          marker.destroy
-        end
       end
 
       def filtered_notifications

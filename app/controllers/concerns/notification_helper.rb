@@ -48,17 +48,42 @@ module NotificationHelper
     params.fetch(:limit, 40).to_i.clamp(1, 80)
   end
 
-  # 既読位置(マーカー)より新しい通知の数(v1・v2の unread_count)。limit(既定・上限1000)で打ち切る
-  def unread_notifications_count
-    last_read_id = current_user.markers.for_timeline('notifications').first&.last_read_id.to_i
+  # 既読位置(マーカー)より新しい通知(v1・v2の unread_count が数えるもの)
+  def unread_notifications
+    last_read_id = notifications_marker&.last_read_id.to_i
 
     scope = current_user.notifications.where('id > ?', last_read_id)
     scope = scope.where(notification_type: params[:types]) if params[:types].present?
     scope = scope.where.not(notification_type: params[:exclude_types]) if params[:exclude_types].present?
     scope = scope.where(from_account_id: params[:account_id]) if params[:account_id].present?
+    scope
+  end
 
-    limit = (params[:limit] || 1000).to_i.clamp(1, 1000)
-    [scope.limit(limit).count, limit].min
+  # unread_count が数える上限(limit)。既定・上限は1000
+  def unread_count_limit
+    (params[:limit] || 1000).to_i.clamp(1, 1000)
+  end
+
+  def notifications_marker
+    current_user.markers.for_timeline('notifications').first
+  end
+
+  # 通知をすべて消し、既読位置(マーカー)も消す(v1・v2の clear)。マーカーが消えた通知を指したまま残らないようにする
+  def clear_notifications!
+    current_user.notifications.delete_all
+    current_user.markers.for_timeline('notifications').destroy_all
+  end
+
+  # 通知を消した後に、既読位置(マーカー)が消えた通知を指していれば、残っている中で直前の通知へ移す。
+  # 直前の通知が無ければマーカーを消す(v1・v2の dismiss)。Moshidonは一覧の中からマーカーと同じIDの
+  # 通知を探すので、消えた通知を指したままだと、1ページの件数を未読数として表示する
+  def repoint_notifications_marker!
+    marker = notifications_marker
+    return if marker&.last_read_id.blank?
+    return if current_user.notifications.exists?(id: marker.last_read_id)
+
+    older = current_user.notifications.where(id: ...marker.last_read_id.to_i).order(id: :desc).first
+    older ? marker.update!(last_read_id: older.id.to_s) : marker.destroy
   end
 
   def apply_notification_pagination(notifications)

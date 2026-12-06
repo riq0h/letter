@@ -20,7 +20,7 @@ module Api
         tags = followed_tags.map(&:tag)
         preload_hashtag_histories(tags)
 
-        render json: tags.map { |tag| serialized_tag(tag, include_history: true).merge(following: true) }
+        render json: tags.map { |tag| serialized_tag(tag, following: true) }
       end
     end
   end

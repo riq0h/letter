@@ -71,6 +71,17 @@ class Tag < ApplicationRecord
     name
   end
 
+  # APIで返す名前。投稿に書かれた表記(display_name。大文字や全角を残したもの)があればそれ、
+  # 無ければ正規化した名前(Mastodonの Tag#display_name と同じ)
+  def displayed_name
+    display_name.presence || name
+  end
+
+  # このサーバのハッシュタグのページ。名前はURLに使える形にする(本文のタグのリンク・連合の href と同じ)
+  def url
+    "#{Rails.application.config.activitypub.base_url}/tags/#{ERB::Util.url_encode(name)}"
+  end
+
   def increment_usage!
     self.class.update_counters(id, usage_count: 1)
     touch

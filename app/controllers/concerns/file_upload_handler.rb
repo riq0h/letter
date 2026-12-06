@@ -7,6 +7,8 @@ module FileUploadHandler
   PROFILE_IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp].freeze
   # 大きさの上限。Mastodonはどちらも8MB。その2倍にする
   PROFILE_IMAGE_SIZE_LIMITS = { avatar: 16.megabytes, header: 16.megabytes }.freeze
+  # 新しい投稿の既定の公開範囲にできるもの(Mastodonの UserSettings の default_privacy と同じ)
+  DEFAULT_PRIVACY_SETTINGS = %w[public unlisted private].freeze
 
   private
 
@@ -52,7 +54,7 @@ module FileUploadHandler
     # アバター・ヘッダーが受け付けられなかったときは、すでに422を返している
     return if performed?
 
-    update_default_quote_policy
+    update_posting_defaults
     update_params = account_params.except(:avatar, :header, :fields_attributes, :locked, :bot)
     update_params.merge!(locked_and_bot_attributes)
 
@@ -112,12 +114,22 @@ module FileUploadHandler
     end
   end
 
-  # 新しい投稿の引用の許可設定の既定値(Mastodon 4.5のsource[quote_policy])
-  def update_default_quote_policy
-    quote_policy = params.dig(:source, :quote_policy)
-    return unless QuotePolicy::SETTINGS.include?(quote_policy)
+  # 新しい投稿の既定値(source[privacy]・source[sensitive]・source[language]・source[quote_policy])。
+  # 送られた項目のうち、使える値のものだけを変える(Mastodonの CredentialsController#user_params と同じ項目)。
+  # 投稿の作成・source・/api/v1/preferences は、この設定を読む
+  def update_posting_defaults
+    source = params[:source]
+    return unless source.respond_to?(:key?)
 
-    current_user.update_setting('posting:default:quote_policy', quote_policy)
+    defaults = {
+      'posting:default:visibility' => (source[:privacy] if DEFAULT_PRIVACY_SETTINGS.include?(source[:privacy])),
+      'posting:default:sensitive' => ActiveModel::Type::Boolean.new.cast(source[:sensitive]),
+      'posting:default:language' => (ActivityPubLanguage.from_client(source[:language]) if source[:language].present?),
+      'posting:default:quote_policy' => (source[:quote_policy] if QuotePolicy::SETTINGS.include?(source[:quote_policy]))
+    }.compact
+    return if defaults.empty?
+
+    current_user.update!(settings: (current_user.settings || {}).merge(defaults))
   end
 
   def render_account_update_errors

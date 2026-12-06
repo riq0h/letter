@@ -16,13 +16,7 @@ module Api
         if tag
           render json: serialized_hashtag_with_following(tag)
         else
-          # タグが存在しない場合は基本的な情報で作成
-          render json: {
-            name: tag_name,
-            url: "#{Rails.application.config.activitypub.base_url}/tags/#{tag_name}",
-            history: [],
-            following: false
-          }
+          render json: serialized_unknown_tag(tag_name)
         end
       end
 
@@ -53,12 +47,7 @@ module Api
           current_user.followed_tags.where(tag: tag).destroy_all
           render json: serialized_hashtag_with_following(tag, following: false)
         else
-          render json: {
-            name: tag_name,
-            url: "#{Rails.application.config.activitypub.base_url}/tags/#{tag_name}",
-            history: [],
-            following: false
-          }
+          render json: serialized_unknown_tag(tag_name)
         end
       end
 
@@ -75,14 +64,13 @@ module Api
       end
 
       def serialized_hashtag_with_following(tag, following: nil)
-        following_status = following || current_user&.followed_tags&.exists?(tag: tag)
+        following = current_user.present? && current_user.followed_tags.exists?(tag: tag) if following.nil?
+        serialized_tag(tag, following: following)
+      end
 
-        {
-          name: tag.name,
-          url: "#{Rails.application.config.activitypub.base_url}/tags/#{tag.name}",
-          history: build_hashtag_history(tag),
-          following: following_status
-        }
+      # このサーバにまだ無いタグ。保存はせず、同じ形で返す(Mastodonと同じ)
+      def serialized_unknown_tag(tag_name)
+        serialized_tag(Tag.new(name: tag_name), include_history: false, following: false)
       end
     end
   end

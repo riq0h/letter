@@ -6,6 +6,9 @@ module Api
       include StatusSerializationHelper
       include NotificationHelper
 
+      # 未読のグループを数えるときに読む通知の数の上限(unread_count の limit の上限の2倍)
+      UNREAD_SCAN_LIMIT = 2_000
+
       before_action -> { doorkeeper_authorize! :read, :'read:notifications' }, except: %i[clear dismiss]
       before_action -> { doorkeeper_authorize! :write, :'write:notifications' }, only: %i[clear dismiss]
       before_action :require_user!
@@ -83,21 +86,28 @@ module Api
       end
 
       # POST /api/v2/notifications/:group_key/dismiss
+      # 既読位置(マーカー)の通知を消したときは、v1と同じくマーカーを移す
       def dismiss
         group_notifications.destroy_all
+        repoint_notifications_marker!
 
         render_empty
       end
 
       # POST /api/v2/notifications/clear
       def clear
-        current_user.notifications.delete_all
+        clear_notifications!
         render_empty
       end
 
       # GET /api/v2/notifications/unread_count
+      # 既読位置より新しい通知を、一覧と同じグループの数で数える(Mastodonの v2 と同じ。同じ投稿への
+      # お気に入りがまとまっていれば1つ)。読む通知は UNREAD_SCAN_LIMIT 件まで
       def unread_count
-        render json: { count: unread_notifications_count }
+        notifications = unread_notifications.select(:id, :notification_type, :activity_type, :activity_id, :created_at)
+                                            .order(id: :desc).limit(UNREAD_SCAN_LIMIT).to_a
+        group_keys = NotificationGrouping.new(current_user, grouped_types: params[:grouped_types]).keys_for(notifications)
+        render json: { count: [group_keys.values.uniq.size, unread_count_limit].min }
       end
 
       private
