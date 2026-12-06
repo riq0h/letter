@@ -21,6 +21,18 @@ RSpec.describe RetentionCleanupJob do
       expect(LinkPreview.ids).to contain_exactly(used.id)
       expect(unused.class.exists?(unused.id)).to be false
     end
+
+    it 'keeps a preview that was shown recently even when it was fetched long ago' do
+      shown = LinkPreview.create!(url: 'https://news.example/shown', title: 'Shown', updated_at: 400.days.ago, last_used_at: 3.days.ago)
+      forgotten = LinkPreview.create!(url: 'https://news.example/forgotten', title: 'Forgotten', updated_at: 500.days.ago,
+                                      last_used_at: 400.days.ago)
+      InstanceConfig.set('link_preview_retention_days', '360')
+
+      described_class.perform_now
+
+      expect(LinkPreview.ids).to contain_exactly(used.id, shown.id)
+      expect(LinkPreview.exists?(forgotten.id)).to be false
+    end
   end
 
   describe 'tag usage histories' do

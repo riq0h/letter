@@ -11,13 +11,17 @@ class LinkPreview < ApplicationRecord
   REFRESH_INTERVAL = 1.week
   # 取得できなかったURL(題名の無い記録)を、次に取りに行くまでの期間
   FAILED_RETRY_INTERVAL = 1.day
-  # 表示に使ったことを updated_at に記録する間隔。保持期間(link_preview_retention_days)の下限より短くする
+  # 表示に使ったことを last_used_at に記録する間隔。保持期間(link_preview_retention_days)の下限より短くする
   USED_MARK_INTERVAL = 7.days
+
+  # time より後に取得も表示もされていないプレビュー(RetentionCleanupJob が消す対象)。
+  # updated_at は最後に取りに行った時刻、last_used_at は最後に表示に使った時刻(記録が無ければ NULL)
+  scope :unused_since, ->(time) { where(updated_at: ...time).where('last_used_at IS NULL OR last_used_at < ?', time) }
 
   # 表示に使うプレビュー。保存してあるものをそのまま返し、リンク先へは取りに行かない。
   # 記録が無いか古ければ、取得をジョブに任せる(次の表示から反映される)。
   # 取得のジョブは、取得できてもできなくても updated_at を進めるので、ここで表示したプレビューは
-  # RetentionCleanupJob の対象にならない(mark_used を呼ぶと、取り直す前に新しい記録に見えてしまう)
+  # RetentionCleanupJob の対象にならない
   def self.for_display(url)
     return nil if url.blank?
 
@@ -26,14 +30,15 @@ class LinkPreview < ApplicationRecord
     preview
   end
 
-  # 表示に使ったプレビューの updated_at を進める(取り直しを予約しないAPIの表示から呼ぶ)。
-  # RetentionCleanupJob は、updated_at が保持期間より古いもの(表示にも取得にも使われなくなったもの)だけを消す。
-  # 書き込みを増やさないよう、進めるのは間隔を過ぎたものだけ
+  # 表示に使った時刻を last_used_at に記録する(取り直しを予約しないAPIの表示から呼ぶ)。
+  # updated_at(最後に取りに行った時刻)は動かさないので、取り直しの時期(fresh?)は変わらない。
+  # 書き込みを増やさないよう、記録するのは、取得からも前の記録からも間隔を過ぎたものだけ
   def self.mark_used(previews)
-    stale_ids = Array(previews).compact.select { |preview| preview.updated_at < USED_MARK_INTERVAL.ago }.map(&:id)
+    threshold = USED_MARK_INTERVAL.ago
+    stale_ids = Array(previews).compact.select { |preview| preview.last_active_at < threshold }.map(&:id)
     return if stale_ids.empty?
 
-    where(id: stale_ids).update_all(updated_at: Time.current)
+    where(id: stale_ids).update_all(last_used_at: Time.current)
   rescue StandardError => e
     Rails.logger.warn "Failed to mark link previews as used: #{e.message}"
   end
@@ -76,5 +81,10 @@ class LinkPreview < ApplicationRecord
   # 取り直さなくてよい間は true。題名の無い記録(取得できなかったURL)は、短い期間で取り直す
   def fresh?
     updated_at > (title.blank? ? FAILED_RETRY_INTERVAL : REFRESH_INTERVAL).ago
+  end
+
+  # 最後に取得したか、表示に使った時刻
+  def last_active_at
+    [updated_at, last_used_at].compact.max
   end
 end

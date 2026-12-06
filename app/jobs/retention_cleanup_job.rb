@@ -25,7 +25,7 @@ class RetentionCleanupJob < ApplicationJob
     period = InstanceConfig.retention_period('link_preview_retention_days')
     return if period.nil?
 
-    removed = delete_in_batches(LinkPreview.where(updated_at: ...period.ago))
+    removed = delete_in_batches(LinkPreview.unused_since(period.ago))
     Rails.logger.info "RetentionCleanupJob: removed #{removed} link previews" if removed.positive?
   end
 
