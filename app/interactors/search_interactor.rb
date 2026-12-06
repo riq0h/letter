@@ -109,7 +109,7 @@ class SearchInteractor
   def search_accounts
     AccountSearchService.new(current_user, remote_resolver: remote_resolver)
                         .call(search_query, limit: result_limit, offset: search_offset, resolve: resolve_remote?,
-                                            following: params[:following].to_s == 'true')
+                                            following: truthy_param?(:following))
   end
 
   def search_hashtags
@@ -177,7 +177,12 @@ class SearchInteractor
   end
 
   def resolve_remote?
-    params[:resolve].to_s == 'true' && current_user.present?
+    truthy_param?(:resolve) && current_user.present?
+  end
+
+  # 真偽値のパラメータ。"true"・"1" などを真と読む(Mastodonの truthy_param? と同じ)
+  def truthy_param?(key)
+    ActiveModel::Type::Boolean.new.cast(params[key]) == true
   end
 
   def url_query?

@@ -47,7 +47,7 @@ class PollCreationService
 
     # 空でない選択肢をフィルタリング
     filtered_options = @poll_params[:options].compact_blank
-    return false unless filtered_options.length.between?(2, 4)
+    return false unless filtered_options.length.between?(2, Poll::MAX_OPTIONS)
 
     # フィルタリングされた選択肢を使用
     @poll_params[:options] = filtered_options
@@ -56,18 +56,15 @@ class PollCreationService
 
   def formatted_options
     @poll_params[:options].map do |option_text|
-      { 'title' => option_text.to_s.strip.truncate(50) }
+      { 'title' => option_text.to_s.strip.truncate(Poll::MAX_OPTION_CHARS) }
     end
   end
 
+  # 締切は、指定の秒数(expires_in)の後。指定が無ければ1日後。
+  # 範囲(Poll::MIN_EXPIRATION〜MAX_EXPIRATION)の外の値は丸めず、投票の検証で断る(Mastodonと同じく422)
   def calculate_expiry
     expires_in = @poll_params[:expires_in].to_i
-
-    # デフォルトは1日（86400秒）
-    expires_in = 86_400 if expires_in.zero?
-
-    # 最小5分、最大7日
-    expires_in = expires_in.clamp(300, 604_800)
+    expires_in = 1.day.to_i if expires_in.zero?
 
     Time.current + expires_in.seconds
   end

@@ -85,6 +85,12 @@ module Api
       render json: {}, status: :ok
     end
 
+    # 真偽値のパラメータ。"true"・"1"・JSONの true などを真、"false"・"0" などを偽と読む
+    # (Mastodonの Api::BaseController#truthy_param? と同じ)
+    def truthy_param?(key)
+      ActiveModel::Type::Boolean.new.cast(params[key]) == true
+    end
+
     # 異なるトークン形式を処理するためDoorkeeperのトークンメソッドをオーバーライド
     def doorkeeper_token
       return @doorkeeper_token if defined?(@doorkeeper_token)

@@ -19,13 +19,14 @@ module Api
 
       # POST /api/v1/featured_tags
       def create
-        tag_name = params[:name].to_s.strip.downcase
-        return render_validation_failed('Tag name is required') if tag_name.blank?
+        # 名前は前後の空白と先頭の # を外し、ハッシュタグの規則で確かめる(Mastodonの FeaturedTag と同じ)。
+        # 全角の文字は、投稿のタグと同じく正規化した名前のタグに当てる
+        name = params[:name].to_s.strip.sub(/\A[#＃]/, '')
+        return render_validation_failed('Tag name is required') if name.blank?
 
-        # タグを作成または取得
-        tag = Tag.find_or_create_by(name: tag_name)
-        # タグの名前にならないもの(数字だけなど)は作れない(Mastodonと同じく422)
-        return render_validation_error(tag) unless tag.persisted?
+        tag = Tag::HASHTAG_NAME_RE.match?(name) && (Tag.find_normalized(name) || Tag.find_or_create_by_display_name(name))
+        # タグの名前にならないもの(数字だけ・記号を含むものなど)は作れない(Mastodonと同じく422)
+        return render_validation_failed('Validation failed: Name is invalid') unless tag
 
         # 既にfeaturedされているかチェック
         existing_featured_tag = current_user.featured_tags.find_by(tag: tag)
@@ -39,7 +40,7 @@ module Api
           featured_tag.reset_data!
           render json: serialized_featured_tag(featured_tag)
         else
-          render_operation_failed('Create featured tag')
+          render_validation_error(featured_tag)
         end
       end
 

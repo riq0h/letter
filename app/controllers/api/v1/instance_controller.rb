@@ -4,6 +4,7 @@ module Api
   module V1
     class InstanceController < Api::BaseController
       include VapidKeyHelper
+      include AccountSerializer
 
       # GET /api/v1/instance/peers
       def peers
@@ -17,21 +18,20 @@ module Api
       end
 
       # GET /api/v1/instance/activity
+      # 週ごとの、このサーバのアカウントが公開した投稿の数(Mastodonの Api::V1::Instances::ActivityController と同じく、
+      # 他サーバから届いた投稿は数えない)。ログインの記録は持たないので、logins はその週に投稿したこのサーバの
+      # アカウントの数にする
       def activity
         render json: Rails.cache.fetch('api:v1:instance:activity', expires_in: 30.minutes) {
           (0..11).map do |i|
             week_start = i.weeks.ago.beginning_of_week
-            week_end = i.weeks.ago.end_of_week
-
-            statuses = ActivityPubObject.where(object_type: 'Note', created_at: week_start..week_end).count
-            logins = Actor.where(local: true).count
-            registrations = 0
+            statuses = local_statuses_published_in(week_start..i.weeks.ago.end_of_week)
 
             {
               week: week_start.to_i.to_s,
-              statuses: statuses.to_s,
-              logins: logins.to_s,
-              registrations: registrations.to_s
+              statuses: statuses.count.to_s,
+              logins: statuses.distinct.count(:actor_id).to_s,
+              registrations: '0'
             }
           end
         }
@@ -101,7 +101,7 @@ module Api
               streaming: "wss://#{local_domain}"
             },
             accounts: {
-              max_featured_tags: 0,
+              max_featured_tags: FeaturedTag::LIMIT,
               # Mastodon 4.6互換: プロフィール編集UIの文字数上限表示に使われる
               max_note_length: 500,
               max_display_name_length: 30
@@ -111,33 +111,40 @@ module Api
               max_media_attachments: ActivityPubObject::MEDIA_ATTACHMENTS_LIMIT,
               characters_reserved_per_url: 23
             },
+            # 受け付ける形式と大きさは、アップロードの検証と同じ値(v2と同じ)
             media_attachments: {
-              supported_mime_types: [
-                'image/jpeg',
-                'image/png',
-                'image/gif',
-                'image/webp',
-                'video/mp4',
-                'video/webm'
-              ],
-              image_size_limit: 52_428_800, # 50MB
-              image_matrix_limit: 16_777_216,
-              video_size_limit: 524_288_000, # 500MB
+              supported_mime_types: MediaAttachmentCreationService::ALLOWED_MIME_TYPES,
+              image_size_limit: MediaAttachment::MAX_IMAGE_SIZE,
+              image_matrix_limit: UploadedMediaSanitizer::MAX_IMAGE_PIXELS,
+              video_size_limit: MediaAttachment::MAX_VIDEO_SIZE,
               video_frame_rate_limit: 60,
               video_matrix_limit: 2_304_000
             },
             polls: {
-              max_options: 4,
-              max_characters_per_option: 50,
-              min_expiration: 300,
-              max_expiration: 2_629_746
+              max_options: Poll::MAX_OPTIONS,
+              max_characters_per_option: Poll::MAX_OPTION_CHARS,
+              min_expiration: Poll::MIN_EXPIRATION.to_i,
+              max_expiration: Poll::MAX_EXPIRATION.to_i
             }
           },
           thumbnail: instance_icon_url,
           vapid_public_key: vapid_public_key,
-          contact_account: nil,
+          # 連絡先のアカウントはv2と同じく管理者(Mastodonの contact_account)
+          contact_account: contact_account,
           rules: []
         }
+      end
+
+      def contact_account
+        admin = Actor.where(local: true, admin: true).first
+        admin && serialized_account(admin)
+      end
+
+      # その期間に公開した、このサーバの投稿。このサーバの投稿だけを持つ部分インデックスで数える
+      # (プランナに任せると公開日時の索引で他サーバの投稿まで読む)
+      def local_statuses_published_in(range)
+        ActivityPubObject.from(Arel.sql('"objects" INDEXED BY "idx_objects_local_published_at"'))
+                         .where(local: true, object_type: ActivityPubObject::LAST_STATUS_TYPES, published_at: range)
       end
     end
   end

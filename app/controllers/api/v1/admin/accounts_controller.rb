@@ -22,9 +22,9 @@ module Api
                           .order(created_at: :desc)
                           .limit(limit_param(LIMIT))
 
-          if params[:local] == 'true'
+          if truthy_param?(:local)
             accounts = accounts.local
-          elsif params[:remote] == 'true'
+          elsif truthy_param?(:remote)
             accounts = accounts.remote
           end
 

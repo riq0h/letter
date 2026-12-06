@@ -490,12 +490,14 @@ class ActivityPubObject < ApplicationRecord
   end
 
   # 投票の編集。選択肢と複数選択が変わらなければ、票はそのまま残す(Mastodonと同じ)。
-  # 変わったときは、これまでの票は別の問いへの票になるので消す。投票が送られなければ投票を外す
+  # 変わったときは、これまでの票は別の問いへの票になるので消す。投票が送られなければ投票を外す。
+  # 足す投票が作れない(選択肢の数か締切が範囲の外)ときは、編集を断る
+  # (Mastodonの UpdateStatusService#update_poll! も、投票を保存できなければ422)
   def update_poll_for_edit(poll_param)
     if poll_param.blank?
       poll&.destroy
     elsif poll.blank?
-      PollCreationService.create_for_status(self, poll_param)
+      reject_edit('Poll is invalid') unless PollCreationService.create_for_status(self, poll_param)
     else
       update_existing_poll_for_edit(poll_param)
     end

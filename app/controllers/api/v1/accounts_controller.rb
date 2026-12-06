@@ -200,8 +200,8 @@ module Api
           params[:q],
           limit: AccountSearchService.clamp_limit(params[:limit]),
           offset: params[:offset],
-          resolve: params[:resolve].to_s == 'true',
-          following: params[:following].to_s == 'true'
+          resolve: truthy_param?(:resolve),
+          following: truthy_param?(:following)
         )
         render json: accounts.map { |account| serialized_account(account) }
       end

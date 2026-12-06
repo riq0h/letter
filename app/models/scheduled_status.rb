@@ -92,13 +92,20 @@ class ScheduledStatus < ApplicationRecord
     errors.add(:base, e.message)
   end
 
-  # 公開のときに作れない投票は、予約のときに断る
+  # 公開のときに作れない投票は、予約のときに断る(Mastodonの PostStatusService#schedule_status! も、
+  # 予約する前に投票を検証する)。締切の指定が無い(0の)投票は、公開のときに1日になるので受け付ける
   def validate_poll_options
     poll = params['poll']
     return if poll.blank?
 
-    options = poll.is_a?(Hash) ? Array(poll['options']).compact_blank : []
-    errors.add(:params, 'poll must have between 2 and 4 options') unless options.length.between?(2, 4)
+    poll = {} unless poll.is_a?(Hash)
+    options = Array(poll['options']).compact_blank
+    errors.add(:params, "poll must have between 2 and #{Poll::MAX_OPTIONS} options") unless options.length.between?(2, Poll::MAX_OPTIONS)
+
+    expires_in = poll['expires_in'].to_i
+    return if expires_in.zero? || expires_in.between?(Poll::MIN_EXPIRATION.to_i, Poll::MAX_EXPIRATION.to_i)
+
+    errors.add(:params, 'poll expiry must be between 5 minutes and 1 month')
   end
 
   def serialize_params

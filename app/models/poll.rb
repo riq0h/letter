@@ -13,6 +13,13 @@ class Poll < ApplicationRecord
   # Mastodonは500(ActivityPub::Parser::PollParser::MAX_ITEMS)。その2倍
   MAX_REMOTE_OPTIONS = 1_000
 
+  # 自分の投票の選択肢の数と長さ、締切までの長さ。投票の作成・検証と instance API の値はこれを使う
+  # (Mastodonの PollOptionsValidator・PollExpirationValidator と同じ値)
+  MAX_OPTIONS = 4
+  MAX_OPTION_CHARS = 50
+  MIN_EXPIRATION = 5.minutes
+  MAX_EXPIRATION = 1.month
+
   belongs_to :object, class_name: 'ActivityPubObject', primary_key: :id
   has_many :poll_votes, dependent: :destroy
   has_many :voters, through: :poll_votes, source: :actor
@@ -248,29 +255,31 @@ class Poll < ApplicationRecord
       return
     end
 
-    # ローカル投稿は4個まで（Mastodon API互換）。リモートは取り込むときに MAX_REMOTE_OPTIONS 個までにする
-    if object&.local? && options.length > 4
-      errors.add(:options, 'must have at most 4 options')
+    # ローカル投稿は MAX_OPTIONS 個まで（Mastodon API互換）。リモートは取り込むときに MAX_REMOTE_OPTIONS 個までにする
+    if object&.local? && options.length > MAX_OPTIONS
+      errors.add(:options, "must have at most #{MAX_OPTIONS} options")
       return
     end
 
     options.each_with_index do |option, index|
       errors.add(:options, "option #{index + 1} must have a title") unless option.is_a?(Hash) && option['title'].present?
 
-      errors.add(:options, "option #{index + 1} title too long (maximum 50 characters)") if object&.local? && option['title'].to_s.length > 50
+      if object&.local? && option['title'].to_s.length > MAX_OPTION_CHARS
+        errors.add(:options, "option #{index + 1} title too long (maximum #{MAX_OPTION_CHARS} characters)")
+      end
     end
   end
 
+  # 締切までの長さを秒で比べる(Mastodonの PollExpirationValidator と同じ)。暦の1か月(月末から数えると
+  # 短くなる)ではなく、instance API が返す max_expiration の秒数まで受け付ける
   def validate_expiry_time
     return unless expires_at
     return if remote_poll?
 
-    min_expiry = 5.minutes.from_now - 10.seconds
-    max_expiry = 1.month.from_now
-
-    if expires_at < min_expiry
+    remaining = expires_at - Time.current
+    if remaining < MIN_EXPIRATION - 10.seconds
       errors.add(:expires_at, 'must be at least 5 minutes from now')
-    elsif expires_at > max_expiry
+    elsif remaining > MAX_EXPIRATION
       errors.add(:expires_at, 'cannot be more than 1 month from now')
     end
   end

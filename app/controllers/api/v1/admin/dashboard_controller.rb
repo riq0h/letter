@@ -34,7 +34,7 @@ module Api
                 video_size_limit: MediaAttachment::MAX_VIDEO_SIZE
               },
               accounts: {
-                max_featured_tags: 10
+                max_featured_tags: FeaturedTag::LIMIT
               }
             }
           }

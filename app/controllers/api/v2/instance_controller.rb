@@ -56,11 +56,12 @@ module Api
           urls: {
             streaming: "wss://#{Rails.application.config.activitypub.domain}"
           },
+          # 鍵が無ければnull。鍵として読めない文字列を返すと、クライアントが購読を試みて失敗する
           vapid: {
-            public_key: vapid_public_key || 'not_configured'
+            public_key: vapid_public_key
           },
           accounts: {
-            max_featured_tags: 10,
+            max_featured_tags: FeaturedTag::LIMIT,
             # Mastodon 4.6互換: プロフィール編集UIの文字数上限表示に使われる
             max_note_length: 500,
             max_display_name_length: 30
@@ -73,16 +74,16 @@ module Api
           media_attachments: {
             supported_mime_types: MediaAttachmentCreationService::ALLOWED_MIME_TYPES,
             image_size_limit: MediaAttachment::MAX_IMAGE_SIZE,
-            image_matrix_limit: 16_777_216,
+            image_matrix_limit: UploadedMediaSanitizer::MAX_IMAGE_PIXELS,
             video_size_limit: MediaAttachment::MAX_VIDEO_SIZE,
             video_frame_rate_limit: 60,
             video_matrix_limit: 2_304_000
           },
           polls: {
-            max_options: 4,
-            max_characters_per_option: 50,
-            min_expiration: 300,
-            max_expiration: 2_629_746
+            max_options: Poll::MAX_OPTIONS,
+            max_characters_per_option: Poll::MAX_OPTION_CHARS,
+            min_expiration: Poll::MIN_EXPIRATION.to_i,
+            max_expiration: Poll::MAX_EXPIRATION.to_i
           }
         }
       end
