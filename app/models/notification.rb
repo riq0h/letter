@@ -5,9 +5,6 @@ class Notification < ApplicationRecord
   belongs_to :account, class_name: 'Actor', inverse_of: :notifications
   belongs_to :from_account, class_name: 'Actor', inverse_of: :sent_notifications
 
-  # from_accountのエイリアス（NotificationSerializer互換）
-  alias from_actor from_account
-
   # ポリモーフィック関連（activity_type + activity_id）
   def activity
     return nil unless activity_type && activity_id

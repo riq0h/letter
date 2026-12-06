@@ -104,12 +104,7 @@ class ActorImageProcessor
   def header_url
     # ヘッダーが添付されている場合はActiveStorageから取得（ローカル・外部問わず）
     if actor.header.attached?
-      # Cloudflare R2のカスタムドメインを使用
-      if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
-        "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{actor.header.blob.key}"
-      else
-        Rails.application.routes.url_helpers.url_for(actor.header)
-      end
+      BlobStorage.public_url(actor.header)
     else
       # ヘッダーが添付されていない場合のみraw_dataから取得
       actor.extract_remote_image_url('image')
@@ -145,12 +140,7 @@ class ActorImageProcessor
   end
 
   def attached_avatar_url
-    # Cloudflare R2のカスタムドメインを使用
-    if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
-      "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{actor.avatar.blob.key}"
-    else
-      Rails.application.routes.url_helpers.url_for(actor.avatar)
-    end
+    BlobStorage.public_url(actor.avatar)
   end
 
   def accessibility_cache_key(url)

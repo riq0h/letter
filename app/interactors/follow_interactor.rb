@@ -8,22 +8,12 @@ require 'stringio'
 class FollowInteractor
   include ActivityPubHelper
 
-  class Result
-    attr_reader :success, :follow, :error
+  class Result < OrganizerResult
+    attr_reader :follow
 
     def initialize(success:, follow: nil, error: nil)
-      @success = success
       @follow = follow
-      @error = error
-      freeze
-    end
-
-    def success?
-      success
-    end
-
-    def failure?
-      !success
+      super(success: success, error: error)
     end
   end
 

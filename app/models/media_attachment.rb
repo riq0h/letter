@@ -4,6 +4,7 @@ class MediaAttachment < ApplicationRecord
   include RemoteLocalHelper
   include SsrfProtection
   include MediaProxyAddressable
+  include BlobStorage
 
   # === 定数 ===
   MEDIA_TYPES = %w[image video audio document].freeze
@@ -269,29 +270,15 @@ class MediaAttachment < ApplicationRecord
   private
 
   def attach_to_storage(attachment, io:, filename:, content_type:, folder:)
-    if ENV['S3_ENABLED'] == 'true'
-      custom_key = "#{folder}/#{SecureRandom.hex(16)}"
-      blob = ActiveStorage::Blob.create_and_upload!(
-        io: io,
-        filename: filename,
-        content_type: content_type,
-        service_name: :cloudflare_r2,
-        key: custom_key
-      )
-      attachment.attach(blob)
+    if BlobStorage.s3_enabled?
+      attachment.attach(create_storage_blob(io: io, filename: filename, content_type: content_type, folder: folder))
     else
       attachment.attach(io: io, filename: filename, content_type: content_type)
     end
   end
 
   def storage_url_for(attachment)
-    return nil unless attachment.attached?
-
-    if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
-      "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{attachment.blob.key}"
-    else
-      Rails.application.routes.url_helpers.url_for(attachment)
-    end
+    BlobStorage.public_url(attachment)
   end
 
   # 他サーバの動画のサムネイルは、ファイルを取り込んでから作る(RemoteMediaDownloadJobが積み直す)。

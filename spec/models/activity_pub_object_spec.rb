@@ -203,24 +203,6 @@ RSpec.describe ActivityPubObject, type: :model do
     end
   end
 
-  describe '#truncated_content' do
-    it 'truncates long content' do
-      long_content = 'a' * 600
-      object = build(:activity_pub_object)
-      object.content_plaintext = long_content
-
-      expect(object.truncated_content(500)).to eq("#{'a' * 500}...")
-    end
-
-    it 'returns full content if shorter than limit' do
-      short_content = 'Short content'
-      object = build(:activity_pub_object)
-      object.content_plaintext = short_content
-
-      expect(object.truncated_content(500)).to eq(short_content)
-    end
-  end
-
   describe 'callbacks' do
     describe 'before_save callbacks' do
       let(:object) { build(:activity_pub_object, content: '<p>Hello <strong>world</strong></p>') }
@@ -533,70 +515,6 @@ RSpec.describe ActivityPubObject, type: :model do
         object = create(:activity_pub_object, local: false, actor: remote_actor, ap_id: 'https://remote.example.com/objects/123')
 
         expect(object.local?).to be false
-      end
-    end
-  end
-
-  describe 'content processing methods' do
-    describe '#formatted_content' do
-      it 'returns HTML-sanitized content' do
-        object = create(:activity_pub_object, content: '<p>Hello <script>alert("xss")</script> world!</p>')
-
-        result = object.formatted_content
-
-        expect(result).to include('Hello')
-        expect(result).to include('world!')
-        expect(result).not_to include('<script>')
-      end
-
-      it 'handles nil content gracefully' do
-        object = build(:activity_pub_object, content: nil, object_type: 'Image')
-
-        result = object.formatted_content
-
-        expect(result).to eq('')
-      end
-
-      it 'preserves safe HTML tags' do
-        object = create(:activity_pub_object, content: '<p>Hello <strong>world</strong>!</p>')
-
-        result = object.formatted_content
-
-        expect(result).to include('<p>')
-        expect(result).to include('<strong>')
-        expect(result).to include('Hello')
-        expect(result).to include('world')
-      end
-    end
-
-    describe '#build_activitypub_content' do
-      it 'builds ActivityPub content with auto-linked URLs' do
-        object = create(:activity_pub_object, content: 'Check out https://example.com!')
-
-        result = object.build_activitypub_content
-
-        expect(result).to include('href="https://example.com"')
-        expect(result).to include('example.com')
-        expect(result).to include('Check out')
-      end
-
-      it 'handles content with mentions' do
-        object = create(:activity_pub_object, content: 'Hello @user@example.com!')
-
-        result = object.build_activitypub_content
-
-        # after_createでメンションがh-card形式のリンクに変換される
-        expect(result).to include('h-card')
-        expect(result).to include('@user')
-        expect(result).to include('Hello')
-      end
-
-      it 'returns empty string for nil content' do
-        object = build(:activity_pub_object, content: nil, object_type: 'Image')
-
-        result = object.build_activitypub_content
-
-        expect(result).to eq('').or be_nil
       end
     end
   end

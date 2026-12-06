@@ -208,10 +208,4 @@ class SearchQuery
   def time_to_snowflake_id(time)
     Letter::Snowflake.generate_at(time, sequence: 0)
   end
-
-  def snowflake_id_to_time(snowflake_id)
-    Letter::Snowflake.extract_timestamp(snowflake_id)
-  rescue StandardError
-    nil
-  end
 end

@@ -3,22 +3,12 @@
 # 検索操作を担当するInteractor
 # 複雑な検索ビジネスロジックを単一の責任で管理
 class SearchInteractor
-  class Result
-    attr_reader :success, :results, :error
+  class Result < OrganizerResult
+    attr_reader :results
 
     def initialize(success:, results: nil, error: nil)
-      @success = success
       @results = results
-      @error = error
-      freeze
-    end
-
-    def success?
-      success
-    end
-
-    def failure?
-      !success
+      super(success: success, error: error)
     end
   end
 

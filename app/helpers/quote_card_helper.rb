@@ -24,6 +24,6 @@ module QuoteCardHelper
   end
 
   def actor_handle(actor)
-    actor.domain.present? ? "@#{actor.username}@#{actor.domain}" : "@#{actor.username}"
+    "@#{actor.full_username}"
   end
 end

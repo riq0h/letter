@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# 全Organizerで共有される結果オブジェクトの基底クラス
-# 各OrganizerのResult classはこれを継承し、固有の属性(activity/object/status)を追加する
+# Organizer・Interactorの結果オブジェクトの基底クラス
+# それぞれのResult classはこれを継承し、固有の属性(activity/object/status/follow/resultsなど)を追加する
 class OrganizerResult
   attr_reader :success, :error
 

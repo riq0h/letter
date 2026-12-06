@@ -2,6 +2,7 @@
 
 class CustomEmoji < ApplicationRecord
   include RemoteLocalHelper
+  include BlobStorage
 
   # ショートコード検出用正規表現（EmojiFormatterから参照）。
   # Misskeyは1文字の絵文字名(:a: など)も使うため1文字から認める(Mastodonは2文字以上)。
@@ -50,17 +51,9 @@ class CustomEmoji < ApplicationRecord
   # カスタムアップロードメソッド（フォルダ構造対応）
   # folder: 自前アップロード/ローカルコピーは 'emoji'、リモート画像のキャッシュは 'cache'
   def attach_image_with_folder(io:, filename:, content_type:, folder: 'emoji')
-    if ENV['S3_ENABLED'] == 'true'
+    if BlobStorage.s3_enabled?
       # S3の場合、キーに folder/ プレフィックスを付ける
-      custom_key = "#{folder}/#{SecureRandom.hex(16)}"
-      blob = ActiveStorage::Blob.create_and_upload!(
-        io: io,
-        filename: filename,
-        content_type: content_type,
-        service_name: :cloudflare_r2,
-        key: custom_key
-      )
-      image.attach(blob)
+      image.attach(create_storage_blob(io: io, filename: filename, content_type: content_type, folder: folder))
     else
       # ローカルの場合は通常通り
       image.attach(io: io, filename: filename, content_type: content_type)
@@ -100,12 +93,7 @@ class CustomEmoji < ApplicationRecord
   def attached_image_url
     return nil unless image.attached?
 
-    # Cloudflare R2のカスタムドメインを使用
-    if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
-      "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{image.blob.key}"
-    elsif image.blob.persisted?
-      Rails.application.routes.url_helpers.url_for(image)
-    end
+    BlobStorage.cdn_url(image.blob.key) || (Rails.application.routes.url_helpers.url_for(image) if image.blob.persisted?)
   end
 
   def image_url

@@ -26,8 +26,6 @@ module NotificationCreation
   def create_notification_if_needed(notification_type)
     return unless should_create_notification?
 
-    return if notification_already_exists?(notification_type)
-
     yield
   rescue StandardError => e
     Rails.logger.error "Failed to create #{notification_type} notification: #{e.message}"
@@ -43,31 +41,8 @@ module NotificationCreation
     actor != object.actor
   end
 
+  # 通知を受け取る人。メンションは言及された人、お気に入り・ブーストは投稿の作者
   def target_actor
-    case self.class.name
-    when 'Mention'
-      actor # メンションされた人
-    when 'Favourite', 'Reblog'
-      object.actor  # 投稿の作者
-    end
-  end
-
-  def from_actor
-    case self.class.name
-    when 'Mention'
-      object.actor  # 投稿者
-    when 'Favourite', 'Reblog'
-      actor # いいね/リツイートした人
-    end
-  end
-
-  def notification_already_exists?(notification_type)
-    Notification.exists?(
-      account: target_actor,
-      from_account: from_actor,
-      activity_type: 'ActivityPubObject',
-      activity_id: object.id.to_s,
-      notification_type: notification_type
-    )
+    is_a?(Mention) ? actor : object.actor
   end
 end

@@ -17,8 +17,7 @@ class MediaAttachmentCreationService
   # 画像と動画は、メタデータを取り除いて書き出し直したファイルを保存する。
   # 幅・高さ・blurhashは、保存するファイル(回転を済ませたもの)から求める
   def create_from_file(file)
-    validate_file!(file)
-    file_info = extract_file_info(file)
+    file_info = extract_file_info(file, validate_file!(file))
 
     with_source_file(file) do |source_path|
       metadata = nil
@@ -39,39 +38,31 @@ class MediaAttachmentCreationService
 
   attr_reader :user, :description, :focus, :processing_status
 
+  # 受け付けられる形式と大きさかを確かめ、ファイルの形式(MIMEタイプ)を返す
   def validate_file!(file)
-    # マジックバイトによるMIMEタイプ検出
+    content_type = detect_content_type(file)
+    raise ArgumentError, "File type not allowed: #{content_type}" unless ALLOWED_MIME_TYPES.include?(content_type)
+
+    max_size = MediaAttachment.max_size_for(MediaTypeDetector.determine(content_type))
+    raise ArgumentError, "File too large: #{file.size} bytes (max: #{max_size} bytes)" if file.size > max_size
+
+    content_type
+  end
+
+  # ファイルの中身(マジックバイト)から形式を決める。中身から分からないときだけ、クライアントの申告を使う
+  def detect_content_type(file)
     detected_type = Marcel::MimeType.for(file)
     file.rewind
 
-    # マジックバイトで検出できない場合はクライアント提供のcontent_typeにフォールバック
-    effective_type = if detected_type == 'application/octet-stream'
-                       file.content_type || detected_type
-                     else
-                       detected_type
-                     end
-
-    raise ArgumentError, "File type not allowed: #{effective_type}" unless ALLOWED_MIME_TYPES.include?(effective_type)
-
-    # ファイルサイズ制限
-    max_size = MediaAttachment.max_size_for(MediaTypeDetector.determine(effective_type))
-    return unless file.size > max_size
-
-    raise ArgumentError, "File too large: #{file.size} bytes (max: #{max_size} bytes)"
+    detected_type == 'application/octet-stream' ? (file.content_type || detected_type) : detected_type
   end
 
-  def extract_file_info(file)
-    filename = File.basename(file.original_filename.tr("\x00", '')).gsub(/[^\w.-]/, '_')
-    # マジックバイトベースのMIMEタイプ検出を優先
-    content_type = Marcel::MimeType.for(file)
-    file.rewind
-    # 検出できなかった場合のフォールバック
-    content_type = file.content_type || detect_content_type(filename) if content_type == 'application/octet-stream'
+  def extract_file_info(file, content_type)
     {
-      filename: filename,
+      filename: File.basename(file.original_filename.tr("\x00", '')).gsub(/[^\w.-]/, '_'),
       content_type: content_type,
       file_size: file.size,
-      media_type: determine_media_type(content_type, filename)
+      media_type: MediaTypeDetector.determine(content_type)
     }
   end
 
@@ -126,14 +117,6 @@ class MediaAttachmentCreationService
   ensure
     thumb_io&.close
     FileUtils.rm_f(thumbnail_path) if thumbnail_path
-  end
-
-  def determine_media_type(content_type, filename)
-    MediaTypeDetector.determine(content_type, filename)
-  end
-
-  def detect_content_type(filename)
-    ContentType.from_filename(filename).to_s
   end
 
   # アップロードされたファイルのパスをブロックに渡す。パスを持たない入力は一時ファイルに写す

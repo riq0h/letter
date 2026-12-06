@@ -425,31 +425,6 @@ class ActivityPubObject < ApplicationRecord
     ActivityPubContentProcessor.new(self).display_content
   end
 
-  def truncated_content(length = 500)
-    return '' if content_plaintext.blank?
-
-    if content_plaintext.length > length
-      "#{content_plaintext[0, length]}..."
-    else
-      content_plaintext
-    end
-  end
-
-  def formatted_content
-    return '' if content.blank?
-
-    # HTMLサニタイズ済みコンテンツとして扱う
-    ActionController::Base.helpers.sanitize(content, tags: %w[p br strong em a],
-                                                     attributes: %w[href])
-  end
-
-  def build_activitypub_content
-    return content if content.blank?
-
-    # 既存のTextLinkingHelperを使ってURLとメンションをリンク化
-    auto_link_urls(content)
-  end
-
   # ピン留めとしてだけ取り込んでいた投稿を、通常の投稿にする(作者本人からCreateが届いたとき)。
   # タイムラインに載る投稿になるので、作成のときと同じくストリーミングで配る
   def promote_from_pinned_only!

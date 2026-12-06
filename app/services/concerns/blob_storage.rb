@@ -1,8 +1,26 @@
 # frozen_string_literal: true
 
-# S3/ローカルストレージ分岐のblob作成ロジックを共通化するconcern
+# 保存先(R2かローカル)による違いを1か所にまとめる。blobの作り方と、添付の公開URLの組み立て
 module BlobStorage
   extend ActiveSupport::Concern
+
+  def self.s3_enabled?
+    ENV['S3_ENABLED'] == 'true'
+  end
+
+  # R2のカスタムドメインから配るときのURL。カスタムドメインを使わない設定ならnil
+  def self.cdn_url(key)
+    return nil unless s3_enabled? && ENV['S3_ALIAS_HOST'].present?
+
+    "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{key}"
+  end
+
+  # 添付の公開URL。添付が無ければnil
+  def self.public_url(attached)
+    return nil unless attached.attached?
+
+    cdn_url(attached.blob.key) || Rails.application.routes.url_helpers.url_for(attached)
+  end
 
   private
 
@@ -13,7 +31,7 @@ module BlobStorage
   # @param folder [String] S3上のフォルダプレフィックス (例: "img", "avatar", "cache")
   # @return [ActiveStorage::Blob]
   def create_storage_blob(io:, filename:, content_type:, folder:, metadata: {})
-    if ENV['S3_ENABLED'] == 'true'
+    if BlobStorage.s3_enabled?
       custom_key = "#{folder}/#{SecureRandom.hex(16)}"
       ActiveStorage::Blob.create_and_upload!(
         io: io,
