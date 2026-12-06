@@ -35,9 +35,7 @@ class TagsController < ApplicationController
     @more_posts_available = ids.size > PAGE_SIZE
     ids = ids.first(PAGE_SIZE)
 
-    posts = ActivityPubObject.where(id: ids)
-                             .includes(:actor, :media_attachments, quote_posts: { quoted_object: %i[actor media_attachments] })
-                             .index_by(&:id)
+    posts = ActivityPubObject.where(id: ids).preload(ActivityPubObject::WEB_CARD_INCLUDES).index_by(&:id)
     items = ids.filter_map { |id| posts[id] }.map { |post| build_post_timeline_item(post) }
     @older_max_id = get_post_display_id(items.last) if items.any?
     items

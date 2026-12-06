@@ -197,10 +197,7 @@ class TimelineQuery
   # home_replies: false なら、ホームの返信の規則(UserTimelineQuery#exclude_unwanted_replies)を掛けない
   def base_timeline_query(home_replies: true)
     query = ActivityPubObject.joins(:actor)
-                             .includes(actor: { avatar_attachment: :blob, header_attachment: :blob },
-                                       media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
-                                       poll: [], tags: [],
-                                       mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } })
+                             .includes(ActivityPubObject::STATUS_INCLUDES)
                              .where(object_type: %w[Note Question])
                              .where(is_pinned_only: false)
                              .order('objects.id DESC')
@@ -214,10 +211,7 @@ class TimelineQuery
     reblogs = Reblog.joins(:actor, :object)
                     .where(actor_id: actor_ids)
                     .where(objects: { visibility: %w[public unlisted] })
-                    .includes(object: [{ actor: { avatar_attachment: :blob, header_attachment: :blob } },
-                                       { media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } },
-                                       :poll, :tags,
-                                       { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
+                    .includes(object: ActivityPubObject::STATUS_INCLUDES,
                               actor: { avatar_attachment: :blob, header_attachment: :blob })
     reblogs = timeline_filter.exclude_hidden_authors(reblogs)
     reblogs = timeline_filter.exclude_hidden_reblogs(reblogs)
@@ -291,10 +285,7 @@ class TimelineQuery
 
     object_ids = entries.map(&:object_id)
     ActivityPubObject.joins(:actor)
-                     .includes(actor: { avatar_attachment: :blob, header_attachment: :blob },
-                               media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
-                               poll: [], tags: [],
-                               mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } })
+                     .includes(ActivityPubObject::STATUS_INCLUDES)
                      .where(id: object_ids)
                      .reject { |status| timeline_filter.hidden_author?(status.actor) }
   end
@@ -304,10 +295,7 @@ class TimelineQuery
 
     reblog_ids = entries.map(&:reblog_id)
     reblogs = Reblog.joins(:actor, :object)
-                    .includes(object: [{ actor: { avatar_attachment: :blob, header_attachment: :blob } },
-                                       { media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } },
-                                       :poll, :tags,
-                                       { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
+                    .includes(object: ActivityPubObject::STATUS_INCLUDES,
                               actor: { avatar_attachment: :blob, header_attachment: :blob })
                     .where(id: reblog_ids)
                     .to_a

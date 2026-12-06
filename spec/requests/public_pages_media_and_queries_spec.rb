@@ -79,6 +79,14 @@ RSpec.describe 'Media and queries on the public pages', type: :request do
       expect_same_queries(profile_path(owner.username), add: -> { 3.times { post_with(:image, :video) } })
     end
 
+    it 'reads the tag page with the same number of queries however many posts with media there are' do
+      tag = create(:tag, name: 'photo')
+      tagged = -> { create(:object_tag, tag: tag, object: post_with(:image, visibility: 'public')) }
+      2.times { tagged.call }
+
+      expect_same_queries('/tags/photo', add: -> { 3.times { tagged.call } })
+    end
+
     it 'reads the replies on the page of a post with the same number of queries however many there are' do
       status = post_with(:image)
       reply = ->(actor) { post_with(:image, actor: actor, in_reply_to_ap_id: status.ap_id) }
