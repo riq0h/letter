@@ -9,6 +9,9 @@
 # フォロワー限定などの投稿も取れるよう、ローカルのアカウントで署名して取得する(Mastodonも署名付きで取得する)
 class FetchForwardedObjectJob < ApplicationJob
   queue_as :default
+  # 2つのリレーが同じ投稿をほぼ同時に中継してくる。同じ投稿の取得は1つずつ行い、後のジョブは、先のジョブが
+  # 取り込んだ投稿を見て取りに行かずに終わる。順番を待つジョブはワーカーを使わない(solid_queue の blocked)
+  limits_concurrency to: 1, key: ->(object_uri, *) { object_uri }, duration: 15.minutes
   # データベースのロックなどで取り込めなかったときは、時間を置いてやり直す
   retry_on CreateActivityOrganizer::RetryableFailure, wait: :polynomially_longer, attempts: 5
 

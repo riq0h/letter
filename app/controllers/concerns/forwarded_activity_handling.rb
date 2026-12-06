@@ -30,6 +30,8 @@ module ForwardedActivityHandling
   end
 
   def handle_forwarded_activity
+    forwarding_relay.accept_on_relayed_activity! if forwarding_relay&.pending?
+
     object_uri = ActivityPubOrigin.value_or_id(@activity['object'])
     actor_uri = ActivityPubOrigin.value_or_id(@activity['actor'])
 

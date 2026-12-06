@@ -68,8 +68,7 @@ module RelayActivityHandling
   # リレーが投稿を中継してきた。本文はリレーの署名しか無く作者本人のものと確かめられないので、
   # 元のサーバから取り直して取り込む
   def handle_relay_announce
-    # 申し込みへの応答を取りこぼしていても、中継が届くなら購読は成り立っている
-    sending_relay.update!(state: 'accepted', last_error: nil) if sending_relay.pending?
+    sending_relay.accept_on_relayed_activity! if sending_relay.pending?
 
     object_uri = ActivityPubOrigin.value_or_id(@activity['object'])
     return if object_uri.blank? || ActivityPubObject.exists?(ap_id: object_uri)

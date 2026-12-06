@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+# リレーに購読を申し込む(Followを送る)。申し込みのidと承認待ちの状態は、送る前に記録する
+# (MastodonのRelay#enable!と同じ順序)。リレーが受け取ってすぐに承認(Accept)を返し、それがこちらの
+# 送信の終わる前に届いても、受け取る側(RelayActivityHandling)がこの申し込みへの応答だと分かる
 class RelayFollowService
   include ActivityPubHelper
   include RelayActorManagement
@@ -14,7 +17,9 @@ class RelayFollowService
     begin
       remember_relay_actor
       follow_activity = create_follow_activity
-      handle_follow_result(follow_activity)
+      previous = @relay.slice(:state, :follow_activity_id, :followed_at)
+      @relay.update!(state: 'pending', follow_activity_id: follow_activity['id'], followed_at: Time.current, last_error: nil)
+      handle_follow_result(follow_activity, previous)
     rescue StandardError => e
       handle_error(e)
     end
@@ -38,26 +43,28 @@ class RelayFollowService
     Rails.logger.warn "⚠️ Could not fetch the relay actor #{@relay.actor_uri}: #{e.message}"
   end
 
-  def handle_follow_result(follow_activity)
+  def handle_follow_result(follow_activity, previous)
     result = deliver_activity(follow_activity, @relay.inbox_url)
+    return true if result && result[:success]
 
-    if result && result[:success]
-      @relay.update!(
-        state: 'pending',
-        follow_activity_id: follow_activity['id'],
-        followed_at: Time.current,
-        last_error: nil
-      )
-      true
-    else
-      error_msg = result ? result[:error] : 'Follow アクティビティの送信に失敗しました'
-      @relay.update!(last_error: error_msg)
-      false
-    end
+    error_msg = result ? result[:error] : 'Follow アクティビティの送信に失敗しました'
+    withdraw_follow(follow_activity, previous, error_msg)
+    # 送信が失敗と報告されても(応答を読む途中のタイムアウトなど)、その間にリレーが承認していれば購読は始まっている
+    @relay.accepted?
+  end
+
+  # 送れなかった申し込みは、送る前の状態に戻し、もう一度申し込めるようにする。送っている間にリレーの
+  # 応答が届いて状態が変わっていたら(承認・拒否)、そちらを残す
+  def withdraw_follow(follow_activity, previous, error_msg)
+    Relay.where(id: @relay.id, state: 'pending', follow_activity_id: follow_activity['id'])
+         .update_all(previous.merge(last_error: error_msg, updated_at: Time.current))
+    @relay.reload
   end
 
   def handle_error(error)
     Rails.logger.error "Relay follow error: #{error.message}"
+    # 保存できなかった変更(承認待ちにする途中で失敗したときなど)は捨て、失敗の理由だけを残す
+    @relay.restore_attributes
     @relay.update!(last_error: error.message)
     false
   end

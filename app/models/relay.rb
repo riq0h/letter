@@ -44,6 +44,12 @@ class Relay < ApplicationRecord
     update!(state: 'rejected')
   end
 
+  # 承認待ちのリレーが中継を送ってきた。購読の申し込みへの応答(Accept)を取りこぼしていても、
+  # 中継が届くなら購読は成り立っているので承認済みにする。その間に購読をやめていたら変えない
+  def accept_on_relayed_activity!
+    Relay.where(id: id, state: 'pending').update_all(state: 'accepted', last_error: nil, updated_at: Time.current)
+  end
+
   # このリレーから届いた投稿の印(relay_id)を、RELEASE_BATCH_SIZE 件ずつ別々の更新で外す。
   # 消す前に呼んでおくと、消すときの nullify が一度に大量の行を更新して書き込みのロックを長く握らない。
   # 外した投稿は relay_id の索引から抜けるので、毎回索引の先頭から読めばよく、並べ替えは要らない
