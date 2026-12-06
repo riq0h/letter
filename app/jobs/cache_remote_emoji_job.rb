@@ -2,7 +2,7 @@
 
 # 表示されたリモートカスタム絵文字の画像をR2にローカルキャッシュするジョブ。
 # 直リンクを廃し、リモートCDNのホットリンク保護(Referer拒否)で画像が壊れる問題を回避する。
-# CustomEmoji#url から死活バックオフ付き(12h)で投入される。
+# CustomEmoji#request_remote_image_cache から、間を空けて(IMAGE_CACHE_RETRY_INTERVAL)投入される。
 class CacheRemoteEmojiJob < ApplicationJob
   queue_as :media
 
@@ -16,7 +16,11 @@ class CacheRemoteEmojiJob < ApplicationJob
     return if emoji.image.attached?
 
     result = RemoteEmojiCopyService.new.cache_in_place(emoji)
-    refresh_profile_owners(emoji) if image_gone?(result)
+    return unless image_gone?(result)
+
+    # 消えた画像を表示のたびに取りに行かないよう、次に試すまでの間を空ける
+    emoji.defer_remote_image_cache
+    refresh_profile_owners(emoji)
   end
 
   private

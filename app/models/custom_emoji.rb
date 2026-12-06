@@ -23,6 +23,11 @@ class CustomEmoji < ApplicationRecord
   # GET /api/v1/custom_emojis の応答のキャッシュ。載せるのはこのサーバの絵文字だけなので、消すのもその変更のときだけ
   API_CACHE_KEY = 'api:v1:custom_emojis'
 
+  # 他サーバの絵文字の画像を取り込めなかったときに、次に試すまでの間
+  IMAGE_CACHE_RETRY_INTERVAL = 12.hours
+  # 元の画像が相手のサーバから消えていたときは、長く空ける。届いた投稿で画像のURLが変われば、すぐに取り込み直す
+  IMAGE_GONE_RETRY_INTERVAL = 2.days
+
   # バリデーション
   validates :shortcode, presence: true, format: { with: /\A[a-zA-Z0-9_-]+\z/ }
   # ショートコードは検証の前に小文字にそろえる(normalize_shortcode)ので、そのまま比べる。
@@ -124,21 +129,53 @@ class CustomEmoji < ApplicationRecord
 
   # 表示時に呼ばれ、未キャッシュのリモート絵文字画像をR2へ取り込むジョブを予約する。
   # (url自体は副作用を持たせない。image_presenceバリデーション等からも呼ばれるため)
-  # 12時間に1回だけ(unless_exist)＆同一インスタンス1回だけに制限。
+  # IMAGE_CACHE_RETRY_INTERVAL に1回だけ(unless_exist)＆同一インスタンス1回だけに制限。
   def request_remote_image_cache
     return if @remote_image_cache_requested
     return unless remote? && !image.attached?
 
     @remote_image_cache_requested = true
     return if self[:image_url].blank? || !persisted?
-    return unless Rails.cache.write("emoji_img_cache:#{id}", true, expires_in: 12.hours, unless_exist: true)
+    return unless Rails.cache.write(image_cache_request_key, true, expires_in: IMAGE_CACHE_RETRY_INTERVAL, unless_exist: true)
 
     CacheRemoteEmojiJob.perform_later(id)
   rescue StandardError => e
     Rails.logger.debug { "Remote emoji cache enqueue skipped for #{id}: #{e.message}" }
   end
 
+  # 元の画像が相手のサーバから消えていたとき(404・410)に、次に取り込みを試すまでの間を空ける
+  def defer_remote_image_cache
+    Rails.cache.write(image_cache_request_key, true, expires_in: IMAGE_GONE_RETRY_INTERVAL)
+  end
+
+  # 他サーバから届いた画像のURLを保存する。保存してあるURLと同じなら何もしない。
+  # 変わっていれば、取り込み済みの前の画像を外して、新しい画像の取り込みを予約する
+  # (MastodonもURLが変わった絵文字の画像を取り直す)。
+  # 添付はここで外し、ファイルだけを後で消す。予約した取り込みが、前の画像を添付済みと見ないようにする
+  def update_remote_image_url!(new_url, **attributes)
+    return unless remote?
+    return if self[:image_url] == new_url
+
+    update!(image_url: new_url, **attributes)
+    detach_cached_image
+    Rails.cache.delete(image_cache_request_key)
+    @remote_image_cache_requested = false
+    request_remote_image_cache
+  end
+
   private
+
+  def detach_cached_image
+    return unless image.attached?
+
+    blob = image.blob
+    image.detach
+    blob.purge_later
+  end
+
+  def image_cache_request_key
+    "emoji_img_cache:#{id}"
+  end
 
   def normalize_shortcode
     self.shortcode = shortcode.to_s.downcase.strip
@@ -163,10 +200,8 @@ class CustomEmoji < ApplicationRecord
     errors.add(:image_url, :invalid) unless self.class.valid_remote_image_url?(self[:image_url])
   end
 
+  # 他サーバの絵文字は一覧に載らないので、受信のたびに一覧のキャッシュを作り直さない
   def update_cache
-    Rails.cache.delete('custom_emojis')
-    Rails.cache.delete("custom_emojis:#{domain}")
-    # 他サーバの絵文字は一覧に載らないので、受信のたびに一覧のキャッシュを作り直さない
     Rails.cache.delete(API_CACHE_KEY) if local?
   end
 
@@ -181,12 +216,6 @@ class CustomEmoji < ApplicationRecord
       %w[http https].include?(parsed.scheme&.downcase) && parsed.host.present?
     rescue Addressable::URI::InvalidURIError
       false
-    end
-
-    def cached
-      Rails.cache.fetch('custom_emojis', expires_in: 1.hour) do
-        enabled.includes(:image_attachment).to_a
-      end
     end
 
     def search(query)

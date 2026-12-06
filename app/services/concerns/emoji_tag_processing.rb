@@ -36,8 +36,8 @@ module EmojiTagProcessing
 
     existing = CustomEmoji.find_by(shortcode: shortcode, domain: domain)
     if existing
-      # URLが変更されている場合は更新
-      existing.update!(image_url: icon_url) if existing.image_url != icon_url
+      # 保存してあるURLと違うときだけ更新する(表示用の image_url は取り込み済みの画像のURLを返すので、比べない)
+      existing.update_remote_image_url!(icon_url)
     else
       CustomEmoji.create!(
         shortcode: shortcode,

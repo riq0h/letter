@@ -99,6 +99,10 @@ class RemoteEmojiCopyService
     return { success: false, error: 'image_url が空です' } if source_url.blank?
 
     image_data = download_image(source_url)
+    # 取りに行っている間に画像のURLが変わっていたら、前のURLの画像は添付しない
+    # (新しいURLの取り込みは、URLを更新した側が予約している)
+    return { success: false, error: '画像のURLが変わりました' } unless remote_emoji.reload[:image_url] == source_url
+
     # キャッシュはローカルコピー(emoji/)と区別して cache/ フォルダへ
     attach_image_to_emoji(remote_emoji, image_data, source_url, folder: 'cache')
     remote_emoji.save!

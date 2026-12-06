@@ -137,8 +137,8 @@ class RemoteEmojiDiscoveryService
     existing_emoji = CustomEmoji.find_by(shortcode: shortcode, domain: domain)
 
     if existing_emoji
-      # URLが変更されている場合は更新
-      existing_emoji.update!(image_url: url, uri: metadata['id']) if existing_emoji.image_url != url
+      # 保存してあるURLと違うときだけ更新する(表示用の image_url は取り込み済みの画像のURLを返すので、比べない)
+      existing_emoji.update_remote_image_url!(url, uri: metadata['id'])
     else
       # 新しいリモート絵文字を作成
       emoji = CustomEmoji.new(
