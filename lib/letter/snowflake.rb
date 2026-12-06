@@ -43,21 +43,22 @@ module Letter
         ((timestamp_ms << SEQUENCE_BITS) | generate_sequence).to_s
       end
 
-      # 指定した時刻のSnowflake IDを生成
+      # 指定した時刻のSnowflake ID(検索などで、時刻の範囲をIDの範囲にするときの境界)。
+      # 17桁にならないほど古い時刻は、17桁になる最も古い時刻にする。IDは文字列として大小を比べるので、
+      # 桁の少ない境界は、17桁のIDと正しく比べられない(generate_backdated と同じ下限)
       def generate_at(timestamp, sequence: nil)
-        timestamp_ms = timestamp_to_ms(timestamp)
+        timestamp_ms = [timestamp_to_ms(timestamp), MIN_SORTABLE_TIMESTAMP_MS].max
         sequence ||= generate_sequence
 
         id = (timestamp_ms << SEQUENCE_BITS) | sequence
         id.to_s
       end
 
-      # Snowflake IDから時刻を抽出
+      # Snowflake IDから時刻を抽出(ミリ秒まで。浮動小数を経ないので、境界がずれない)
       def extract_timestamp(snowflake_id)
         id = snowflake_id.to_i
-        timestamp_ms = id >> SEQUENCE_BITS
-        timestamp_ms += EPOCH
-        Time.at(timestamp_ms / 1000.0).utc
+        timestamp_ms = (id >> SEQUENCE_BITS) + EPOCH
+        Time.at(timestamp_ms / 1000, timestamp_ms % 1000, :millisecond).utc
       end
 
       # Snowflake IDからシーケンス番号を抽出
@@ -66,13 +67,13 @@ module Letter
         id & SEQUENCE_MASK
       end
 
-      # 時刻をミリ秒タイムスタンプに変換
+      # 時刻を、エポックからのミリ秒に変換する。エポックより前の時刻は負の値になる
       def timestamp_to_ms(timestamp)
         case timestamp
         when Time
-          ((timestamp.to_f * 1000).to_i - EPOCH).abs
+          (timestamp.to_f * 1000).to_i - EPOCH
         when Integer
-          ((timestamp * 1000) - EPOCH).abs
+          (timestamp * 1000) - EPOCH
         else
           raise ArgumentError, "Invalid timestamp type: #{timestamp.class}"
         end

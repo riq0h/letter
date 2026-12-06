@@ -110,12 +110,14 @@ class TimelineQuery
     apply_feed_filters(base_timeline_query.where(visibility: 'public'))
   end
 
-  # タグのタイムライン。any・all・noneのタグと、local・remote・only_mediaの絞り込みはMastodonのTagFeedと同じ
+  # タグのタイムライン。any・all・noneのタグと、local・remote・only_mediaの絞り込みはMastodonのTagFeedと同じ。
+  # 載せるのは公開の投稿だけで、ホームの返信の規則は掛けない(MastodonのTagFeedと同じ。ログインしていても
+  # いなくても同じ投稿が並ぶ。タグのストリーミングも公開の投稿だけを流す)
   def hashtag_timeline_scope(hashtag_name)
     tag = Tag.find_normalized(hashtag_name)
     return ActivityPubObject.none unless tag
 
-    statuses = apply_hashtag_visibility_filter(base_timeline_query)
+    statuses = base_timeline_query(home_replies: false).where(visibility: 'public')
     apply_feed_filters(apply_tag_filters(statuses, tag))
   end
 
@@ -197,17 +199,6 @@ class TimelineQuery
   # このサーバに無いタグは無視する(MastodonのTagFeed#tags_forと同じ)
   def tag_ids_for(names)
     names.uniq.first(TAG_LIMIT_PER_MODE).filter_map { |name| Tag.find_normalized(name)&.id }.uniq
-  end
-
-  # 認証済みユーザの場合、フォロー中アクターの非公開投稿もタグタイムラインに含める
-  def apply_hashtag_visibility_filter(statuses)
-    if user
-      followed_ids = user.followed_actors.pluck(:id) + [user.id]
-      statuses.where(visibility: 'public')
-              .or(statuses.where(visibility: 'private', actor_id: followed_ids))
-    else
-      statuses.where(visibility: 'public')
-    end
   end
 
   # home_replies: false なら、ホームの返信の規則(UserTimelineQuery#exclude_unwanted_replies)を掛けない
@@ -326,7 +317,8 @@ class TimelineQuery
     statuses.reject do |s|
       # DMフィルタ
       s.visibility == 'direct' ||
-        # リプライフィルタ: リプライで、自分宛メンションでもフォロー先への返信でもない場合は除外
+        # リプライフィルタ(UserTimelineQuery#exclude_unwanted_replies と同じ規則): 返信先の作者が自分でも
+        # フォロー中の人でもなく(返信先の投稿が手元に無いものを含む)、自分宛のメンションも無い返信は除外
         (s.in_reply_to_ap_id.present? &&
          s.mentions.none? { |m| m.actor_id == user.id } &&
          followed_ids.exclude?(reply_actor_ids[s.in_reply_to_ap_id]))

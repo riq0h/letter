@@ -83,11 +83,13 @@ class UserTimelineQuery
     query.where.not(visibility: 'direct')
   end
 
+  # リプライではない投稿は全て表示する。リプライは、次のどちらかなら表示する
+  # (MastodonのFeedManager#filter_from_homeの規則に、自分宛のメンションを加えたもの)
+  # 1. 自分宛のメンションがある
+  # 2. 返信先の投稿の作者が、自分か、自分がフォローしている人
+  # 返信先の投稿が手元に無いリプライは2.に当たらないので、1.でなければ除く
+  # (Mastodonも、返信先を解決できないリプライを除く)
   def exclude_unwanted_replies(query)
-    # リプライではない投稿は全て表示
-    # リプライの場合は、以下の条件で表示：
-    # 1. 自分宛のメンション
-    # 2. 相互フォロー関係にあるユーザ間のリプライ
     query.where(
       '(objects.in_reply_to_ap_id IS NULL) OR ' \
       '(objects.id IN (SELECT object_id FROM mentions WHERE actor_id = ?)) OR ' \
