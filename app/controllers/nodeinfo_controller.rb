@@ -37,7 +37,7 @@ class NodeinfoController < ApplicationController
 
   # 2.1で増えた homepage と repository は、2.0の文書には入れない(2.0のスキーマに無い)
   def software_info(version)
-    software = { name: 'letter', version: '0.1' }
+    software = { name: InstanceConfig::APPLICATION_NAME, version: InstanceConfig::APPLICATION_VERSION }
     return software if version == '2.0'
 
     software.merge(homepage: InstanceConfig::REPOSITORY_URL, repository: InstanceConfig::REPOSITORY_URL)

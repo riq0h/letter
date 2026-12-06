@@ -19,7 +19,7 @@ module Api
           title: load_instance_setting('instance_name') || 'letter',
           # v1と同じくクライアントの機能判定に使われる(4.5互換を名乗る)
           version: '4.5.0 (compatible; letter 0.1)',
-          source_url: 'https://github.com/riq0h/letter',
+          source_url: InstanceConfig::REPOSITORY_URL,
           description: load_instance_setting('instance_description') || 'General Letter Publication System based on ActivityPub',
           usage: usage_stats,
           thumbnail: {

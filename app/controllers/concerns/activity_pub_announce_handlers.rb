@@ -111,13 +111,10 @@ module ActivityPubAnnounceHandlers
                       "reblogs_count updated to #{target_object.reload.reblogs_count}"
   end
 
-  # フォロー中アクターのリブログを軽量に処理（通知・Activityレコードなし）
+  # フォロー中アクターのリブログを軽量に処理（Activityレコードなし）
   def create_lightweight_reblog(target_object)
-    reblog = Reblog.record_received(actor: @sender, object: target_object, ap_id: @activity['id'])
-    return unless reblog
-
-    HomeFeedManager.add_reblog(reblog)
-    Rails.logger.info "📢 Reblog created: #{reblog.id} for object #{target_object.id}"
+    reblog = Reblog.record_remote(actor: @sender, object: target_object, ap_id: @activity['id'])
+    Rails.logger.info "📢 Reblog created: #{reblog.id} for object #{target_object.id}" if reblog
   end
 
   # フォロー中アクターが他人の投稿をリブログ（ターゲットがローカルにない場合）

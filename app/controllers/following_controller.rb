@@ -1,27 +1,9 @@
 # frozen_string_literal: true
 
 class FollowingController < ApplicationController
-  include ErrorResponseHelper
-
-  skip_before_action :verify_authenticity_token
+  include FollowCollectionRendering
 
   def show
-    username = params[:username]
-    @actor = Actor.find_by(username: username, local: true)
-
-    unless @actor
-      render_not_found('Actor')
-      return
-    end
-
-    following_collection = {
-      '@context' => Rails.application.config.activitypub.context_url,
-      'id' => "#{activitypub_base_url}/users/#{@actor.username}/following",
-      'type' => 'OrderedCollection',
-      'totalItems' => @actor.following_count,
-      'orderedItems' => [] # プライバシー保護のため詳細は非表示
-    }
-
-    render json: following_collection, content_type: 'application/activity+json; charset=utf-8'
+    render_follow_collection(:following)
   end
 end

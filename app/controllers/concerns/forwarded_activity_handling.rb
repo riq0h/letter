@@ -12,6 +12,7 @@
 # 作者(actor)は受信の処理の中では取りに行かない。手元に無い作者は、作者のURIのホストでドメインブロックだけを確かめる
 module ForwardedActivityHandling
   extend ActiveSupport::Concern
+  include SubscribedRelays
 
   private
 
@@ -61,6 +62,6 @@ module ForwardedActivityHandling
   def forwarding_relay
     return @forwarding_relay if defined?(@forwarding_relay)
 
-    @forwarding_relay = Relay.where(state: %w[accepted pending]).find { |relay| relay.actor_uri == @forwarded_by }
+    @forwarding_relay = subscribed_relays.find { |relay| relay.actor_uri == @forwarded_by }
   end
 end

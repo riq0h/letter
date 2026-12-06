@@ -6,7 +6,7 @@ class ActivityPubHttpClient
   include SsrfProtection
   include ActivityPubUtilityHelpers
 
-  USER_AGENT = InstanceConfig.user_agent(:activitypub)
+  USER_AGENT = InstanceConfig.user_agent
   ACCEPT_HEADERS = 'application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams"'
   DEFAULT_TIMEOUT = 10
 

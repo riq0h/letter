@@ -168,23 +168,18 @@ class InstanceConfig < ApplicationRecord
     end
   end
 
-  # User-Agent configuration methods
-  def self.user_agent(context = :default)
-    base_agent = 'letter'
+  APPLICATION_NAME = 'letter'
+  APPLICATION_VERSION = '0.1'
+  REPOSITORY_URL = 'https://github.com/riq0h/letter'
 
-    case context
-    when :activitypub
-      "#{base_agent} (ActivityPub)"
-    when :web
-      "Mozilla/5.0 (compatible; #{base_agent}; +https://github.com/riq0h/letter)"
-    when :import
-      "#{base_agent} (Mastodon Import)"
+  # 他のサーバへのリクエストに付けるUser-Agent。Mastodonと同じく、ソフトウェアの名前と版に、
+  # このサーバのURLを添える(相手のサーバの管理者が、どこからのアクセスかを見分けられる)。
+  # :web は、ブラウザ以外を断るCDNから画像などを取るためのブラウザ風のもの
+  def self.user_agent(context = :default)
+    if context == :web
+      "Mozilla/5.0 (compatible; #{APPLICATION_NAME}; +#{REPOSITORY_URL})"
     else
-      base_agent
+      "#{APPLICATION_NAME}/#{APPLICATION_VERSION} (+#{Rails.application.config.activitypub.base_url}/)"
     end
   end
-
-  # Application constants
-  APPLICATION_NAME = 'letter'
-  REPOSITORY_URL = 'https://github.com/riq0h/letter'
 end

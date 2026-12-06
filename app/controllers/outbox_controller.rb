@@ -3,7 +3,6 @@
 class OutboxController < ApplicationController
   include ActivityPubBlockerControl
   include ActivityPubRequestHandling
-  include ActivityPubObjectBuilding
   include ActivityDataBuilder
   include ErrorResponseHelper
 

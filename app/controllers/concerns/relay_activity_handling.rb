@@ -6,6 +6,7 @@
 # ForwardedActivityHandlingで扱う(ActivityPubVerification#verify_signature)
 module RelayActivityHandling
   extend ActiveSupport::Concern
+  include SubscribedRelays
 
   private
 
@@ -13,7 +14,7 @@ module RelayActivityHandling
   def sending_relay
     return @sending_relay if defined?(@sending_relay)
 
-    relays = Relay.where(state: %w[accepted pending])
+    relays = subscribed_relays
     @sending_relay = relays.find { |relay| relay.actor_uri == relay_sender_uri } || relay_answered_by_sender(relays)
   end
 

@@ -12,6 +12,8 @@ class Relay < ApplicationRecord
   scope :enabled, -> { where(state: 'accepted') }
   scope :pending, -> { where(state: 'pending') }
   scope :accepted, -> { enabled }
+  # 購読している(承認待ちを含む)リレー。受信のときに、送り主・中継したサーバがリレーかを見分けるのに使う
+  scope :subscribed, -> { where(state: %w[accepted pending]) }
 
   before_validation :normalize_inbox_url
   before_destroy :ensure_disabled

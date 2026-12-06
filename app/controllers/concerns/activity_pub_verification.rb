@@ -4,6 +4,7 @@ require_relative '../../../lib/activity_pub'
 
 module ActivityPubVerification
   extend ActiveSupport::Concern
+  include SubscribedRelays
 
   MAX_PAYLOAD_SIZE = 1.megabyte
 
@@ -220,7 +221,7 @@ module ActivityPubVerification
   def relay_activity?
     return false unless @activity['actor']
 
-    active_relays = Relay.where(state: %w[accepted pending])
+    active_relays = subscribed_relays
 
     # 1. 直接リレーサーバからの活動（Accept/Reject等）
     return true if active_relays.any? { |relay| relay.actor_uri == @activity['actor'] }
@@ -273,10 +274,12 @@ module ActivityPubVerification
     fetch_remote_actor(actor_uri)
   end
 
+  # 送り主を取得できなかったときは、一時的な失敗かもしれないので、相手が送り直す401で返す
+  # (Mastodonの SignatureVerification も、署名の主を取得できないときは401)
   def fetch_remote_actor(actor_uri)
     fetcher = ActorFetcher.new
     @sender = fetcher.fetch_and_create(actor_uri)
 
-    raise ActivityPub::ValidationError, "Failed to fetch actor: #{actor_uri}" unless @sender
+    raise ActivityPub::SignatureError, "Failed to fetch actor: #{actor_uri}" unless @sender
   end
 end

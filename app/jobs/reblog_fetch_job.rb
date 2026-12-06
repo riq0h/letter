@@ -2,7 +2,6 @@
 
 class ReblogFetchJob < ApplicationJob
   queue_as :default
-  retry_on Net::OpenTimeout, Net::ReadTimeout, wait: 5.minutes, attempts: 2
   discard_on ActiveRecord::RecordNotFound
 
   def perform(activity_data, sender_id)
@@ -15,7 +14,8 @@ class ReblogFetchJob < ApplicationJob
     target_object = find_or_fetch_target(object_ap_id)
     return unless target_object && announceable?(target_object)
 
-    create_lightweight_reblog(target_object)
+    reblog = Reblog.record_remote(actor: @sender, object: target_object, ap_id: @activity['id'])
+    Rails.logger.info "📢 Reblog created: #{reblog.id} for object #{target_object.id}" if reblog
   end
 
   private
@@ -36,16 +36,5 @@ class ReblogFetchJob < ApplicationJob
   def find_or_fetch_target(ap_id)
     ActivityPubObject.find_by(ap_id: ap_id) ||
       Search::RemoteResolverService.new.resolve_remote_status(ap_id)
-  end
-
-  def create_lightweight_reblog(target_object)
-    # 一過性のDBロック競合で受信リブログを取りこぼさないよう短時間リトライする
-    reblog = with_database_lock_retry do
-      Reblog.record_received(actor: @sender, object: target_object, ap_id: @activity['id'])
-    end
-    return unless reblog
-
-    HomeFeedManager.add_reblog(reblog)
-    Rails.logger.info "📢 Reblog created: #{reblog.id} for object #{target_object.id}"
   end
 end

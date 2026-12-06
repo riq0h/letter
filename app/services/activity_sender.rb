@@ -10,10 +10,6 @@ class ActivitySender
   # 配送先の応答の本文は、失敗をログに残すときの先頭にしか使わない
   RESPONSE_BODY_LIMIT = 4.kilobytes
 
-  def initialize
-    @timeout = READ_TIMEOUT
-  end
-
   def send_activity(activity:, target_inbox:, signing_actor:)
     return { success: false, error: 'SSRF protection: blocked' } unless validate_url_for_ssrf!(target_inbox)
 
@@ -45,7 +41,7 @@ class ActivitySender
     digest = generate_digest(body)
     {
       'Content-Type' => 'application/activity+json',
-      'User-Agent' => InstanceConfig.user_agent(:activitypub),
+      'User-Agent' => InstanceConfig.user_agent,
       'Date' => date,
       'Host' => OutboundHttp.host_header(target_inbox),
       'Digest' => digest,
@@ -62,7 +58,7 @@ class ActivitySender
   # 確かめたアドレスへ接続して送る。署名の (request-target) と同じく、クエリも付けて送る
   def perform_request(target_inbox, body, headers)
     OutboundHttp.request(:post, target_inbox, headers: headers, body: body,
-                                              open_timeout: OPEN_TIMEOUT, read_timeout: @timeout,
+                                              open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT,
                                               max_body_size: RESPONSE_BODY_LIMIT, truncate: true)
   end
 
@@ -121,11 +117,7 @@ class ActivitySender
       "signature=\"#{encoded_signature}\""
     ]
 
-    signature_header = signature_params.join(',')
-    Rails.logger.debug { "🔍 HTTP Signature header: #{signature_header}" }
-    Rails.logger.debug { "🔍 HTTP Signature header length: #{signature_header.length}" }
-
-    signature_header
+    signature_params.join(',')
   end
 
   # SHA256ダイジェスト生成

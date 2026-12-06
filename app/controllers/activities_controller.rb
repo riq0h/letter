@@ -2,7 +2,6 @@
 
 class ActivitiesController < ApplicationController
   include ActivityPubRequestHandling
-  include ActivityPubObjectBuilding
   include ActivityDataBuilder
 
   skip_before_action :verify_authenticity_token
@@ -30,9 +29,10 @@ class ActivitiesController < ApplicationController
   end
 
   # このサーバのアクターのアクティビティで、対象投稿が非公開(フォロワー限定・DM)でないものだけ返す。
-  # (以前は受信した他サーバのアクティビティや、DMのCreateまで返していた)
+  # 投票の票は、投票の作者にだけ送るものなので返さない(Mastodonも票をURLで公開しない)
   def publicly_accessible_activity?(activity)
     return false unless activity.local? && activity.actor&.local?
+    return false if ActivityBuilders.vote?(activity)
 
     target = activity.object || activity.target_object
     return true unless target.is_a?(ActivityPubObject)
