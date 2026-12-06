@@ -67,7 +67,7 @@ module Api
           },
           statuses: {
             max_characters: Rails.application.config.activitypub.character_limit,
-            max_media_attachments: 16,
+            max_media_attachments: ActivityPubObject::MEDIA_ATTACHMENTS_LIMIT,
             characters_reserved_per_url: 23
           },
           media_attachments: {

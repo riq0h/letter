@@ -12,6 +12,9 @@ class ActivityPubObject < ApplicationRecord
   # === 定数 ===
   OBJECT_TYPES = %w[Note Article Image Video Audio Document Page Question Vote].freeze
   VISIBILITY_LEVELS = %w[public unlisted private direct].freeze
+  # 1つの投稿の添付の数の上限。インスタンス情報で知らせる数(max_media_attachments)と、他サーバの投稿から
+  # 取り込む数の上限に使う(MastodonのStatus::MEDIA_ATTACHMENTS_LIMITに当たる。Mastodonは4)
+  MEDIA_ATTACHMENTS_LIMIT = 16
   # APIで投稿(Status)として返すときに、まとめて読んでおく関連。作者のアバター・ヘッダーと、添付のファイル・
   # サムネイルの記録まで読むので、投稿や添付が増えても問い合わせの数は増えない。投稿を返す一覧はこれを使う
   STATUS_INCLUDES = {

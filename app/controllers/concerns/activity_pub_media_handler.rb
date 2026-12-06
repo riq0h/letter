@@ -5,9 +5,6 @@ module ActivityPubMediaHandler
 
   # 添付として取り込む種類。Mastodon標準の Document と、bsky.brid.gy の Image・Video
   MEDIA_ATTACHMENT_TYPES = %w[Document Image Video].freeze
-  # 1つの投稿から取り込む添付の数の上限。超えた分は捨て、投稿は取り込む。Mastodonは4
-  # (Status::MEDIA_ATTACHMENTS_LIMIT)。こちらの投稿に載せられる数(インスタンス情報の max_media_attachments)と同じにする
-  MAX_REMOTE_ATTACHMENTS = 16
   # 添付の説明の長さの上限。Mastodonは10,000字(MediaAttachment::MAX_DESCRIPTION_HARD_LENGTH_LIMIT)。その2倍
   MAX_REMOTE_DESCRIPTION_LENGTH = 20_000
 
@@ -18,7 +15,8 @@ module ActivityPubMediaHandler
   end
 
   # 文書の添付のうち取り込むもの(扱う種類で、http(s)のURLがあるもの)を、[添付, URL] の組で文書の順に、
-  # 上限の数まで返す。URLの無い添付は数に入れない(MastodonのActivityPub::Activity::Create#process_attachments と同じ)。
+  # 上限の数(ActivityPubObject::MEDIA_ATTACHMENTS_LIMIT。インスタンス情報で知らせる数と同じ)まで返す。
+  # 超えた分は捨て、投稿は取り込む。URLの無い添付は数に入れない(MastodonのActivityPub::Activity::Create#process_attachments と同じ)。
   # unique: true なら、同じURLの添付を1つにまとめてから数える
   def remote_media_entries(object_data, unique: false)
     # 添付が1つだけのときに配列にしない実装がある(Mastodonの as_array と同じ受け取り方)
@@ -29,7 +27,7 @@ module ActivityPubMediaHandler
       [attachment, url] if url
     end
     entries = entries.uniq(&:last) if unique
-    entries.first(MAX_REMOTE_ATTACHMENTS)
+    entries.first(ActivityPubObject::MEDIA_ATTACHMENTS_LIMIT)
   end
 
   def media_attachment_data?(attachment)
