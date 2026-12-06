@@ -19,7 +19,6 @@ class StatusEdit < ApplicationRecord
   scope :for_object, ->(object_id) { where(object_id: object_id) }
 
   before_validation :set_defaults, on: :create
-  before_validation :generate_snowflake_id, on: :create
 
   # 編集履歴エントリを作成。at は、その編集が行われた時刻(省けば今)
   def self.create_snapshot(object, at: nil)

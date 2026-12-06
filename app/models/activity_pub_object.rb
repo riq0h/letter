@@ -189,7 +189,7 @@ class ActivityPubObject < ApplicationRecord
   # === コールバック ===
   before_validation :set_defaults, on: :create
   before_validation :generate_snowflake_id, on: :create
-  before_save :extract_plaintext
+  before_save :extract_plaintext, if: :will_save_change_to_content?
   before_save :set_conversation_id
   around_create :retry_on_id_collision, if: :backdated_id?
   # 本文からメンション・タグを探してリンクにするのは、自分の投稿だけ。他サーバの投稿は本文を書き換えず、
@@ -730,16 +730,17 @@ class ActivityPubObject < ApplicationRecord
     Rails.application.config.activitypub.base_url
   end
 
+  # 検索・ActivityPubの source・ページの説明に使う本文の文字列。本文が変わったときだけ作り直す。
+  # クライアントが書いた文は、書かれたまま(< や > も文字のまま)。HTMLの本文は、段落の境と改行を残し、
+  # 実体参照を文字に戻す(ActivityPub::HtmlStripper)
   def extract_plaintext
-    return if content.blank?
-
-    # HTMLタグを除去してプレーンテキストを抽出。クライアントが書いた文はタグを含まないので、
-    # エスケープしてから除く(< や > で囲まれた部分も文字として残す)。
-    # タグを除いた結果は & < > が実体参照になっているので、文字に戻す
-    html = content_from_client ? ERB::Util.html_escape(content) : content
-    self.content_plaintext = CGI.unescapeHTML(ActionController::Base.helpers.strip_tags(html).to_str)
-                                .gsub(/\s+/, ' ')
-                                .strip
+    self.content_plaintext = if content.blank?
+                               nil
+                             elsif content_from_client
+                               content.to_s.strip
+                             else
+                               ActivityPub::HtmlStripper.strip(content)
+                             end
   end
 
   def set_conversation_id

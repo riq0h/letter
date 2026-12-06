@@ -84,13 +84,13 @@ RSpec.describe 'Linking the plain text of a status', type: :request do
       expect(status.tags.pluck(:name)).to eq(['tea'])
     end
 
-    it 'keeps the text between < and > in the text for search and the page description' do
-      public_status = create_status('a<b>c')
-      # DMは会話を付けるときに保存し直すので、リンクにした本文から作り直す
+    it 'keeps the text as written, < and > included, for search and the page description' do
+      public_status = create_status('a<b>c & d')
+      # DMは会話を付けるときに保存し直すが、本文は変わらないので、書かれた文のまま
       direct_status = create_status('d<e>f @alice@far.example', visibility: 'direct')
 
-      expect(CGI.unescapeHTML(public_status.content_plaintext)).to eq('a<b>c')
-      expect(CGI.unescapeHTML(direct_status.content_plaintext)).to eq('d<e>f @alice')
+      expect(public_status.reload.content_plaintext).to eq('a<b>c & d')
+      expect(direct_status.reload.content_plaintext).to eq('d<e>f @alice@far.example')
     end
   end
 

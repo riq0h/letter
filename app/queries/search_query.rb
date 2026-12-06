@@ -98,21 +98,21 @@ class SearchQuery
 
   # 検索語を空白(全角スペースを含む)で区切り、すべての語を含む投稿のidを新しい順に返す。
   # 3文字以上の語は trigram の全文検索索引で探し、3文字未満の語は索引に載らないので、
-  # 本文の部分一致(LIKE)を同じSQLの条件に足す。3文字以上の語が無ければ、部分一致だけで探す
-  def matching_object_ids(since_id: nil, until_id: nil)
-    terms = search_terms
+  # 本文の部分一致(LIKE)を同じSQLの条件に足す。3文字以上の語が無ければ、部分一致だけで探す。
+  # filters は、検索の演算子(SearchOperators)が足す投稿(o)の条件と値の組
+  def matching_object_ids(since_id: nil, until_id: nil, terms: search_terms, filters: [[], []])
     return [] if terms.empty?
 
     indexed, short = terms.partition { |term| term.length >= TRIGRAM_MIN_LENGTH }
     if indexed.any? && fts5_table?
       begin
-        return execute_id_query(fts_sql(indexed, short, since_id, until_id))
+        return execute_id_query(fts_sql(indexed, short, since_id, until_id, filters))
       rescue ActiveRecord::StatementInvalid, SQLite3::SQLException => e
         Rails.logger.warn "FTS5 search failed: #{e.message}"
       end
     end
 
-    execute_id_query(like_sql(terms, since_id, until_id))
+    execute_id_query(like_sql(terms, since_id, until_id, filters))
   rescue ActiveRecord::StatementInvalid, SQLite3::SQLException => e
     Rails.logger.warn "Like search failed: #{e.message}"
     []
@@ -126,11 +126,13 @@ class SearchQuery
     ActiveRecord::Base.connection.execute(ActiveRecord::Base.sanitize_sql(sql_with_binds)).pluck('object_id')
   end
 
-  def fts_sql(indexed, short, since_id, until_id)
+  def fts_sql(indexed, short, since_id, until_id, filters)
     conditions = ['fts.content_plaintext MATCH ?']
     binds = [fts_match_expression(indexed)]
     add_like_conditions(conditions, binds, short)
     add_id_range(conditions, binds, since_id, until_id)
+    conditions.concat(filters[0])
+    binds.concat(filters[1])
 
     sql = <<~SQL.squish
       SELECT lps.object_id
@@ -146,11 +148,13 @@ class SearchQuery
     [sql, *binds, limit, offset]
   end
 
-  def like_sql(terms, since_id, until_id)
+  def like_sql(terms, since_id, until_id, filters)
     conditions = []
     binds = []
     add_like_conditions(conditions, binds, terms)
     add_id_range(conditions, binds, since_id, until_id)
+    conditions.concat(filters[0])
+    binds.concat(filters[1])
 
     sql = <<~SQL.squish
       SELECT lps.object_id
