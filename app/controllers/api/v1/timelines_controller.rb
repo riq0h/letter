@@ -70,13 +70,11 @@ module Api
         list = current_user.lists.find_by(id: params[:id])
         return render_not_found('List') unless list
 
-        timeline_query = TimelineQuery.new(current_user, timeline_params)
-        statuses = timeline_query.build_list_timeline(list)
+        timeline_items = TimelineQuery.new(current_user, timeline_params).build_list_timeline(list)
+        preload_timeline_items(timeline_items)
 
-        preload_all_status_data(statuses)
-
-        @paginated_items = statuses
-        render json: statuses.map { |status| serialized_status(status) }
+        @paginated_items = timeline_items
+        render json: timeline_items.map { |item| serialize_timeline_item(item) }
       end
 
       private
@@ -90,22 +88,18 @@ module Api
       def build_home_timeline_data
         timeline_query = TimelineQuery.new(current_user, timeline_params)
         timeline_items = timeline_query.build_home_timeline
-
-        # リプライ先情報とインタラクション状態をプリロード
-        statuses = timeline_items.filter_map { |item| item.is_a?(Reblog) ? item.object : item }
-        preload_all_status_data(statuses)
-
-        # リブログのアクターもプリロード対象に追加
-        reblog_actors = timeline_items.filter_map { |item| item.actor if item.is_a?(Reblog) }.uniq(&:id)
-        if reblog_actors.any?
-          preload_account_emojis(reblog_actors)
-          preload_last_status_at(reblog_actors.map(&:id))
-        end
+        preload_timeline_items(timeline_items)
 
         {
           json: timeline_items.map { |item| serialize_timeline_item(item) },
           pagination_ids: extract_ids(timeline_items)
         }
+      end
+
+      # 投稿とブーストの並びの先読み。ブーストした人のアカウントも先読みする
+      def preload_timeline_items(timeline_items)
+        preload_all_status_data(timeline_items.filter_map { |item| item.is_a?(Reblog) ? item.object : item })
+        preload_account_data(timeline_items.filter_map { |item| item.actor if item.is_a?(Reblog) }.uniq(&:id))
       end
 
       def timeline_params

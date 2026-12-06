@@ -34,9 +34,11 @@ class TimelineQuery
                         .select(:object_id)
       statuses = statuses.or(base_timeline_query.where(objects: { id: tagged }))
     end
+    statuses = statuses.where.not(actor_id: exclusive_list_member_ids) if exclusive_list_member_ids.any?
 
     statuses = apply_requested_filters(paginate(statuses, limit * 2))
-    reblogs = filter?(:exclude_reblogs) ? [] : fetch_reblogs(followed_ids - HomeFeedManager.hidden_reblog_actor_ids)
+    reblog_actor_ids = followed_ids - HomeFeedManager.hidden_reblog_actor_ids - exclusive_list_member_ids
+    reblogs = filter?(:exclude_reblogs) ? [] : fetch_reblogs(reblog_actor_ids)
 
     MergedTimeline.merge(statuses, reblogs, limit, oldest_first: cursor[:min_id].present?).to_a
   end
@@ -73,8 +75,13 @@ class TimelineQuery
     paginate(hashtag_timeline_scope(hashtag_name), limit)
   end
 
+  # リストのメンバーの投稿とブースト(MastodonのListFeedと同じ)
   def build_list_timeline(list)
-    paginate(list_timeline_scope(list), limit)
+    member_ids = list.list_memberships.pluck(:actor_id)
+    return [] if member_ids.empty?
+
+    statuses = paginate(list_timeline_scope(list), limit * 2)
+    merge_list_items(statuses, fetch_reblogs(member_ids - HomeFeedManager.hidden_reblog_actor_ids))
   end
 
   # 各タイムラインに載る投稿の条件(並び順・件数・ページングを除く)。ストリーミングで、
@@ -97,7 +104,7 @@ class TimelineQuery
     member_ids = list.list_memberships.pluck(:actor_id)
     return ActivityPubObject.none if member_ids.empty?
 
-    base_timeline_query.where(actor_id: member_ids)
+    apply_list_replies_policy(base_timeline_query(home_replies: false).where(actor_id: member_ids), list, member_ids)
   end
 
   # ストリーミング用: ホームに加わった1件(sort_id)を、ホームのタイムラインと同じ条件で見せるか。
@@ -181,7 +188,8 @@ class TimelineQuery
     end
   end
 
-  def base_timeline_query
+  # home_replies: false なら、ホームの返信の規則(UserTimelineQuery#exclude_unwanted_replies)を掛けない
+  def base_timeline_query(home_replies: true)
     query = ActivityPubObject.joins(:actor)
                              .includes(actor: { avatar_attachment: :blob, header_attachment: :blob },
                                        media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob },
@@ -191,19 +199,21 @@ class TimelineQuery
                              .where(is_pinned_only: false)
                              .order('objects.id DESC')
 
-    query = UserTimelineQuery.new(user).apply(query) if user
+    query = UserTimelineQuery.new(user).apply(query, replies: home_replies) if user
     query
   end
 
-  def fetch_reblogs(followed_ids)
+  # actor_idsの人のブースト。ブーストした人と元の投稿の作者を、ブロック・ミュート・ドメインブロックしていれば除く
+  def fetch_reblogs(actor_ids)
     reblogs = Reblog.joins(:actor, :object)
-                    .where(actor_id: followed_ids)
+                    .where(actor_id: actor_ids)
                     .where(objects: { visibility: %w[public unlisted] })
                     .includes(object: [{ actor: { avatar_attachment: :blob, header_attachment: :blob } },
                                        { media_attachments: { file_attachment: :blob, thumbnail_attachment: :blob } },
                                        :poll, :tags,
                                        { mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } } }],
                               actor: { avatar_attachment: :blob, header_attachment: :blob })
+    reblogs = timeline_filter.exclude_hidden_authors(reblogs)
     reblogs = timeline_filter.exclude_hidden_reblogs(reblogs)
     IdPagination.reblog_page(reblogs, limit * 2, **cursor)
   end
@@ -261,6 +271,7 @@ class TimelineQuery
       entries = entries.where.not(actor_id: domain_blocked_actor_ids) if domain_blocked_actor_ids.any?
     end
 
+    entries = entries.where.not(actor_id: exclusive_list_member_ids) if exclusive_list_member_ids.any?
     entries
   end
 
@@ -327,5 +338,50 @@ class TimelineQuery
     return {} if ap_ids.empty?
 
     ActivityPubObject.where(ap_id: ap_ids).pluck(:ap_id, :actor_id).to_h
+  end
+
+  # 排他のリスト(exclusive)のメンバー。その人の投稿とブーストはホームに出さない(MastodonのFeedManager#filter_from_homeと同じ。
+  # 自分の投稿は除かない)。Mastodonと違い、フォロー中のハッシュタグの投稿でも出さず、メンバーにする前からホームにあった分も出さない
+  def exclusive_list_member_ids
+    @exclusive_list_member_ids ||= ListMembership.joins(:list).where(lists: { actor_id: user.id, exclusive: true })
+                                                 .where.not(actor_id: user.id).distinct.pluck(:actor_id)
+  end
+
+  # リストに出す返信(MastodonのFeedManager#filter_from_list?とfilter_from_homeと同じ)。返信でない投稿、
+  # 作者が自分の投稿に返したもの(スレッドの続き)、こちらの投稿への返信は出す。ほかの人への返信は、replies_policyが
+  # followedならフォロー中の相手への返信、listならこのリストのメンバーへの返信だけを出し、noneなら出さない。
+  # 返信先が手元に無い返信は、相手が分からないので出さない
+  def apply_list_replies_policy(statuses, list, member_ids)
+    targets = [user.id]
+    targets += user.followed_actors.pluck(:id) if list.replies_policy == 'followed'
+    targets += member_ids if list.replies_policy == 'list'
+
+    statuses.where(
+      'objects.in_reply_to_ap_id IS NULL OR EXISTS (SELECT 1 FROM objects parents WHERE parents.ap_id = objects.in_reply_to_ap_id ' \
+      'AND (parents.actor_id = objects.actor_id OR parents.actor_id IN (?)))',
+      targets
+    )
+  end
+
+  # リストの投稿とブーストを新しい順に並べ、limit件を返す(min_id のページでは、古い方からlimit件)。同じ投稿は、
+  # 読み込んだ範囲で最も古いもの(元の投稿か最初のブースト)だけを出す(MastodonのFeedManager#add_to_feedがブーストを
+  # まとめるのと同じ考え方。Mastodonは新しい方から80件の範囲でまとめる)。読み切らなかった方の、読んだ端より先の分は
+  # 返さない(もう片方の、まだ読んでいないものとの前後が分からない)
+  def merge_list_items(statuses, reblogs)
+    sort_key = ->(item) { (item.is_a?(Reblog) ? item.timeline_id : item.id).to_i }
+    seen = Set.new
+    items = (statuses + reblogs).sort_by(&sort_key)
+                                .select { |item| seen.add?((item.is_a?(Reblog) ? item.object.id : item.id).to_s) }
+    unfinished = [statuses, reblogs].select { |rows| rows.size >= limit * 2 }
+
+    if cursor[:min_id]
+      newest_read = unfinished.map { |rows| sort_key.call(rows.first) }.min
+      items = items.select { |item| sort_key.call(item) <= newest_read } if newest_read
+      items.first(limit).reverse
+    else
+      oldest_read = unfinished.map { |rows| sort_key.call(rows.last) }.max
+      items = items.select { |item| sort_key.call(item) >= oldest_read } if oldest_read
+      items.last(limit).reverse
+    end
   end
 end

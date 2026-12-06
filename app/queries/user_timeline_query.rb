@@ -5,12 +5,19 @@ class UserTimelineQuery
     @user = user
   end
 
-  def apply(query)
-    query = exclude_blocked_users(query)
-    query = exclude_muted_users(query)
-    query = exclude_domain_blocked_users(query)
+  # replies: false なら、ホームの返信の規則を掛けない(リストは返信をリストの設定で絞る)
+  def apply(query, replies: true)
+    query = exclude_hidden_authors(query)
     query = exclude_direct_messages(query)
-    exclude_unwanted_replies(query)
+    replies ? exclude_unwanted_replies(query) : query
+  end
+
+  # relationの持ち主(actor_id。actorsを結合しておくこと)が、ブロック・ミュート・ドメインブロックした相手のものを除く。
+  # ブーストなら、ブーストした人で除く
+  def exclude_hidden_authors(relation)
+    relation = exclude_blocked_users(relation)
+    relation = exclude_muted_users(relation)
+    exclude_domain_blocked_users(relation)
   end
 
   # ブーストのうち、元の投稿の作者をブロック・ミュート・ドメインブロックしているものを除く
