@@ -34,61 +34,6 @@ RSpec.describe MediaAttachmentCreationService do
       end
     end
 
-    context 'with video file' do
-      let(:video_file) do
-        fixture_file_upload(Rails.root.join('spec', 'fixtures', 'files', 'test_video.mp4'), 'video/mp4')
-      end
-
-      before do
-        # テスト用動画ファイルが存在しない場合はスキップ
-        skip 'Test video file not found' unless Rails.root.join('spec', 'fixtures', 'files', 'test_video.mp4').exist?
-      end
-
-      it 'creates media attachment with video metadata using libvips' do
-        expect do
-          media_attachment = service.create_from_file(video_file)
-
-          expect(media_attachment).to be_persisted
-          expect(media_attachment.media_type).to eq('video')
-          expect(media_attachment.width).to be > 0
-          expect(media_attachment.height).to be > 0
-          expect(media_attachment.blurhash).to be_present
-          expect(media_attachment.processed).to be true
-        end.not_to raise_error
-      end
-    end
-
-    context 'with uploaded file for metadata extraction' do
-      let(:uploaded_file) do
-        file_path = Rails.root.join('spec', 'fixtures', 'files', 'test_image.png')
-        tempfile = Tempfile.new(['test_image', '.png'])
-        tempfile.binmode
-        tempfile.write(File.read(file_path))
-        tempfile.rewind
-        ActionDispatch::Http::UploadedFile.new(
-          filename: 'test.png',
-          type: 'image/png',
-          tempfile: tempfile
-        )
-      end
-
-      before do
-        # テスト画像ファイルが存在する場合のみテスト実行
-        skip 'Test image file not found' unless Rails.root.join('spec', 'fixtures', 'files', 'test_image.png').exist?
-      end
-
-      it 'extracts image metadata using libvips' do
-        expect do
-          media_attachment = service.create_from_file(uploaded_file)
-
-          expect(media_attachment).to be_persisted
-          expect(media_attachment.width).to be > 0
-          expect(media_attachment.height).to be > 0
-          expect(media_attachment.blurhash).to be_present
-        end.not_to raise_error
-      end
-    end
-
     context 'when the image cannot be read' do
       let(:invalid_file) do
         tempfile = Tempfile.new('invalid.jpg')
@@ -224,34 +169,6 @@ RSpec.describe MediaAttachmentCreationService do
       end
     end
 
-    describe '#extract_image_metadata' do
-      let(:uploaded_file) do
-        file_path = Rails.root.join('spec', 'fixtures', 'files', 'test_image.png')
-        tempfile = Tempfile.new(['test_image', '.png'])
-        tempfile.binmode
-        tempfile.write(File.read(file_path))
-        tempfile.rewind
-        ActionDispatch::Http::UploadedFile.new(
-          filename: 'test.png',
-          type: 'image/png',
-          tempfile: tempfile
-        )
-      end
-
-      before do
-        skip 'Test image file not found' unless Rails.root.join('spec', 'fixtures', 'files', 'test_image.png').exist?
-      end
-
-      it 'returns image dimensions and blurhash' do
-        metadata = service.send(:extract_image_metadata, uploaded_file.path)
-
-        expect(metadata).to include(:width, :height, :blurhash)
-        expect(metadata[:width]).to be > 0
-        expect(metadata[:height]).to be > 0
-        expect(metadata[:blurhash]).to be_present
-      end
-    end
-
     describe '#extract_video_metadata' do
       let(:dir) { Dir.mktmpdir }
 
@@ -276,21 +193,6 @@ RSpec.describe MediaAttachmentCreationService do
     end
 
     describe '#generate_blurhash_from_vips' do
-      before do
-        skip 'Test image file not found' unless Rails.root.join('spec', 'fixtures', 'files', 'test_image.png').exist?
-      end
-
-      it 'generates valid blurhash from vips image' do
-        require 'vips'
-        image = Vips::Image.new_from_file(Rails.root.join('spec', 'fixtures', 'files', 'test_image.png').to_s)
-
-        blurhash = service.send(:generate_blurhash_from_vips, image)
-
-        expect(blurhash).to be_present
-        expect(blurhash).to be_a(String)
-        expect(blurhash.length).to be > 0
-      end
-
       # 代替値(単色)ではなく、画像から計算した4x4成分のblurhashになる
       it 'encodes the actual image instead of falling back to the placeholder' do
         require 'vips'

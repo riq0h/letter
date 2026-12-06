@@ -25,10 +25,16 @@ RSpec.describe Search::RemoteResolverService do
     expect(result&.actor).to eq(victim)
   end
 
+  # 検証付きの取得で得た文書だけを保存する。検証なしの取得が別の作者を返しても、その名義では保存しない
   it 'resolves through the verified fetch' do
-    allow(service).to receive(:url_query?).and_return(true)
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).with('https://attacker.example/x').and_return(nil)
+    url = 'https://victim.example/notes/2'
+    impostor = create(:actor, :remote, domain: 'victim.example', ap_id: 'https://victim.example/users/w')
+    allow(ActivityPubHttpClient).to receive(:fetch_verified).with(url).and_return(note(id: url, author: victim.ap_id))
+    allow(ActivityPubHttpClient).to receive(:fetch_object).and_return(note(id: url, author: impostor.ap_id))
 
-    expect(service.resolve_remote_status('https://attacker.example/x')).to be_nil
+    result = service.resolve_remote_status(url)
+
+    expect(result).to have_attributes(ap_id: url, actor: victim)
+    expect(ActivityPubObject.where(actor: impostor)).to be_empty
   end
 end

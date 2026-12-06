@@ -58,9 +58,13 @@ RSpec.describe Streaming::Hub do
     expect(other).to have_received(:deliver).once
   end
 
-  it 'marks the connected users as listening' do
-    hub.register(session)
+  # 接続すると、出来事を記録する側から見える目印が付く
+  it 'marks the connected users as listening', :memory_cache do
+    allow(Streaming::Listeners).to receive(:mark).and_call_original
 
-    expect(Streaming::Listeners).to have_received(:mark).with(user_ids: [user.id], timelines: false)
+    expect { hub.register(session) }
+      .to change { Streaming::Listeners.listening?(user.id) }.from(false).to(true)
+      .and change(Streaming::Listeners, :listening?).from(false).to(true)
+    expect(Streaming::Listeners.timelines_listening?).to be(false)
   end
 end
