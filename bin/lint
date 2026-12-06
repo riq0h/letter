@@ -30,7 +30,7 @@ print_error() {
     echo -e "${RED}✗${NC} $1"
 }
 
-# 必要なツールが利用可能かチェック
+# 必要なツールが利用可能かチェック。引数に ruby を渡したとき(Rubocopだけ)は npm・yarn を求めない
 check_dependencies() {
     print_status "依存関係をチェック中..."
     
@@ -39,7 +39,7 @@ check_dependencies() {
         exit 1
     fi
     
-    if ! command -v npm &> /dev/null && ! command -v yarn &> /dev/null; then
+    if [ "${1:-}" != "ruby" ] && ! command -v npm &> /dev/null && ! command -v yarn &> /dev/null; then
         print_error "npmまたはyarnが見つかりません。最初にNode.jsをインストールしてください。"
         exit 1
     fi
@@ -51,7 +51,7 @@ check_dependencies() {
 run_rubocop() {
     print_status "Rubocop (Rubyリンタ) を実行中..."
     
-    if bundle exec rubocop --auto-correct; then
+    if bundle exec rubocop --autocorrect; then
         print_success "Rubocop 成功"
     else
         print_error "Rubocop 失敗"
@@ -140,7 +140,7 @@ main() {
         echo "コミットする前に、上記の問題を修正してください。"
         echo ""
         echo "クイック修正コマンド:"
-        echo "  - Rubocop: bundle exec rubocop --auto-correct-all"
+        echo "  - Rubocop: bundle exec rubocop --autocorrect-all"
         echo "  - ESLint:  npm run lint:js (or yarn lint:js)"
         echo "  - Prettier: npm run prettier (or yarn prettier)"
     fi
@@ -166,7 +166,7 @@ case "${1:-}" in
         exit 0
         ;;
     --ruby)
-        check_dependencies
+        check_dependencies ruby
         run_rubocop
         exit $?
         ;;
