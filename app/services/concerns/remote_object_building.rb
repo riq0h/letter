@@ -37,7 +37,8 @@ module RemoteObjectBuilding
 
   # 投票を保存する。選択肢が保存できない形の投票(選択肢が1つなど)は、投票だけを付けない(投稿は保存する)。
   # 選択肢は上限の数まで取り込む(Poll.options_from_activitypub)。
-  # 締切が無いか、日時として読めないときは、締切のない投票として保存する(Poll.expiry_from_activitypub)
+  # 締切が無いか、日時として読めないときは、締切のない投票として保存する(Poll.expiry_from_activitypub)。
+  # 受け取った時刻を、最後に取得した時刻として残す(締め切った後に受け取ったものは、もう取り直さない。Poll#possibly_stale?)
   def handle_poll(object, object_data)
     return if (object_data['oneOf'] || object_data['anyOf']).blank?
 
@@ -51,7 +52,8 @@ module RemoteObjectBuilding
       multiple: object_data['anyOf'].present?,
       hide_totals: false,
       votes_count: total_votes,
-      voters_count: object_data['votersCount'] || total_votes
+      voters_count: object_data['votersCount'] || total_votes,
+      last_fetched_at: Time.current
     )
     # 締め切った後の確認(集計の取り直しと通知)は、こちらが投票したときに予約する(Poll#schedule_final_check)
 

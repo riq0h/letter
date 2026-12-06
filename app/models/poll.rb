@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
 class Poll < ApplicationRecord
+  # 他サーバの投票を、表示したときに取り直すまでに空ける時間。Mastodonは1分(Poll::MAKE_FETCH_HAPPEN)。その2倍
+  REFRESH_INTERVAL = 2.minutes
+  # 締め切った他サーバの投票を取り直しても、最終の票数を反映できなかったとき(相手のサーバが応答しない・
+  # 投稿が消えたなど)に、次に取り直すまで空ける時間。投稿を表示するたびに取りに行かないようにする。
+  # Mastodonは投稿の表示では取り直さず、取れなかったときに間を空ける仕組みも無いので、当たる値は無い
+  # (相手のサーバから数を取れなかったときの RemoteActorCountsFetcher::RETRY_INTERVAL と同じ)
+  RETRY_INTERVAL_AFTER_END = 1.hour
+
   # 他サーバの投票から取り込む選択肢の数の上限。超えた分は捨て、投票は取り込む。
   # Mastodonは500(ActivityPub::Parser::PollParser::MAX_ITEMS)。その2倍
   MAX_REMOTE_OPTIONS = 1_000
@@ -159,6 +167,35 @@ class Poll < ApplicationRecord
     PollExpirationNotifyJob.set(wait_until: expires_at + 5.minutes).perform_later(id)
   end
 
+  # 取り直したほうがよい他サーバの投票か(Mastodonの Poll#possibly_stale? と同じ条件)。最後に受け取った・
+  # 取得したのが締切より前(締切の無い投票なら、いつでも)で、そこから REFRESH_INTERVAL 以上たったもの。
+  # その時刻の記録が無い投票も含む
+  def possibly_stale?
+    remote_poll? && last_fetched_before_expiration? && time_passed_since_last_fetch?
+  end
+
+  # 取り直したほうがよい他サーバの投票なら、元のサーバから取り直すジョブを積む(Mastodonの
+  # Api::V1::PollsController#refresh_poll と同じ条件。Mastodonはその場で取りに行くが、ここでは表示を待たせない)。
+  # 同じ投票には、REFRESH_INTERVAL のあいだに1回だけ積む(defer_refresh で延ばしたときは、そのあいだ積まない)。
+  # on_behalf_of: 表示したこのサーバのアカウント
+  def refresh_later(on_behalf_of = nil)
+    return false unless possibly_stale?
+    return false unless Rails.cache.write(refresh_key, true, expires_in: REFRESH_INTERVAL, unless_exist: true)
+
+    RefreshRemotePollJob.perform_later(id, on_behalf_of&.id)
+    true
+  rescue StandardError => e
+    # 積めなくても表示は続ける。次に表示したときに積めるよう、印を消す
+    Rails.logger.error "Failed to enqueue a refresh of poll #{id}: #{e.message}"
+    Rails.cache.delete(refresh_key)
+    false
+  end
+
+  # 次の取り直しを、period のあいだ積まないようにする(取り直しても反映できなかったときに使う)
+  def defer_refresh(period)
+    Rails.cache.write(refresh_key, true, expires_in: period)
+  end
+
   def total_votes_count
     if remote_poll?
       options&.sum { |o| o['votes_count'] || 0 } || 0
@@ -184,6 +221,18 @@ class Poll < ApplicationRecord
       choices.include?(index) ? option.merge('votes_count' => (option['votes_count'] || 0) + 1) : option
     end
     self.voters_count += 1 if first_vote && voters_count
+  end
+
+  def last_fetched_before_expiration?
+    last_fetched_at.nil? || expires_at.nil? || last_fetched_at < expires_at
+  end
+
+  def time_passed_since_last_fetch?
+    last_fetched_at.nil? || last_fetched_at < REFRESH_INTERVAL.ago
+  end
+
+  def refresh_key
+    "poll_refresh:#{id}"
   end
 
   def validate_options_format

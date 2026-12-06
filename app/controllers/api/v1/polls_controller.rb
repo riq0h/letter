@@ -10,6 +10,7 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:statuses' }, only: [:vote]
       before_action :require_user!
       before_action :set_poll, only: %i[show vote]
+      before_action :refresh_poll, only: :show
 
       # GET /api/v1/polls/:id
       def show
@@ -41,6 +42,12 @@ module Api
         @poll = Poll.find(params[:id])
       rescue ActiveRecord::RecordNotFound
         render_not_found('Poll')
+      end
+
+      # 取得から時間がたった他サーバの投票は、元のサーバから取り直す(Mastodonの refresh_poll と同じ条件)。
+      # 取り直しはジョブで行い、この応答は待たない。新しい票数は、次に表示したときに出る
+      def refresh_poll
+        @poll.refresh_later(current_user)
       end
 
       def parse_vote_choices

@@ -82,14 +82,15 @@ class PollExpirationNotifyJob < ApplicationJob
           option.merge('votes_count' => vote_counts[index] || 0)
         end
 
-        # コールバックをスキップしてリモートデータで更新
+        # コールバックをスキップしてリモートデータで更新。取得した時刻も残し、表示したときに取り直さないようにする
         votes_count_value = vote_counts.sum
         voters_count_value = data['votersCount'] || vote_counts.sum
 
         poll.update_columns(
           options: updated_options,
           votes_count: votes_count_value,
-          voters_count: voters_count_value
+          voters_count: voters_count_value,
+          last_fetched_at: Time.current
         )
       end
     end

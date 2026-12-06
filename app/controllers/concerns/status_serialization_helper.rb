@@ -251,8 +251,12 @@ module StatusSerializationHelper
     status.quotes_of_this.count
   end
 
+  # 締め切った後の票数をまだ取得していない他サーバの投票は、投稿を表示したときにも取り直す(ジョブで行い、
+  # この応答は待たない)。締め切る前の投票は、投票のAPI(GET /api/v1/polls/:id)で表示したときだけ取り直す
   def serialize_poll(status)
-    serialize_poll_with_actor(status.poll, current_user)
+    poll = status.poll
+    poll.refresh_later(current_user) if current_user && poll&.expired?
+    serialize_poll_with_actor(poll, current_user)
   end
 
   # 引用を含む投稿にはカードを付けない(Mastodonの FetchLinkCardService と同じ。引用とカードが並ばない)
