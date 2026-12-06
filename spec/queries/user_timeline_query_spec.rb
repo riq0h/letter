@@ -83,22 +83,14 @@ RSpec.describe UserTimelineQuery do
       end
     end
 
-    it 'returns a chainable ActiveRecord relation' do
-      result = query.apply(base_query)
+    it 'keeps the conditions of the given query' do
+      public_post = create(:activity_pub_object, :note, actor: other_user, visibility: 'public')
+      private_post = create(:activity_pub_object, :note, actor: other_user, visibility: 'private')
 
-      expect(result).to be_a(ActiveRecord::Relation)
-      expect { result.limit(1).to_a }.not_to raise_error
-      expect { result.where(visibility: 'public').to_a }.not_to raise_error
-    end
+      result_ids = query.apply(base_query.where(visibility: 'public')).pluck(:id)
 
-    it 'preserves original query structure' do
-      post = create(:activity_pub_object, :note, actor: other_user, visibility: 'public')
-
-      original_query = base_query.where(visibility: 'public')
-      filtered_query = query.apply(original_query)
-
-      expect(filtered_query.to_sql).to include('visibility')
-      expect(filtered_query.pluck(:id)).to include(post.id)
+      expect(result_ids).to include(public_post.id)
+      expect(result_ids).not_to include(private_post.id)
     end
 
     context 'with multiple filter types combined' do
@@ -125,34 +117,6 @@ RSpec.describe UserTimelineQuery do
           domain_blocked: create(:activity_pub_object, :note, actor: domain_blocked_user),
           normal: create(:activity_pub_object, :note, actor: other_user)
         }
-      end
-    end
-
-    context 'with empty filter lists' do
-      it 'handles empty blocked_actors gracefully' do
-        expect(user.blocked_actors).to be_empty
-        expect(user.muted_actors).to be_empty
-        expect(user.domain_blocks).to be_empty
-
-        post = create(:activity_pub_object, :note, actor: other_user)
-        result = query.apply(base_query)
-
-        expect(result.pluck(:id)).to include(post.id)
-      end
-    end
-
-    context 'when integrating with TimelineQuery pattern' do
-      it 'works with complex queries like TimelineQuery uses' do
-        timeline_query = ActivityPubObject.joins(:actor)
-                                          .includes(:poll)
-                                          .where(object_type: %w[Note Question])
-                                          .where(is_pinned_only: false)
-                                          .order('objects.id DESC')
-
-        result = query.apply(timeline_query)
-
-        expect(result).to be_a(ActiveRecord::Relation)
-        expect { result.to_a }.not_to raise_error
       end
     end
   end

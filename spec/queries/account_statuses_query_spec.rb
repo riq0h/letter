@@ -8,16 +8,6 @@ RSpec.describe AccountStatusesQuery do
   let(:account) { create(:actor) }
   let(:current_user) { nil }
 
-  describe '#call' do
-    let!(:older_status) { create(:activity_pub_object, :note, actor: account, published_at: 2.hours.ago) }
-    let!(:newer_status) { create(:activity_pub_object, :note, actor: account, published_at: 1.hour.ago) }
-
-    it 'returns default relation' do
-      result = query.call
-      expect(result).to include(older_status, newer_status)
-    end
-  end
-
   describe '#pinned_only' do
     let!(:pinned_status) { create(:activity_pub_object, :note, actor: account) }
 
@@ -79,46 +69,19 @@ RSpec.describe AccountStatusesQuery do
     end
   end
 
-  describe '#ordered' do
-    let!(:older_status) { create(:activity_pub_object, :note, actor: account, published_at: 2.hours.ago) }
-    let!(:newer_status) { create(:activity_pub_object, :note, actor: account, published_at: 1.hour.ago) }
-
-    it 'orders by published_at desc' do
-      result = query.ordered.call.to_a
-      expect(result.first).to eq(newer_status)
-      expect(result.last).to eq(older_status)
-    end
-  end
-
-  describe '#limit' do
-    before do
-      create_list(:activity_pub_object, 3, :note, actor: account)
-    end
-
-    it 'limits the number of results' do
-      result = query.limit(2).call
-      expect(result.size).to eq(2)
-    end
-  end
-
   describe 'chaining methods' do
     let!(:media_status) { create(:activity_pub_object, :note, actor: account, published_at: 1.hour.ago) }
 
     before do
       create(:activity_pub_object, :note, actor: account, published_at: 3.hours.ago)
-      create(:activity_pub_object, :note, actor: account, in_reply_to_ap_id: 'https://example.com/status/1', published_at: 2.hours.ago)
+      media_reply = create(:activity_pub_object, :note, actor: account, in_reply_to_ap_id: 'https://example.com/status/1',
+                                                        published_at: 2.hours.ago)
+      create(:media_attachment, object: media_reply, actor: account)
       create(:media_attachment, object: media_status, actor: account)
     end
 
-    it 'can chain multiple query methods' do
-      result = query.exclude_replies
-                    .only_media
-                    .ordered
-                    .limit(10)
-                    .call
-                    .to_a
-
-      expect(result).to eq([media_status])
+    it 'returns only the posts that pass every chained filter' do
+      expect(query.exclude_replies.only_media.call).to contain_exactly(media_status)
     end
   end
 

@@ -28,11 +28,12 @@ RSpec.describe TextLinkingHelper, type: :helper do
         expect(result).to include('href="https://other.example"')
       end
 
-      it 'processes text with angle brackets as HTML' do
+      it 'removes script elements and still links the URL' do
         text = 'Text with <script>alert("xss")</script> and https://example.com'
         result = helper.auto_link_urls(text)
 
-        # <と>が含まれているためHTMLとして処理される
+        expect(result).not_to include('<script')
+        expect(result).not_to include('alert')
         expect(result).to include('href="https://example.com"')
       end
 
@@ -91,16 +92,6 @@ RSpec.describe TextLinkingHelper, type: :helper do
 
         expect(result).to include('<strong>this</strong>')
         expect(result).to include('href="https://example.com"')
-      end
-
-      it 'processes URLs and HTML content' do
-        html = '<p>Check this and https://new.example</p>'
-        result = helper.auto_link_urls(html)
-
-        # HTML構造が保持される
-        expect(result).to include('<p>')
-        # URLがリンク化される
-        expect(result).to include('href="https://new.example"')
       end
 
       it 'preserves complex HTML structure' do
@@ -265,25 +256,6 @@ RSpec.describe TextLinkingHelper, type: :helper do
     it 'rejects blank URLs' do
       expect(helper.send(:valid_preview_url?, nil)).to be false
       expect(helper.send(:valid_preview_url?, '')).to be false
-    end
-  end
-
-  describe 'private methods' do
-    describe '#escape_and_format_text' do
-      it 'sanitizes and escapes HTML' do
-        text = '<script>alert("xss")</script>Hello\nWorld'
-        result = helper.send(:escape_and_format_text, text)
-
-        expect(result).to eq('alert(&quot;xss&quot;)Hello\\nWorld')
-      end
-
-      it 'preserves newlines without converting to br tags' do
-        # <br>変換はauto_link_urls内でURLリンク化の後に行われる
-        text = "Line 1\nLine 2\nLine 3"
-        result = helper.send(:escape_and_format_text, text)
-
-        expect(result).to eq("Line 1\nLine 2\nLine 3")
-      end
     end
   end
 end

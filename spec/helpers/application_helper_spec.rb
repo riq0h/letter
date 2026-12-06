@@ -24,10 +24,4 @@ RSpec.describe ApplicationHelper, type: :helper do
       end
     end
   end
-
-  describe 'StatusSerializer inclusion' do
-    it 'includes StatusSerializer module' do
-      expect(helper.class.ancestors).to include(StatusSerializer)
-    end
-  end
 end

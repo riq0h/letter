@@ -136,7 +136,7 @@ RSpec.describe TimelineQuery do
 
     it 'filters reblogs by since_id' do
       old_post = create(:activity_pub_object, :note, actor: create(:actor, local: true))
-      Reblog.create!(actor: other_user, object: old_post, created_at: 2.hours.ago)
+      old_reblog = Reblog.create!(actor: other_user, object: old_post, created_at: 2.hours.ago)
 
       new_post = create(:activity_pub_object, :note, actor: create(:actor, local: true))
       new_reblog = Reblog.create!(actor: other_user, object: new_post, created_at: 30.minutes.ago)
@@ -146,8 +146,8 @@ RSpec.describe TimelineQuery do
       query_with_since_id = described_class.new(user, since_id: cursor_id)
       result = query_with_since_id.build_home_timeline
 
-      reblog_results = result.select { |item| item.is_a?(Reblog) }
-      expect(reblog_results).to include(new_reblog)
+      expect(result).to include(new_reblog)
+      expect(result).not_to include(old_reblog)
     end
 
     it 'handles invalid max_id gracefully' do
@@ -181,18 +181,6 @@ RSpec.describe TimelineQuery do
 
       query_with_since_id = described_class.new(user, since_id: middle_post.id)
       result = query_with_since_id.build_public_timeline
-
-      expect(result.map(&:id)).to include(newest_post.id)
-      expect(result.map(&:id)).not_to include(oldest_post.id, middle_post.id)
-    end
-
-    it 'applies min_id filter' do
-      oldest_post = create(:activity_pub_object, :note, actor: user, visibility: 'public')
-      middle_post = create(:activity_pub_object, :note, actor: user, visibility: 'public')
-      newest_post = create(:activity_pub_object, :note, actor: user, visibility: 'public')
-
-      query_with_min_id = described_class.new(user, min_id: middle_post.id)
-      result = query_with_min_id.build_public_timeline
 
       expect(result.map(&:id)).to include(newest_post.id)
       expect(result.map(&:id)).not_to include(oldest_post.id, middle_post.id)

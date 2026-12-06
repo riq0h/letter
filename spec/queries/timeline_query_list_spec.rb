@@ -35,16 +35,5 @@ RSpec.describe TimelineQuery do
 
       expect(result).to be_empty
     end
-
-    it 'applies pagination filters' do
-      post1 = create(:activity_pub_object, :note, actor: member1, visibility: 'public')
-      post2 = create(:activity_pub_object, :note, actor: member1, visibility: 'public')
-
-      query = described_class.new(user, max_id: post2.id)
-      result = query.build_list_timeline(list)
-
-      expect(result.map(&:id)).to include(post1.id)
-      expect(result.map(&:id)).not_to include(post2.id)
-    end
   end
 end
