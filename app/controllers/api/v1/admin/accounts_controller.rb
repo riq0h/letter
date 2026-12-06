@@ -49,10 +49,13 @@ module Api
         end
 
         # DELETE /api/v1/admin/accounts/:id
+        # 他サーバのアカウントは、投稿などと一緒にジョブ(DeleteRemoteActorJob)で少しずつ消し、すぐに応答する。
+        # 投稿の多いアカウントでも、書き込みのロックを長く握らない(MastodonもAdmin::AccountDeletionWorkerに任せる)。
+        # このサーバのアカウントは、フォロワーへ削除(Delete)を届ける管理ツール(bin/letter_manager.rb)で消す
         def destroy
-          return render_error('Cannot delete local admin account', 403) if @account.local? && @account.admin?
+          return render_error('Cannot delete local account', 403) if @account.local?
 
-          @account.destroy!
+          DeleteRemoteActorJob.perform_later(@account.id)
           render json: {}
         end
 
