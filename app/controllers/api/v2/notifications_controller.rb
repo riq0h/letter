@@ -30,8 +30,7 @@ module Api
 
         # 通知送信者のアカウント絵文字・最終投稿日もプリロード
         from_accounts = notifications.filter_map(&:from_account).uniq(&:id)
-        preload_account_emojis(from_accounts)
-        preload_last_status_at(from_accounts.map(&:id))
+        preload_account_data(from_accounts)
 
         # グループのキー(Mastodonと同じ規則。grouped_types を送られたら、その種類だけをまとめる)
         @group_keys = NotificationGrouping.new(current_user, grouped_types: params[:grouped_types]).keys_for(notifications.to_a)

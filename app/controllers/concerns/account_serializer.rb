@@ -7,7 +7,22 @@ module AccountSerializer
 
   private
 
+  # 先読みをしたページ(preload_all_status_data・preload_account_data)では、同じアカウントを1回だけ組み立てて
+  # 使い回す。タイムラインでは同じ人の投稿が何度も出るので、そのたびにプロフィールの無害化や画像のURLの
+  # 解決をやり直さない。呼び出し側が項目を足しても他へ移らないよう、返すのは写し
   def serialized_account(account, is_self: false)
+    cache = @serialized_account_cache if defined?(@serialized_account_cache)
+    return build_serialized_account(account, is_self: is_self) if is_self || cache.nil? || account.id.nil?
+
+    (cache[account.id] ||= build_serialized_account(account)).dup
+  end
+
+  # これ以降に組み立てたアカウントを使い回す(先読みを捨てるまで)
+  def reuse_serialized_accounts
+    @serialized_account_cache = {} unless defined?(@serialized_account_cache) && @serialized_account_cache
+  end
+
+  def build_serialized_account(account, is_self: false)
     result = basic_account_attributes(account)
              .merge(image_attributes(account))
              .merge(count_attributes(account))
@@ -141,24 +156,19 @@ module AccountSerializer
   def account_last_status_at(account)
     return @last_status_at_cache[account.id] if defined?(@last_status_at_cache) && @last_status_at_cache
 
-    latest = account.objects.where(object_type: %w[Note Question]).order(published_at: :desc).pick(:published_at)
-    latest&.to_date&.iso8601
+    ActivityPubObject.last_published_at_by_actor([account.id])[account.id]&.to_date&.iso8601
   end
 
-  # 複数アカウントのlast_status_atを一括取得
+  # 複数アカウントのlast_status_atを一括取得。同じリクエストで先に読んだアカウントは読み直さない
   def preload_last_status_at(actor_ids)
     return if actor_ids.blank?
 
-    results = ActivityPubObject.where(actor_id: actor_ids, object_type: %w[Note Question])
-                               .group(:actor_id)
-                               .maximum(:published_at)
+    @last_status_at_cache = {} unless defined?(@last_status_at_cache) && @last_status_at_cache
+    missing = actor_ids.uniq - @last_status_at_cache.keys
+    return if missing.empty?
 
-    new_cache = results.transform_values { |v| v&.to_date&.iso8601 }
-    if defined?(@last_status_at_cache) && @last_status_at_cache
-      @last_status_at_cache.merge!(new_cache)
-    else
-      @last_status_at_cache = new_cache
-    end
+    found = ActivityPubObject.last_published_at_by_actor(missing)
+    missing.each { |actor_id| @last_status_at_cache[actor_id] = found[actor_id]&.to_date&.iso8601 }
   end
 
   # 自分のアカウントにだけ付ける値(MastodonのCredentialAccountSerializerと同じ)。indexable(全文検索に

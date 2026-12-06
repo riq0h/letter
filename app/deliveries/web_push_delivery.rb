@@ -184,9 +184,20 @@ class WebPushDelivery
       {
         notification_id: notification_id,
         url: build_notification_url(url_path),
-        icon: from_actor.avatar_url,
+        icon: notification_icon(from_actor),
         from_actor: from_actor
       }
+    end
+
+    # 通知のアイコン。通知は後から描き直されないので、取り込んでいないアバターは元のURLに届くかを
+    # ここで確かめてから決める(新しい結果があれば問い合わせない)。届かなければ既定の画像になる
+    def notification_icon(from_actor)
+      begin
+        ActorImageProcessor.new(from_actor).check_remote_avatar
+      rescue StandardError => e
+        Rails.logger.debug { "Avatar check skipped for push icon of actor #{from_actor.id}: #{e.message}" }
+      end
+      from_actor.avatar_url
     end
 
     # 通知URLの構築

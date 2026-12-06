@@ -6,8 +6,6 @@ module Api
       include TimelineItemSerializer
       include ApiPagination
 
-      PaginationItem = Struct.new(:id)
-
       # Mastodon 5.0互換: ホームTLのサーバ側フィルタ
       HOME_FILTER_PARAMS = %i[exclude_direct exclude_reblogs exclude_quotes exclude_replies].freeze
 
@@ -20,25 +18,12 @@ module Api
       def home
         return render_authentication_required unless current_user
 
-        filters = HOME_FILTER_PARAMS.map { |key| params[key].presence }.join(',')
-        cache_key = "timeline:home:#{current_user.id}:#{params[:max_id]}:#{params[:since_id]}:#{params[:min_id]}:" \
-                    "#{effective_timeline_limit}:#{filters}"
-        cached = Rails.cache.fetch(cache_key, expires_in: 5.seconds) do
-          retries = 0
-          begin
-            build_home_timeline_data
-          rescue ActiveRecord::StatementInvalid => e
-            raise unless e.message.include?('database is locked') && retries < 2
+        fetched_items = TimelineQuery.new(current_user, timeline_params).build_home_timeline
+        @paginated_items = fetched_items
+        timeline_items = reject_hidden_statuses(fetched_items, 'home')
+        preload_timeline_items(timeline_items)
 
-            retries += 1
-            sleep(0.1 * retries)
-            retry
-          end
-        end
-
-        # ページネーションヘッダー用にIDリストから最小オブジェクトを構築
-        @paginated_items = cached[:pagination_ids]&.map { |id| PaginationItem.new(id) }
-        render json: cached[:json]
+        render json: timeline_items.map { |item| serialize_timeline_item(item) }
       end
 
       # GET /api/v1/timelines/public
@@ -88,18 +73,6 @@ module Api
         preload_all_status_data(visible)
 
         render json: visible.map { |status| serialized_status(status) }
-      end
-
-      def build_home_timeline_data
-        timeline_query = TimelineQuery.new(current_user, timeline_params)
-        fetched_items = timeline_query.build_home_timeline
-        timeline_items = reject_hidden_statuses(fetched_items, 'home')
-        preload_timeline_items(timeline_items)
-
-        {
-          json: timeline_items.map { |item| serialize_timeline_item(item) },
-          pagination_ids: extract_ids(fetched_items)
-        }
       end
 
       # 投稿とブーストの並びの先読み。ブーストした人のアカウントも先読みする

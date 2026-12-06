@@ -25,7 +25,7 @@ module StatusSerializationHelper
   PRELOADED_STATUS_DATA = %i[
     @reply_to_cache @reply_to_fallback_cache @favourited_ids @reblogged_ids @bookmarked_ids @pinned_ids @quoted_ids
     @muted_conversation_keys @quote_cache @quotes_count_cache @link_preview_cache @mentions_cache @emoji_cache
-    @account_emoji_cache @last_status_at_cache
+    @account_emoji_cache @last_status_at_cache @serialized_account_cache
   ].freeze
 
   private
@@ -470,6 +470,7 @@ module StatusSerializationHelper
     actors = all_statuses.filter_map(&:actor).uniq(&:id)
     preload_last_status_at(actors.map(&:id))
     preload_account_emojis(actors)
+    reuse_serialized_accounts
   end
 
   # 投稿の外に出すアカウント(ブーストした人・通知の送り主など)の絵文字と最終投稿日を先読みする
@@ -478,6 +479,7 @@ module StatusSerializationHelper
 
     preload_account_emojis(actors)
     preload_last_status_at(actors.map(&:id))
+    reuse_serialized_accounts
   end
 
   # 先読みしたものを捨てる。前の先読みが残っていると、それに無い投稿やアカウントの絵文字などを引かずに欠かす

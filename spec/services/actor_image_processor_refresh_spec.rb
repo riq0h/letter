@@ -50,7 +50,6 @@ RSpec.describe ActorImageProcessor do
     it 'keeps the fallback icon while an unreachable URL is checked again' do
       processor.check_remote_avatar
       cache.delete(accessibility_key)
-      cache.delete("avatar_prefetch:#{actor.id}")
 
       url = nil
       expect { url = processor.avatar_url }.to have_enqueued_job(PrefetchRemoteAvatarJob).with(actor.id)
@@ -79,7 +78,7 @@ RSpec.describe ActorImageProcessor do
     it 'remembers an unreachable URL and enqueues a refresh of the actor' do
       expect { processor.check_remote_avatar }.to have_enqueued_job(RefreshRemoteActorJob).with(actor.id)
 
-      expect(cache.read(accessibility_key)).to be(false)
+      expect(cache.read(accessibility_key)).to include('accessible' => false)
       expect(processor.avatar_url).to end_with('/icon.png')
     end
 
@@ -94,7 +93,7 @@ RSpec.describe ActorImageProcessor do
       allow(processor).to receive(:remote_image_accessible?).and_return(true)
 
       expect { processor.check_remote_avatar }.not_to have_enqueued_job(RefreshRemoteActorJob)
-      expect(cache.read(accessibility_key)).to be(true)
+      expect(cache.read(accessibility_key)).to include('accessible' => true)
     end
   end
 

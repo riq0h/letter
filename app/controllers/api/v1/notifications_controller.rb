@@ -31,8 +31,7 @@ module Api
 
         # 通知送信者のアカウント絵文字・最終投稿日もプリロード
         from_accounts = @notifications.filter_map(&:from_account).uniq(&:id)
-        preload_account_emojis(from_accounts)
-        preload_last_status_at(from_accounts.map(&:id))
+        preload_account_data(from_accounts)
 
         render json: @notifications.map { |notification|
           notification_json_with_preloaded(notification, activity_pub_objects)

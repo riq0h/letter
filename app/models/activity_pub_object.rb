@@ -137,6 +137,29 @@ class ActivityPubObject < ApplicationRecord
     local_for_counts.notes.count
   end
 
+  # アカウントの最終投稿日(last_status_at)に数える種類
+  LAST_STATUS_TYPES = %w[Note Question].freeze
+
+  # アカウントごとの最も新しい投稿の日時({ actor_id => 日時 })。投稿の無いアカウントは含めない。
+  # アカウントと種類ごとに、GROUP BY の無い MAX を1つずつ引く。SQLiteはこの形のときだけ索引の端の1件を読んで
+  # 終える(GROUP BY でまとめると、そのアカウントの投稿すべての索引の項目を読む)。
+  # 索引 idx_objects_actor_type_published を名指ししているので、索引を消すときはここも直す
+  def self.last_published_at_by_actor(actor_ids)
+    ids = Array(actor_ids).compact.uniq
+    return {} if ids.empty?
+
+    latest = LAST_STATUS_TYPES.map do |type|
+      Arel.sql('(SELECT MAX(published_at) FROM objects INDEXED BY idx_objects_actor_type_published ' \
+               "WHERE objects.actor_id = actors.id AND objects.object_type = #{connection.quote(type)})")
+    end
+    time_type = type_for_attribute(:published_at)
+
+    Actor.where(id: ids).pluck(:id, *latest).each_with_object({}) do |(actor_id, *values), result|
+      newest = values.compact.max
+      result[actor_id] = time_type.deserialize(newest) if newest
+    end
+  end
+
   # === コールバック ===
   before_validation :set_defaults, on: :create
   before_validation :generate_snowflake_id, on: :create

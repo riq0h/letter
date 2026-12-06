@@ -3,7 +3,8 @@
 class TimelineQuery
   # タグのタイムラインのany・all・noneのそれぞれで使うタグの数の上限(MastodonのTagFeed::LIMIT_PER_MODEは4。その2倍)
   TAG_LIMIT_PER_MODE = 8
-  # ホームのフィードを1回に読む件数の下限(limit×2 がこれより少ないとき)と、読み足す回数の上限
+  # ホームのフィードを1回に読む件数の下限と、読み足す回数の上限。1回に読むのは、まだ足りない件数にその4分の1の
+  # 余裕(見せないものを除くぶん)を足した数。読んだエントリは投稿と関連をすべて読み込むので、多めに読みすぎない
   FEED_READ_SIZE = 40
   FEED_READ_ROUNDS = 5
 
@@ -47,10 +48,11 @@ class TimelineQuery
   # 返信など)を除いてlimit件そろえる。除いたぶんは続きを読み足すので、まだ続きがあるのに少なく返すことが減る
   def build_home_timeline_from_feed
     position = cursor
-    read_size = [limit * 2, FEED_READ_SIZE].max
     items = []
 
     FEED_READ_ROUNDS.times do
+      missing = limit - items.size
+      read_size = [missing + (missing / 4), FEED_READ_SIZE].max
       entries = feed_entries_page(position, read_size)
       items.concat(visible_feed_items(entries))
       break if items.size >= limit || entries.size < read_size
@@ -120,7 +122,10 @@ class TimelineQuery
 
   # ストリーミング用: 投稿がホームに(ブーストされた形も含めて)出ているか
   def home_feed_includes?(status_id)
-    return false unless visible_feed_entries.exists?(object_id: status_id.to_s)
+    actor_ids = visible_feed_entries.where(object_id: status_id.to_s).distinct.pluck(:actor_id)
+    return false if actor_ids.empty?
+    # エントリの持ち主(作者かブーストした人)のうち、ドメインブロックしていない人が1人はいること
+    return false unless Actor.where(id: actor_ids).any? { |actor| !timeline_filter.hidden_author?(actor) }
 
     !timeline_filter.hidden_author?(ActivityPubObject.find_by(id: status_id)&.actor)
   end
@@ -265,22 +270,17 @@ class TimelineQuery
     entries.filter_map { |entry| items_by_sort_id[entry.sort_id] }
   end
 
-  # ブロック・ミュート・ドメインブロックした相手のものを除いたホームのフィード
+  # ブロック・ミュートした相手と排他のリストのメンバーのものを除いたホームのフィード。ドメインブロックは、
+  # フィードがアカウントのドメインを持たないので、投稿とブーストを読み込んでから作者とブーストした人で除く
+  # (load_statuses_from_entries・load_reblogs_from_entries)。ブロックしたドメインの既知のアカウントを
+  # すべて調べてIDを並べることはしない
   def visible_feed_entries
     entries = HomeFeedEntry.all
 
-    # ブロック・ミュートフィルタ（actor_idベース）
     blocked_ids = user.blocked_actors.pluck(:id)
     muted_ids = user.muted_actors.pluck(:id)
     entries = entries.where.not(actor_id: blocked_ids) if blocked_ids.any?
     entries = entries.where.not(actor_id: muted_ids) if muted_ids.any?
-
-    # ドメインブロック（プライマリDBからactor_idに変換）
-    blocked_domains = user.domain_blocks.pluck(:domain)
-    if blocked_domains.any?
-      domain_blocked_actor_ids = Actor.where(domain: blocked_domains).pluck(:id)
-      entries = entries.where.not(actor_id: domain_blocked_actor_ids) if domain_blocked_actor_ids.any?
-    end
 
     entries = entries.where.not(actor_id: exclusive_list_member_ids) if exclusive_list_member_ids.any?
     entries
@@ -296,7 +296,7 @@ class TimelineQuery
                                poll: [], tags: [],
                                mentions: { actor: { avatar_attachment: :blob, header_attachment: :blob } })
                      .where(id: object_ids)
-                     .to_a
+                     .reject { |status| timeline_filter.hidden_author?(status.actor) }
   end
 
   def load_reblogs_from_entries(entries)
@@ -311,8 +311,8 @@ class TimelineQuery
                               actor: { avatar_attachment: :blob, header_attachment: :blob })
                     .where(id: reblog_ids)
                     .to_a
-    # エントリはブーストした人で絞り込んでいるので、元の投稿の作者はここで除く
-    reblogs.reject { |reblog| timeline_filter.hidden_author?(reblog.object.actor) }
+    # ブーストした人と元の投稿の作者のどちらかを隠していれば除く
+    reblogs.reject { |reblog| timeline_filter.hidden_author?(reblog.actor) || timeline_filter.hidden_author?(reblog.object.actor) }
   end
 
   def apply_ruby_filters(statuses, user)
