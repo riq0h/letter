@@ -309,18 +309,25 @@ class ActivityPubObject < ApplicationRecord
     status_edits.count
   end
 
-  # 会話スレッドのルート投稿(ローカルDBで辿れる範囲)。FEP-7888のcontext算出に使う
+  # thread_root で返信先を根の方へたどる再帰クエリ。10段までたどり、たどり着いたいちばん遠い投稿を返す
+  # (返信先が循環していても、段数で止まる)
+  THREAD_ROOT_SQL = <<~SQL.squish
+    WITH RECURSIVE chain(id, in_reply_to_ap_id, depth) AS (
+      SELECT id, in_reply_to_ap_id, 1 FROM objects WHERE ap_id = :parent
+      UNION ALL
+      SELECT objects.id, objects.in_reply_to_ap_id, chain.depth + 1
+      FROM chain JOIN objects ON objects.ap_id = chain.in_reply_to_ap_id
+      WHERE chain.depth < 10
+    )
+    SELECT objects.* FROM chain JOIN objects ON objects.id = chain.id ORDER BY chain.depth DESC LIMIT 1
+  SQL
+
+  # 会話スレッドのルート投稿(ローカルDBで辿れる範囲で、10段まで)。FEP-7888のcontext算出に使う。
+  # 返信先は1回の問い合わせでたどる
   def thread_root
-    current = self
-    10.times do
-      break if current.in_reply_to_ap_id.blank?
+    return self if in_reply_to_ap_id.blank?
 
-      parent = ActivityPubObject.find_by(ap_id: current.in_reply_to_ap_id)
-      break unless parent
-
-      current = parent
-    end
-    current
+    ActivityPubObject.find_by_sql([THREAD_ROOT_SQL, { parent: in_reply_to_ap_id }]).first || self
   end
 
   # FEP-7888: この投稿が属する会話のcontext URI。

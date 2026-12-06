@@ -11,7 +11,13 @@ class HomeFeedManager
     # publish: false なら、ホームを見ている接続に配らない(入れ直すとき。restore_aggregated)
     def add_status(object, publish: true)
       return unless eligible_status?(object)
-      return unless should_appear_in_feed?(object)
+
+      user = local_user
+      return unless user
+
+      # 作者のフォロー(自分の投稿やフォローしていない相手ならnil)。ホームに入れるかと通知の判定の両方に使う
+      follow = follow_of(object.actor_id, user)
+      return unless should_appear_in_feed?(object, user, follow)
       # 元の投稿より先にブーストが届いて、もうホームの新しい方に出ていれば入れない(Mastodonの add_to_feed と同じ)
       return if recently_in_feed?(object.id, reblogs_only: true)
 
@@ -22,8 +28,8 @@ class HomeFeedManager
       )
       return unless publish
 
-      publish_to_streaming(result, object.id)
-      notify_about_new_status(object) if result.rows.any?
+      publish_to_streaming(result, object.id, user)
+      notify_about_new_status(object, follow) if result.rows.any?
     rescue StandardError => e
       Rails.logger.warn "[HomeFeed] Failed to add status #{object.id}: #{e.message}"
     end
@@ -135,7 +141,6 @@ class HomeFeedManager
     private
 
     def local_user
-      @local_user = nil # 毎回リセット（クラスメソッドなのでキャッシュが残る可能性）
       Actor.find_by(local: true)
     end
 
@@ -159,18 +164,10 @@ class HomeFeedManager
     end
 
     # 新しく加わったときだけ、ホームを見ている接続に配る(Streaming::Hub)
-    def publish_to_streaming(insert_result, sort_id)
+    def publish_to_streaming(insert_result, sort_id, user = local_user)
       return if insert_result.rows.empty?
 
-      user = local_user
       StreamingEvent.publish_home(sort_id, user.id) if user
-    end
-
-    def followed_tag_ids
-      user = local_user
-      return [] unless user
-
-      user.followed_tags.pluck(:tag_id)
     end
 
     def eligible_status?(object)
@@ -181,25 +178,17 @@ class HomeFeedManager
       true
     end
 
-    def should_appear_in_feed?(object)
+    # follow は作者のフォロー(follow_of で読んだもの)。ここで問い合わせるのは、フォロー中タグとの照合の1回だけ
+    def should_appear_in_feed?(object, user, follow)
       # フォロー中アクター or 自分自身の投稿。フォローで言語を選んでいれば、その言語の投稿だけ
       # (Mastodonの filter_from_home と同じ。フォロー中タグの投稿には言語の指定を当てない)
-      return true if followed_actor_ids.include?(object.actor_id) && wanted_language?(object.actor_id, object.language)
+      return true if (follow || object.actor_id == user.id) && (follow.nil? || follow.wants_language?(object.language))
 
       # フォロー中タグにマッチ（publicのみ）
-      tag_ids = followed_tag_ids
-      return true if tag_ids.any? && object.visibility == 'public' && ObjectTag.exists?(object_id: object.id, tag_id: tag_ids)
-
-      false
+      object.visibility == 'public' && ObjectTag.exists?(object_id: object.id, tag_id: user.followed_tags.select(:tag_id))
     end
 
-    def wanted_language?(actor_id, language)
-      follow = follow_of(actor_id)
-      follow.nil? || follow.wants_language?(language)
-    end
-
-    def follow_of(actor_id)
-      user = local_user
+    def follow_of(actor_id, user = local_user)
       return unless user
 
       user.follows.accepted.find_by(target_actor_id: actor_id)
@@ -208,8 +197,7 @@ class HomeFeedManager
     # 通知を有効にした相手(follows.notify)の新しい投稿を通知する(Mastodonの FeedInsertWorker#notify? と同じ)。
     # ブースト・他人への返信・フォローで選んでいない言語の投稿・ミュートした相手の投稿は通知しない。
     # 公開範囲は見ないので、自分宛のダイレクトの投稿も通知する
-    def notify_about_new_status(object)
-      follow = follow_of(object.actor_id)
+    def notify_about_new_status(object, follow)
       return unless follow&.notify?
       return unless follow.wants_language?(object.language)
       return if reply_to_someone_else?(object)

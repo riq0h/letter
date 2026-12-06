@@ -11,6 +11,9 @@ module Streaming
     # この間クライアントから何も届かなければ(pingへの応答も無ければ)切れたとみなす
     IDLE_TIMEOUT = 75
     READ_SIZE = 16 * 1024
+    # 送れずに溜まったメッセージの数の上限。超えたら、受け取りが追いつかない接続として切る
+    # (クライアントはつなぎ直して取り直す。Mastodonのストリーミングも、応答しない接続は切る)
+    MAX_PENDING_MESSAGES = 1_000
 
     # websocket-driverが使う
     attr_reader :env, :url
@@ -45,7 +48,13 @@ module Streaming
 
     # Sessionが送信に使う
     def send_text(text)
-      @outbox << text unless @closed
+      return if @closed
+
+      if @outbox.size >= MAX_PENDING_MESSAGES
+        abort_slow_connection
+      else
+        @outbox << text
+      end
     end
 
     def close
@@ -66,6 +75,17 @@ module Streaming
     end
 
     private
+
+    # ソケットを閉じて、書き込みで止まっている送信のスレッドを起こす。後片付け(close)はそのスレッドが行う
+    def abort_slow_connection
+      return if @aborting
+
+      @aborting = true
+      Rails.logger.warn "📡 Streaming disconnected a slow client: user #{@user.id} (#{@outbox.size} messages pending)"
+      @io.close
+    rescue IOError, SystemCallError
+      nil
+    end
 
     def opened
       @hub.register(@session)
