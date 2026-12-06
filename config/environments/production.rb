@@ -46,7 +46,7 @@ Rails.application.configure do
 
   # Log to STDOUT with the current request id as a default log tag.
   # コンテナを作り直すとdocker logsは消えるので、永続ボリュームのlog/letter.logにも書く(50MBごとに5世代)。
-  # 起動時の掃除(bin/setupのlog:clearと、entrypointの大きいログの切り詰め)はlog/<環境名>.logを空にするので別の名前にする
+  # 起動時にentrypointが10MBを超えたlog/<環境名>.logを空にするので、別の名前にする
   config.log_tags = [ :request_id ]
   config.logger   = PersistentLogger.build(STDOUT, Rails.root.join("log/letter.log"), generations: 5, size: 50.megabytes)
 

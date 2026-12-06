@@ -263,9 +263,9 @@ FileUtils.chdir APP_ROOT do
   end
 
 
-  # 4. ログとテンポラリファイルのクリーンアップ。本番では行わない。tmp/cache には bootsnap のキャッシュがあり、
-  # 消すと続いて起動するプロセスがキャッシュを作り直すので、再起動のたびに応答するまでが遅くなる
-  # (本番の tmp は永続ボリューム。ログは永続ボリュームの letter.log に残る)
+  # 4. ログとテンポラリファイルのクリーンアップ。本番では行わない。本番の tmp は永続ボリュームで、
+  # tmp/cache の古いファイルは entrypoint が起動時に消す。bootsnap のキャッシュは tmp/bootsnap にあり
+  # (config/boot.rb)、どちらの掃除にも当たらない。ログは永続ボリュームの letter.log に残る
   if is_production
     print_info "4. ログとテンポラリファイルのクリーンアップ... (本番ではスキップ)"
   else
