@@ -73,6 +73,9 @@ class ActivityPubObject < ApplicationRecord
   scope :recent, -> { order(published_at: :desc) }
   scope :by_type, ->(type) { where(object_type: type) }
   scope :notes, -> { by_type('Note') }
+  # 自分のサーバの投稿を数えるときの範囲。部分インデックス idx_objects_local_counts(local = 1 の行だけを持つ)を
+  # 明示する。プランナに任せると object_type が先頭の索引を選び、他サーバの投稿まですべて読むことがある
+  scope :local_for_counts, -> { local.from(Arel.sql('"objects" INDEXED BY "idx_objects_local_counts"')) }
   scope :articles, -> { by_type('Article') }
   scope :with_media, -> { joins(:media_attachments) }
   # 今も添付が載っている投稿(編集で添付をすべて外した投稿は、外した添付が付いたままなので除く)
@@ -128,6 +131,11 @@ class ActivityPubObject < ApplicationRecord
 
   # 会話関係
   scope :in_conversation, ->(conversation_id) { where(conversation_ap_id: conversation_id) }
+
+  # 自分のサーバの投稿数(インスタンス情報・NodeInfo・管理画面の統計で使う)
+  def self.local_status_count
+    local_for_counts.notes.count
+  end
 
   # === コールバック ===
   before_validation :set_defaults, on: :create

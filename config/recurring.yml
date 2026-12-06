@@ -20,6 +20,13 @@ production:
     queue: low_priority
     schedule: every hour
 
+  # プランナの統計(sqlite_stat1)の更新。3つのデータベースで PRAGMA optimize を実行する。
+  # ほかのタスクと重ならない時刻にする
+  optimize_database:
+    class: OptimizeDatabaseJob
+    queue: low_priority
+    schedule: at 4:50am every day
+
   # 失効させたアクセストークンと、使用済み・期限切れの認可コードの削除。Doorkeeperは自動では消さない
   oauth_token_cleanup:
     class: OauthTokenCleanupJob

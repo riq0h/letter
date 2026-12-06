@@ -88,9 +88,8 @@ module Api
           },
           stats: {
             user_count: Actor.where(local: true).count,
-            # Mastodonの定義どおりローカル投稿数(以前は受信分を含む全Note=100万件超を
-            # キャッシュ切れのたびに数え、8〜12秒かかっていた)
-            status_count: ActivityPubObject.where(local: true, object_type: 'Note').count,
+            # 自分のサーバの投稿数(Mastodonと同じ)
+            status_count: ActivityPubObject.local_status_count,
             domain_count: Actor.where(local: false).distinct.count(:domain)
           },
           languages: %w[ja en],

@@ -72,7 +72,8 @@ class TimelineQuery
   end
 
   def build_hashtag_timeline(hashtag_name)
-    paginate(hashtag_timeline_scope(hashtag_name), limit)
+    statuses = hashtag_timeline_scope(hashtag_name)
+    paginate(statuses, limit, column: hashtag_order_column(statuses))
   end
 
   # リストのメンバーの投稿とブースト(MastodonのListFeedと同じ)
@@ -224,8 +225,18 @@ class TimelineQuery
   end
 
   # 投稿をIDでページングし、新しい順の配列で返す
-  def paginate(statuses, count)
-    IdPagination.page(statuses, count, **cursor, column: ActivityPubObject.arel_table[:id])
+  def paginate(statuses, count, column: ActivityPubObject.arel_table[:id])
+    IdPagination.page(statuses, count, **cursor, column: column)
+  end
+
+  # タグのタイムラインを並べる列。タグが1つのときは、タグの行(object_tags)の投稿のIDで並べる。
+  # 値は投稿のIDと同じで、索引(tag_id, object_id)を新しい順にたどって必要な件数で読み終えられる
+  # (objects.id で並べると、SQLiteはそのタグの投稿をすべて読んでから並べ替える)。
+  # anyのタグが複数あって投稿ごとにまとめるときは、投稿のIDで並べる
+  def hashtag_order_column(statuses)
+    return ActivityPubObject.arel_table[:id] if statuses.group_values.any? || statuses.joins_values.exclude?(:object_tags)
+
+    ObjectTag.arel_table[:object_id]
   end
 
   # フィードベースのタイムライン構築用ヘルパー
