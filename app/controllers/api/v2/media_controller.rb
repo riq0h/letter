@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'blurhash'
-
 module Api
   module V2
     class MediaController < Api::BaseController
@@ -13,12 +11,13 @@ module Api
 
       # POST /api/v2/media
       def create
-        media_attachment = create_media_attachment(media_params[:file], processing_status: 'completed')
+        file = media_params[:file]
+        return render_missing_parameter('File') unless uploaded_file?(file)
 
+        media_attachment = create_media_attachment(file, processing_status: 'completed')
         render json: serialized_media_attachment(media_attachment), status: :ok
       rescue StandardError => e
-        Rails.logger.error "Media creation error: #{e.message}"
-        render_error(e.message)
+        render_media_creation_error(e)
       end
 
       private

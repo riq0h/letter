@@ -13,8 +13,21 @@ class ProcessQuoteRequestJob < ApplicationJob
     { 'QuoteRequest' => 'https://w3id.org/fep/044f#QuoteRequest' }
   ].freeze
 
+  # 受け取ったQuoteRequestから、応答に要る値(id・object・instrument)だけを渡す。埋め込まれた引用の投稿は
+  # JSONの文字列にする。受け取った文書をそのまま引数にすると、Active Jobが使うキー(_aj_globalid など)を
+  # 含む文書で登録に失敗する
+  def self.perform_later_for(activity, requester)
+    instrument = activity['instrument']
+    request = {
+      'id' => ActivityPubOrigin.value_or_id(activity['id']),
+      'object' => ActivityPubOrigin.value_or_id(activity['object']),
+      'instrument' => instrument.is_a?(Hash) ? instrument.to_json : ActivityPubOrigin.value_or_id(instrument)
+    }
+    perform_later(request, requester.id)
+  end
+
   def perform(request, requester_id)
-    @request = request
+    @request = with_embedded_instrument(request)
     @requester = Actor.find_by(id: requester_id)
     return if @requester.nil? || @requester.local?
 
@@ -30,6 +43,17 @@ class ProcessQuoteRequestJob < ApplicationJob
   end
 
   private
+
+  # perform_later_for がJSONの文字列にした、埋め込まれた引用の投稿を戻す
+  def with_embedded_instrument(request)
+    instrument = request['instrument']
+    return request unless instrument.is_a?(String) && instrument.start_with?('{')
+
+    parsed = JSON.parse(instrument)
+    parsed.is_a?(Hash) ? request.merge('instrument' => parsed) : request
+  rescue JSON::ParserError
+    request
+  end
 
   def approvable?
     QuotePolicy.new(@quoted).for(@requester) == 'automatic'

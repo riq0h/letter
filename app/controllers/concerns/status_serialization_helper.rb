@@ -35,10 +35,24 @@ module StatusSerializationHelper
         .merge(metadata_data(status))
         .merge(ensure_required_arrays)
     rescue StandardError => e
-      Rails.logger.error "Critical error in serialized_status for #{status&.id}: #{e.message}"
-      Rails.logger.error "Backtrace: #{e.backtrace.first(5).join(', ')}"
-      default_status_structure
+      Rails.logger.error "💥 Failed to serialize status #{status.id}: #{e.class}: #{e.message}"
+      Rails.logger.error e.backtrace.first(5).join("\n") if e.backtrace
+      minimal_status_structure(status)
     end
+  end
+
+  # 直列化できなかった投稿は、本物のidと作者だけを入れた本文の無い形で返す。偽のid('0')や空のaccountを
+  # 返すと、同じidの投稿が並んだり作者の無い投稿になったりして、クライアントの表示やキャッシュが壊れる。
+  # 作者も直列化できなければ、例外をそのまま上げる
+  def minimal_status_structure(status)
+    default_status_structure.merge(
+      id: status.id.to_s,
+      created_at: (status.published_at || status.created_at || Time.current).iso8601,
+      uri: status.ap_id.to_s,
+      url: status.ap_id.to_s,
+      visibility: status.visibility.presence || 'public',
+      account: serialized_account(status.actor)
+    )
   end
 
   def base_status_data(status)

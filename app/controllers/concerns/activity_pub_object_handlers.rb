@@ -92,7 +92,7 @@ module ActivityPubObjectHandlers
 
   # 他サーバからの引用リクエスト(FEP-044f)。投稿の取得と応答の配送があるため、ジョブで処理する
   def handle_quote_request_activity
-    ProcessQuoteRequestJob.perform_later(@activity.to_h, @sender.id)
+    ProcessQuoteRequestJob.perform_later_for(@activity, @sender)
     Rails.logger.info "💬 Quote request from #{@sender.ap_id} for #{ActivityPubOrigin.value_or_id(@activity['object'])}"
 
     head :accepted

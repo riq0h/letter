@@ -97,7 +97,7 @@ module ActivityPubInboxProcessing
 
   # 署名を確かめられなかったときは、こちらの障害ではないので401で返す
   def handle_signature_error(error)
-    actor_uri = @activity&.dig('actor') || 'unknown'
+    actor_uri = ActivityPubOrigin.value_or_id(@activity&.dig('actor')) || 'unknown'
     Rails.logger.warn "🔐 HTTP signature verification failed for #{actor_uri}: #{error.message}"
 
     render json: { error: 'Signature verification failed' }, status: :unauthorized

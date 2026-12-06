@@ -118,9 +118,12 @@ module ActivityPubAnnounceHandlers
   end
 
   # フォロー中アクターが他人の投稿をリブログ（ターゲットがローカルにない場合）
-  def handle_followed_actor_reblog(_object_ap_id)
-    # リモートフェッチが必要なのでバックグラウンドジョブに委譲（スレッドブロック防止）
-    ReblogFetchJob.perform_later(@activity, @sender.id)
+  def handle_followed_actor_reblog(object_ap_id)
+    # リモートフェッチが必要なのでバックグラウンドジョブに委譲（スレッドブロック防止）。
+    # ジョブに渡すのは、ブーストのidとブーストした投稿のURIだけ(受け取った文書をそのまま渡すと、
+    # Active Jobが使うキー(_aj_globalid など)を含む文書で登録に失敗する)
+    ReblogFetchJob.perform_later({ 'id' => ActivityPubOrigin.value_or_id(@activity['id']), 'object' => object_ap_id },
+                                 @sender.id)
   end
 
   # ブーストを受け付けるのは、公開・未収載の投稿と、ブーストした本人の投稿だけ

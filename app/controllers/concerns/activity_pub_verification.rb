@@ -63,8 +63,9 @@ module ActivityPubVerification
     raise ActivityPub::ValidationError, "Invalid JSON: #{e.message}"
   end
 
+  # actor はURIでも、idを持つオブジェクトでもよい(以降は ActivityPubOrigin.value_or_id で読む)
   def validate_activity_structure
-    return if @activity.is_a?(Hash) && @activity['type'] && @activity['actor']
+    return if @activity.is_a?(Hash) && @activity['type'] && ActivityPubOrigin.value_or_id(@activity['actor']).present?
 
     raise ActivityPub::ValidationError, 'Invalid activity structure'
   end
@@ -93,7 +94,7 @@ module ActivityPubVerification
   def skip_unknown_actor_activity
     return unless unknown_affected_actor?
 
-    Rails.logger.info "⏭️ Skipped #{@activity['type']} from unknown actor: #{@activity['actor']}"
+    Rails.logger.info "⏭️ Skipped #{@activity['type']} from unknown actor: #{ActivityPubOrigin.value_or_id(@activity['actor'])}"
     head :accepted
   end
 
@@ -117,7 +118,7 @@ module ActivityPubVerification
   end
 
   def verify_signature
-    actor_uri = @activity['actor']
+    actor_uri = ActivityPubOrigin.value_or_id(@activity['actor'])
     Rails.logger.debug { "🔍 Verifying signature for actor: #{actor_uri}" }
 
     # keyIdを抽出して検証対象のアクターURIを決定
@@ -219,12 +220,13 @@ module ActivityPubVerification
   end
 
   def relay_activity?
-    return false unless @activity['actor']
+    actor_uri = ActivityPubOrigin.value_or_id(@activity['actor'])
+    return false unless actor_uri
 
     active_relays = subscribed_relays
 
     # 1. 直接リレーサーバからの活動（Accept/Reject等）
-    return true if active_relays.any? { |relay| relay.actor_uri == @activity['actor'] }
+    return true if active_relays.any? { |relay| relay.actor_uri == actor_uri }
 
     # 2. リレー経由の投稿（HTTP SignatureのkeyIdでリレーを判定）
     key_id = signature_key_id

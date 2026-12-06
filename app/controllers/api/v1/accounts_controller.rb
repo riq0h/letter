@@ -112,6 +112,7 @@ module Api
 
       # POST /api/v1/accounts/:id/follow
       def follow
+        return render_authentication_required unless current_user
         return render_follow_error if cannot_follow_self?
         return render_error('This action is not allowed', :forbidden) if follow_not_allowed?
 
@@ -123,6 +124,8 @@ module Api
 
       # POST /api/v1/accounts/:id/unfollow
       def unfollow
+        return render_authentication_required unless current_user
+
         follow = current_user.follows.find_by(target_actor: @account)
         follow&.unfollow!
 
@@ -329,32 +332,29 @@ module Api
         RemoteActorCountsFetcher.new.sync_later_if_stale(account) if current_user
       end
 
+      # acct(username か username@domain)か、このサーバのアカウントのURL(/users/username)から探す。
+      # Mastodon(ResolveAccountService)と同じく、先頭の @ は付いていてもよく、ユーザ名・ドメインの大文字小文字は
+      # 区別しない。このサーバのドメインが付いたacctは、このサーバのアカウント
       def lookup_account(acct, resolve: true)
-        # URL形式の場合
-        if acct.match?(/^https?:\/\//)
-          uri = URI.parse(acct)
-          return nil unless uri.host == Rails.application.config.activitypub.domain
+        return lookup_local_account_url(acct) if acct.match?(/\Ahttps?:\/\//i)
 
-          # /users/username 形式のパスを解析
-          if uri.path =~ /^\/users\/([^\/]+)$/
-            username = ::Regexp.last_match(1)
-            Actor.find_by(username: username, local: true)
-          end
-        elsif acct.include?('@')
-          username, domain = acct.split('@', 2)
-          # 自サーバのドメイン付き(user@このサーバ)はローカルユーザ
-          return Actor.find_by(username: username, local: true) if domain.casecmp?(Rails.application.config.activitypub.domain)
+        username, domain = acct.delete_prefix('@').split('@', 2)
+        actor = Actor.find_handle(username, domain)
+        return actor if actor || !resolve || domain.blank? || domain.casecmp?(Rails.application.config.activitypub.domain)
 
-          # まずローカルDBから検索
-          actor = Actor.find_by(username: username, domain: domain)
+        # 知らない他サーバのアカウントは、WebFingerで探す
+        resolve_remote_account("#{username}@#{domain}")
+      end
 
-          # 見つからない場合はWebFinger解決を試行
-          actor ||= resolve_remote_account(acct) if resolve
+      # 解釈できないURLは、見つからないものとして扱う
+      def lookup_local_account_url(url)
+        uri = URI.parse(url)
+        return nil unless uri.host&.casecmp?(Rails.application.config.activitypub.domain)
 
-          actor
-        else
-          Actor.find_by(username: acct, local: true)
-        end
+        username = uri.path[/\A\/users\/([^\/]+)\z/, 1]
+        Actor.find_by(username: username, local: true) if username
+      rescue URI::InvalidURIError
+        nil
       end
 
       def resolve_remote_account(query)

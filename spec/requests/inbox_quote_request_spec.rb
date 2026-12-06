@@ -24,7 +24,9 @@ RSpec.describe 'Quote requests from other servers', type: :request do
     expect do
       post "/users/#{local_actor.username}/inbox",
            params: activity('QuoteRequest', quoted.ap_id, 'instrument' => "#{remote.ap_id}/statuses/1"), headers: headers
-    end.to have_enqueued_job(ProcessQuoteRequestJob).with(hash_including('type' => 'QuoteRequest'), remote.id)
+    end.to have_enqueued_job(ProcessQuoteRequestJob)
+      .with({ 'id' => "#{remote.ap_id}/activities/1", 'object' => quoted.ap_id, 'instrument' => "#{remote.ap_id}/statuses/1" },
+            remote.id)
 
     expect(response).to have_http_status(:accepted)
   end

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'blurhash'
-
 module Api
   module V1
     class MediaController < Api::BaseController
@@ -24,17 +22,13 @@ module Api
         return render_authentication_required unless current_user
 
         file = params[:file]
-        return render_missing_parameter('File') unless file
+        return render_missing_parameter('File') unless uploaded_file?(file)
 
         begin
           media_attachment = create_media_attachment(file)
           render json: serialized_media_attachment(media_attachment), status: :created
-        rescue ActiveRecord::RecordInvalid => e
-          Rails.logger.error "Media upload validation failed: #{e.message}"
-          render_validation_error(e.record)
         rescue StandardError => e
-          Rails.logger.error "Media upload failed: #{e.message}"
-          render_error(e.message)
+          render_media_creation_error(e)
         end
       end
 

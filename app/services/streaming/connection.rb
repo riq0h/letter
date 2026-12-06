@@ -67,9 +67,11 @@ module Streaming
       @outbox << :close
       begin
         @monitor.synchronize { @driver.close }
-        @io.close
-      rescue StandardError
-        nil
+      rescue StandardError => e
+        # 相手が先に切れていると、閉じる合図(closeフレーム)を書けない。ソケットは下で必ず閉じる
+        Rails.logger.debug { "📡 Streaming close frame not sent: #{e.class}: #{e.message}" }
+      ensure
+        close_socket
       end
       Rails.logger.info "📡 Streaming disconnected: user #{@user.id}"
     end
@@ -87,10 +89,20 @@ module Streaming
       nil
     end
 
+    # 接続の始めに失敗したら、ハブに登録したままにせず閉じる。クエリはEndpointが読めることを確かめてある
     def opened
       @hub.register(@session)
       @session.open(Rack::Request.new(env).params)
       Rails.logger.info "📡 Streaming connected: user #{@user.id} (#{@hub.sessions.size} in this process)"
+    rescue StandardError => e
+      Rails.logger.error "📡 Streaming open error: #{e.class}: #{e.message}"
+      close
+    end
+
+    def close_socket
+      @io.close
+    rescue IOError, SystemCallError
+      nil
     end
 
     def read_loop

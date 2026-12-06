@@ -3,6 +3,9 @@
 class MediaAttachmentCreationService
   include BlobStorage
 
+  # 受け付けられないファイル(形式・大きさ)。理由はクライアントに返してよい文
+  class UnacceptableFile < ArgumentError; end
+
   # focus: 注目点(Mastodon APIの "x,y")。読み取れなければ付けない
   def initialize(user:, description: nil, focus: nil, processing_status: nil)
     @user = user
@@ -41,10 +44,10 @@ class MediaAttachmentCreationService
   # 受け付けられる形式と大きさかを確かめ、ファイルの形式(MIMEタイプ)を返す
   def validate_file!(file)
     content_type = detect_content_type(file)
-    raise ArgumentError, "File type not allowed: #{content_type}" unless ALLOWED_MIME_TYPES.include?(content_type)
+    raise UnacceptableFile, "File type not allowed: #{content_type}" unless ALLOWED_MIME_TYPES.include?(content_type)
 
     max_size = MediaAttachment.max_size_for(MediaTypeDetector.determine(content_type))
-    raise ArgumentError, "File too large: #{file.size} bytes (max: #{max_size} bytes)" if file.size > max_size
+    raise UnacceptableFile, "File too large: #{file.size} bytes (max: #{max_size} bytes)" if file.size > max_size
 
     content_type
   end

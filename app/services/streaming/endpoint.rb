@@ -17,7 +17,11 @@ module Streaming
     end
 
     def call
-      token = access_token
+      # クエリを読めないリクエストは、接続を引き取る前に断る(引き取った後では応答を返せない)
+      params = request_params
+      return error(400, 'Invalid query string') unless params
+
+      token = access_token(params)
       user = token && Actor.find_by(id: token.resource_owner_id, local: true)
       return error(401, 'Error: Invalid access token') unless user
 
@@ -33,8 +37,14 @@ module Streaming
 
     private
 
-    def access_token
-      value = bearer_token || Rack::Request.new(@env).params['access_token'].presence || protocol_token
+    def request_params
+      Rack::Request.new(@env).params
+    rescue Rack::BadRequest
+      nil
+    end
+
+    def access_token(params)
+      value = bearer_token || params['access_token'].presence || protocol_token
       return unless value
 
       token = Doorkeeper::AccessToken.find_by(token: value)
