@@ -74,7 +74,9 @@ module ActivityPubMediaHandler
       description: attachment_data['name'],
       width: attachment_data['width'],
       height: attachment_data['height'],
-      blurhash: attachment_data['blurhash']
+      blurhash: attachment_data['blurhash'],
+      # 注目点(Mastodonの focalPoint。[x, y])
+      focus: attachment_data['focalPoint']
     }
   end
 

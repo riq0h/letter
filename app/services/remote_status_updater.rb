@@ -102,13 +102,15 @@ class RemoteStatusUpdater
     end
   end
 
-  # 残る添付の説明などを更新し、新しい添付を作る。載せる順番を文書の順にして、新しく作った添付を返す
+  # 残る添付の説明・注目点などを更新し、新しい添付を作る。載せる順番を文書の順にして、新しく作った添付を返す。
+  # 注目点だけの変更は、編集として数えない(Mastodonの MediaAttachmentParser#significantly_changes? と同じ)
   def save_media_plan(plan)
     created = []
     current = plan[:entries].filter_map do |entry|
       media = entry[:media]
       if media
-        media.update!(description: entry[:data]['name'], blurhash: entry[:data]['blurhash'].presence || media.blurhash)
+        media.update!(description: entry[:data]['name'], blurhash: entry[:data]['blurhash'].presence || media.blurhash,
+                      focus: entry[:data]['focalPoint'])
       else
         media = save_media_attachment(@object, entry[:data])
         created << media if media

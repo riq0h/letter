@@ -52,8 +52,9 @@ module Api
 
       private
 
+      # 変えられるのは、代替テキストと注目点。Mastodonの thumbnail(サムネイルの差し替え)には対応していない
       def media_update_params
-        params.permit(:description)
+        params.permit(:description, :focus)
       end
 
       # メディアメタデータ構築メソッドは MediaSerializer から継承

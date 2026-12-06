@@ -163,10 +163,10 @@ class MediaAttachment < ApplicationRecord
 
   delegate :local?, to: :actor
 
-  # 注目点。Mastodon APIと同じ "x,y"(それぞれ-1.0〜1.0)を受け取り、metadataのfocus_x/focus_yに持つ。
-  # 読み取れない値は無視する
+  # 注目点。Mastodon APIの "x,y" と、ActivityPubの focalPoint の [x, y](それぞれ-1.0〜1.0)を受け取り、
+  # metadataのfocus_x/focus_yに持つ。空の値は無視し、今の注目点のまま残す(Mastodonと同じ)。読み取れない値も無視する
   def focus=(value)
-    x, y = value.to_s.split(',', 2).map { |part| Float(part, exception: false) }
+    x, y = (value.is_a?(Array) ? value : value.to_s.split(',', 2)).map { |part| Float(part, exception: false) }
     return if x.nil? || y.nil?
 
     current = metadata.is_a?(String) ? JSON.parse(metadata) : metadata.to_h

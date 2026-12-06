@@ -3,9 +3,11 @@
 class MediaAttachmentCreationService
   include BlobStorage
 
-  def initialize(user:, description: nil, processing_status: nil)
+  # focus: 注目点(Mastodon APIの "x,y")。読み取れなければ付けない
+  def initialize(user:, description: nil, focus: nil, processing_status: nil)
     @user = user
     @description = description
+    @focus = focus
     @processing_status = processing_status
   end
 
@@ -32,7 +34,7 @@ class MediaAttachmentCreationService
 
   private
 
-  attr_reader :user, :description, :processing_status
+  attr_reader :user, :description, :focus, :processing_status
 
   def validate_file!(file)
     # マジックバイトによるMIMEタイプ検出
@@ -77,7 +79,7 @@ class MediaAttachmentCreationService
   end
 
   # 解析の結果は、寸法とblurhashを列に、サムネイルを添付に入れる。metadata列には入れない
-  # (metadata列は注目点など、後から付ける値のためのもの)
+  # (metadata列は注目点のように、ファイルからは分からない値のためのもの)
   def create_media_attachment_record_with_active_storage(file, file_info, metadata)
     attrs = {
       file_name: file_info[:filename],
@@ -95,6 +97,7 @@ class MediaAttachmentCreationService
     attrs[:processing_status] = processing_status if processing_status
 
     media_attachment = user.media_attachments.build(attrs)
+    media_attachment.focus = focus
 
     # S3が有効な場合はimg/フォルダに格納
     blob = create_storage_blob(io: file, filename: file_info[:filename], content_type: file_info[:content_type], folder: 'img')
