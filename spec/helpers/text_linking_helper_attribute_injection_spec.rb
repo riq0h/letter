@@ -18,12 +18,13 @@ RSpec.describe TextLinkingHelper, type: :helper do
     %(<span title="#{title}">hi</span>)
   end
 
-  def expect_span_untouched(html, title)
+  # 許可リストに無い title は無害化で消える。その中身がリンクや別の属性になっていないこと
+  def expect_span_untouched(html)
     fragment = Nokogiri::HTML5.fragment(html)
     span = fragment.at_css('span')
 
-    expect(span.attribute_nodes.map(&:name)).to eq(['title'])
-    expect(span['title']).to eq(title)
+    expect(span.attribute_nodes).to be_empty
+    expect(span.text).to eq('hi')
     expect(fragment.css('a')).to be_empty
     expect(fragment.css('[onmouseover]')).to be_empty
   end
@@ -31,7 +32,7 @@ RSpec.describe TextLinkingHelper, type: :helper do
   describe '#auto_link_urls' do
     it 'does not link a URL, a mention or a hashtag inside an attribute value' do
       titles.each_value do |title|
-        expect_span_untouched(helper.auto_link_urls(span_with_title(title)), title)
+        expect_span_untouched(helper.auto_link_urls(span_with_title(title)))
       end
     end
 
@@ -39,7 +40,7 @@ RSpec.describe TextLinkingHelper, type: :helper do
       html = "#{span_with_title(titles[:url])} https://b.example/page @alice@host.example #topic"
       fragment = Nokogiri::HTML5.fragment(helper.auto_link_urls(html))
 
-      expect(fragment.at_css('span').attribute_nodes.map(&:name)).to eq(['title'])
+      expect(fragment.at_css('span').attribute_nodes).to be_empty
       expect(fragment.css('a').pluck('href')).to eq(
         ['https://b.example/page', 'https://host.example/users/alice', "#{base_url}/tags/topic"]
       )
@@ -71,7 +72,7 @@ RSpec.describe TextLinkingHelper, type: :helper do
   describe '#parse_content_for_frontend' do
     it 'does not add attributes or tags to a remote post body' do
       titles.each_value do |title|
-        expect_span_untouched(helper.send(:parse_content_for_frontend, span_with_title(title)), title)
+        expect_span_untouched(helper.send(:parse_content_for_frontend, span_with_title(title)))
       end
     end
   end
@@ -112,6 +113,16 @@ RSpec.describe TextLinkingHelper, type: :helper do
         '<p><a href="https://host.example/@alice" class="h-card u-url mention"><span class="p-nickname">@alice</span></a> ' \
         '<a href="https://news.example/a/long/path">news.example/a/lo...</a></p>'
       )
+    end
+
+    it 'does not link a URL, a mention or a hashtag inside an attribute value' do
+      titles.each_value do |title|
+        span = Nokogiri::HTML5.fragment(helper.send(:link_html, span_with_title(title))).at_css('span')
+
+        expect(span.attribute_nodes.map(&:name)).to eq(['title'])
+        expect(span['title']).to eq(title)
+        expect(span.css('a')).to be_empty
+      end
     end
 
     it 'returns the input as is when there is nothing to link' do

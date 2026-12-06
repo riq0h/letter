@@ -14,29 +14,21 @@ module StatusSerializer
     convert_emoji_html_to_shortcode(content)
   end
 
+  # 公開ページに出す本文・自己紹介のHTMLを作る。無害化(とリンク付け)を済ませてから、絵文字の画像を差し込む。
+  # 本文に書かれた絵文字の<img>は無害化でショートコードに戻り、このサーバが知っている絵文字だけが画像になる。
   # domain: 投稿者/アカウントのドメイン。同名絵文字が複数サーバにあるため、そのドメインの版を優先する
-  def parse_content_for_frontend(content, domain: nil)
+  # link_text: リンクやタグを含むHTMLでも、テキストの部分にあるURL・メンション・ハッシュタグをリンクにする
+  def parse_content_for_frontend(content, domain: nil, link_text: false)
     return '' if content.blank?
 
-    # 既にHTMLリンクが含まれている場合（外部投稿）はサニタイズ + 絵文字処理
-    if content.include?('<a ') || content.include?('<p>')
-      # 外部投稿: まずサニタイズしてから絵文字処理
-      sanitized = sanitize_html_for_display(content)
-      if sanitized.include?('<img') && sanitized.include?('custom-emoji')
-        sanitized
-      else
-        EmojiPresenter.present_with_emojis(sanitized, domain: domain)
-      end
-    else
-      # ローカル投稿: 絵文字処理 + URLリンク化
-      emoji_processed_content = if content.include?('<img') && content.include?('custom-emoji')
-                                  content
-                                else
-                                  EmojiPresenter.present_with_emojis(content, domain: domain)
-                                end
+    # リンクや段落を含むHTML(他サーバの投稿)は、リンク付けが済んでいるので無害化だけ行う
+    html = if !link_text && (content.include?('<a ') || content.include?('<p>'))
+             sanitize_html_for_display(content)
+           else
+             auto_link_urls(content)
+           end
 
-      auto_link_urls(emoji_processed_content)
-    end
+    EmojiPresenter.present_with_emojis(html.to_str, domain: domain)
   rescue ArgumentError => e
     # 絵文字の差し込みでも解析できないHTMLは、文字として返す
     Rails.logger.warn "Escaped unparsable HTML: #{e.message}"

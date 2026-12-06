@@ -51,7 +51,7 @@ RSpec.describe TextLinkingHelper, type: :helper do
       linked = '<a href="https://mastodon.example/tags/ruby" class="mention hashtag" rel="tag">#<span>ruby</span></a>'
       result = helper.auto_link_urls("<p>#{linked} #rails</p>")
 
-      expect(result).to include(linked)
+      expect(hashtag_links(result).first).to eq(['https://mastodon.example/tags/ruby', '#ruby'])
       expect(hashtag_links(result).last).to eq(["#{tags_url}rails", '#rails'])
     end
 

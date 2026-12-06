@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-# 公開ページの本文・表示名の描画(絵文字の差し込み → 無害化・リンク化)を通しても、
+# 公開ページの本文・表示名の描画(無害化・リンク化 → 絵文字の差し込み)を通しても、
 # 絵文字のデータから属性やタグを差し込めない
 RSpec.describe ApplicationHelper, type: :helper do
   let(:invalid_url) { 'https://a.example/x.png?>https://b.example/onerror=alert(1)//' }
@@ -37,9 +37,9 @@ RSpec.describe ApplicationHelper, type: :helper do
   end
 
   it 'does not replace a shortcode inside an attribute of a remote post' do
-    fragment = render_content('<p><a href="https://remote.example/" title=":blobcat:">link</a> :blobcat:</p>')
+    fragment = render_content('<p><a href="https://remote.example/:blobcat:">link</a> :blobcat:</p>')
 
-    expect(fragment.at_css('a')['title']).to eq(':blobcat:')
+    expect(fragment.at_css('a')['href']).to eq('https://remote.example/:blobcat:')
     expect(fragment.css('img').size).to eq(1)
   end
 end

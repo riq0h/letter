@@ -11,7 +11,9 @@ class EmojiPresenter
   QUALIFIED_EMOJI_REGEX = /:(#{CustomEmoji::SHORTCODE_RE_FRAGMENT})@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):/o
   RENDER_REGEX = /#{QUALIFIED_EMOJI_REGEX}|#{EMOJI_REGEX}/o
   # HTMLで置き換えるテキスト。リンクの省略表示で隠している部分(span.invisible)は除く(Mastodonと同じ)
-  TEXT_NODES_XPATH = ".//text()[not(ancestor::span[contains(concat(' ', normalize-space(@class), ' '), ' invisible ')])]"
+  # 断片の直下にあるテキスト(タグに囲まれていない部分)も対象にするので、descendant-or-self でたどる
+  TEXT_NODES_XPATH = 'descendant-or-self::text()' \
+                     "[not(ancestor::span[contains(concat(' ', normalize-space(@class), ' '), ' invisible ')])]"
 
   def initialize(text, domain: nil)
     @text = text.to_s

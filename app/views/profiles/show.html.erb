@@ -45,8 +45,7 @@
     <!-- 自己紹介 -->
     <% if @actor.note.present? %>
       <div class="text-gray-700 leading-relaxed mb-4 break-words">
-        <% note_with_emoji = parse_content_for_frontend(@actor.note, domain: @actor.domain) %>
-        <%= auto_link_urls(note_with_emoji).html_safe %>
+        <%= parse_content_for_frontend(@actor.note, domain: @actor.domain, link_text: true).html_safe %>
       </div>
     <% end %>
 
@@ -62,7 +61,7 @@
                   <span class="text-gray-600 font-medium min-w-0 flex-shrink-0">
                     <%= parse_content_for_frontend(link['name'], domain: @actor.domain).html_safe %>:
                   </span>
-                  <% value_with_emoji = parse_content_for_frontend(link['value'], domain: @actor.domain) %>
+                  <% value_with_emoji = parse_content_for_frontend(link['value'], domain: @actor.domain, link_text: true) %>
                   <% if link['value'].match?(/\Ahttps?:\/\//) %>
                     <%# min-w-0: flexアイテムはmin-width:autoが既定で縮小を拒否し、
                         truncateが効かず長いURLが枠を突き破る。縮小を許可して省略を効かせる %>
@@ -71,12 +70,12 @@
                        rel="nofollow noopener noreferrer me"
                        class="text-blue-600 hover:text-gray-700 transition-colors truncate min-w-0"
                        style="font-family: 'Noto Sans JP', sans-serif; font-weight: 400;">
-                      <%= auto_link_urls(value_with_emoji).html_safe %>
+                      <%= value_with_emoji.html_safe %>
                     </a>
                   <% else %>
                     <span class="text-gray-700 truncate min-w-0"
                           style="font-family: 'Noto Sans JP', sans-serif; font-weight: 400;">
-                      <%= auto_link_urls(value_with_emoji).html_safe %>
+                      <%= value_with_emoji.html_safe %>
                     </span>
                   <% end %>
                 </div>

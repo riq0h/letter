@@ -126,19 +126,28 @@ module TextLinkingHelper
     href unless href.nil? || href.start_with?('/tags/')
   end
 
+  # 表示・配送するHTMLを、APIで返すものと同じ許可リスト(StrictHtmlSanitizer。Mastodonの
+  # Sanitize::Config::MASTODON_STRICT にそろえた許可リスト)に絞る。画像・見出し・div や、サイトのCSSのclassは残らない
   def sanitize_html_for_display(html)
-    # LoofahベースのサニタイザーでリモートHTMLコンテンツを安全にする
-    # script, style, iframe, form等の危険なタグとイベントハンドラ属性を除去
-    sanitizer = Rails::HTML5::SafeListSanitizer.new
-    sanitizer.sanitize(
-      html,
-      tags: %w[p br a span em strong b i u del blockquote pre code ul ol li h1 h2 h3 h4 h5 h6 div img],
-      attributes: %w[href class rel target translate src alt title width height loading]
-    )
+    fragment = StrictHtmlSanitizer.fragment(html)
+    adjust_links_for_display(fragment)
+    fragment.to_html
   rescue ArgumentError => e
     # 入れ子が深すぎるなど、解析できないHTMLは文字として返す(ページ全体をエラーにしない)
     Rails.logger.warn "Escaped unparsable HTML: #{e.message}"
     ERB::Util.html_escape(html)
+  end
+
+  # 本文のリンクの rel="me" は外す(Mastodonと同じ)。残すと、このサーバのページが、本文を書いた相手の
+  # リンクの持ち主確認(rel="me" の相互リンク)に使われる。
+  # このサーバのページ(タグ・メンションなど)へのリンクは、新しいタブで開かない
+  def adjust_links_for_display(fragment)
+    local_prefix = "#{Rails.application.config.activitypub.base_url}/"
+
+    fragment.css('a[href]').each do |link|
+      link['rel'] = (link['rel'].to_s.split - ['me']).join(' ')
+      link.remove_attribute('target') if link['href'].start_with?(local_prefix)
+    end
   end
 
   def strip_tags_to_plain_text(text)
