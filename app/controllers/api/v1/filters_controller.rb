@@ -22,42 +22,18 @@ module Api
       end
 
       # POST /api/v1/filters
+      # フィルタとキーワードを1つのトランザクションで保存する(MastodonのApi::V2::FiltersControllerと同じ)
       def create
         filter = current_user.filters.build(filter_params)
-        filter.context = params[:context] if params[:context].present?
-
-        if filter.save
-          # キーワードを追加
-          if params[:keywords_attributes].present?
-            params[:keywords_attributes].each do |keyword_params|
-              filter.add_keyword!(keyword_params[:keyword], whole_word: keyword_params[:whole_word] == 'true')
-            end
-          end
-
-          render json: serialized_filter(filter)
-        else
-          render_validation_error(filter)
-        end
+        save_filter(filter)
       end
 
       # PUT /api/v1/filters/:id
+      # 送られた項目だけを変える。キーワードは keywords_attributes で、idで指したものを変え、_destroyが真のものを
+      # 消し、idの無いものを足す(Mastodonと同じ)。どれかが保存できなければ、何も変えない
       def update
-        if @filter.update(filter_params)
-          @filter.context = params[:context] if params[:context].present?
-          @filter.save if @filter.context_changed?
-
-          # キーワードを更新
-          if params[:keywords_attributes].present?
-            @filter.filter_keywords.destroy_all
-            params[:keywords_attributes].each do |keyword_params|
-              @filter.add_keyword!(keyword_params[:keyword], whole_word: keyword_params[:whole_word] == 'true')
-            end
-          end
-
-          render json: serialized_filter(@filter)
-        else
-          render_validation_error(@filter)
-        end
+        @filter.assign_attributes(filter_params)
+        save_filter(@filter)
       end
 
       # DELETE /api/v1/filters/:id
@@ -76,6 +52,29 @@ module Api
 
       def filter_params
         params.permit(:title, :expires_at, :filter_action)
+      end
+
+      # 文脈とキーワードを当ててから保存する。キーワードのidがこのフィルタのものでなければ、
+      # 当てるときにActiveRecord::RecordNotFoundになり、404を返す(Mastodonと同じ)
+      def save_filter(filter)
+        filter.context = params[:context] if params[:context].present?
+        keywords = keywords_attributes
+        filter.filter_keywords_attributes = keywords if keywords
+
+        if filter.save
+          render json: serialized_filter(filter.reload)
+        else
+          render_validation_error(filter)
+        end
+      rescue ActiveRecord::RecordNotUnique
+        # キーワードの一意索引に当たった(同時に届いた別の更新が、同じキーワードを先に保存したときなど)。
+        # 保存はすべて巻き戻っている
+        render_validation_error('Keyword has already been taken')
+      end
+
+      # キーワードの指定。配列でも、添字をキーにしたハッシュ(keywords_attributes[0][keyword]=…)でもよい
+      def keywords_attributes
+        params.permit(keywords_attributes: %i[id keyword whole_word _destroy])[:keywords_attributes]
       end
     end
   end

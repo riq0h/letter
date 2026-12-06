@@ -5,11 +5,16 @@ class Filter < ApplicationRecord
   has_many :filter_keywords, dependent: :destroy
   has_many :filter_statuses, dependent: :destroy
 
+  # キーワードは、idのあるものを変え、_destroyが真のものを消し、idの無いものを足す。フィルタと一緒に
+  # 1つのトランザクションで保存する(MastodonのCustomFilterの accepts_nested_attributes_for :keywords と同じ)
+  accepts_nested_attributes_for :filter_keywords, reject_if: :all_blank, allow_destroy: true
+
   array_field :context
 
   validates :title, presence: true, length: { maximum: 100 }
   validates :context, presence: true
   validates :filter_action, inclusion: { in: %w[warn hide] }
+  validate :keywords_must_be_unique
 
   scope :active, -> { where('expires_at IS NULL OR expires_at > ?', Time.current) }
   scope :recent, -> { order(updated_at: :desc) }
@@ -56,5 +61,14 @@ class Filter < ApplicationRecord
     return false if expired?
 
     filter_statuses.exists?(status_id: status_id)
+  end
+
+  private
+
+  # 同じキーワードを2つ持たない。保存の前に、今のキーワードと送られた変更を合わせて確かめる
+  # (消すものは数えないので、1回の更新で消して同じものを足すこともできる)
+  def keywords_must_be_unique
+    keywords = filter_keywords.reject(&:marked_for_destruction?).map(&:keyword)
+    errors.add(:base, 'Keyword has already been taken') if keywords.uniq.size < keywords.size
   end
 end
