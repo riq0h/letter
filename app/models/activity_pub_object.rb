@@ -18,6 +18,9 @@ class ActivityPubObject < ApplicationRecord
   REALTIME_WINDOW = 12.hours
   # 投稿日時から作ったIDが既にあるIDと重なったときに、作り直す回数
   ID_COLLISION_RETRIES = 5
+  # without_repliesで、返信先の自分の投稿をさかのぼる段数の上限。返信先が循環していても、極端に長いスレッドでも
+  # 問い合わせが重くならないように区切る。上限まで自分の投稿が続いたときは、スレッドの続きとして残す
+  SELF_THREAD_DEPTH_LIMIT = 100
 
   # 保存の前に取りに行った、本文のメンションのアカウント(MentionAccountResolver#resolve の結果)
   attr_accessor :resolved_mention_actors
@@ -77,7 +80,51 @@ class ActivityPubObject < ApplicationRecord
     joins(:media_attachments)
       .where("objects.ordered_media_attachment_ids IS NULL OR objects.ordered_media_attachment_ids != '[]'")
   }
-  scope :without_replies, -> { where(in_reply_to_ap_id: nil) }
+
+  # 以下の絞り込みは条件をSQLの文字列で書く。固定投稿の一覧のように、ほかの表から投稿を結合した問い合わせにも
+  # mergeで足せる(属性の条件 where(id: ...) をmergeすると、ページングのidなど同じ列のほかの条件と置き換わる)
+
+  # with_current_mediaと同じ投稿を、添付を結合せずに選ぶ(添付がいくつあっても投稿は1行のまま)
+  scope :with_attached_media, lambda {
+    where(<<~SQL.squish)
+      EXISTS (SELECT 1 FROM media_attachments WHERE media_attachments.object_id = objects.id)
+      AND (objects.ordered_media_attachment_ids IS NULL OR objects.ordered_media_attachment_ids != '[]')
+    SQL
+  }
+  # 返信でない投稿と、スレッドの続き(返信先の自分の投稿だけをさかのぼって、返信でない自分の投稿に行き着く返信)。
+  # 他人への返信に自分で続けた返信と、さかのぼる途中で返信先が手元に無くなる返信は除く。
+  # MastodonのStatus.without_replies(in_reply_to_account_idはStatus#carried_over_reply_to_account_idで引き継ぐ)と同じ
+  scope :without_replies, lambda {
+    where(<<~SQL.squish, depth_limit: SELF_THREAD_DEPTH_LIMIT)
+      objects.in_reply_to_ap_id IS NULL OR EXISTS (
+        WITH RECURSIVE ancestors(actor_id, in_reply_to_ap_id, depth) AS (
+          SELECT parents.actor_id, parents.in_reply_to_ap_id, 1
+          FROM objects parents WHERE parents.ap_id = objects.in_reply_to_ap_id
+          UNION ALL
+          SELECT parents.actor_id, parents.in_reply_to_ap_id, ancestors.depth + 1
+          FROM objects parents JOIN ancestors ON parents.ap_id = ancestors.in_reply_to_ap_id
+          WHERE ancestors.actor_id = objects.actor_id AND ancestors.depth < :depth_limit
+        )
+        SELECT 1 FROM ancestors
+        WHERE ancestors.actor_id = objects.actor_id
+          AND (ancestors.in_reply_to_ap_id IS NULL OR ancestors.depth >= :depth_limit)
+      )
+    SQL
+  }
+  # tag_idsのどれかのタグが付いた投稿(MastodonのStatus.tagged_withと同じ)
+  scope :tagged_with, lambda { |tag_ids|
+    where('objects.id IN (SELECT object_tags.object_id FROM object_tags WHERE object_tags.tag_id IN (?))', Array(tag_ids))
+  }
+  # tag_idsのタグがすべて付いた投稿(MastodonのStatus.tagged_with_allと同じ)
+  scope :tagged_with_all, lambda { |tag_ids|
+    Array(tag_ids).reduce(self) do |relation, tag_id|
+      relation.where('EXISTS (SELECT 1 FROM object_tags WHERE object_tags.object_id = objects.id AND object_tags.tag_id = ?)', tag_id)
+    end
+  }
+  # tag_idsのタグが1つも付いていない投稿(MastodonのStatus.tagged_with_noneと同じ)
+  scope :tagged_with_none, lambda { |tag_ids|
+    where('NOT EXISTS (SELECT 1 FROM object_tags WHERE object_tags.object_id = objects.id AND object_tags.tag_id IN (?))', Array(tag_ids))
+  }
 
   # 会話関係
   scope :in_conversation, ->(conversation_id) { where(conversation_ap_id: conversation_id) }

@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
+# アカウントの投稿一覧(GET /api/v1/accounts/:id/statuses)。絞り込みはMastodonのAccountStatusesFilterと同じ
 class AccountStatusesQuery
   def initialize(account, current_user = nil, relation = nil)
     @account = account
     @current_user = current_user
     @relation = relation || default_relation
+    # filterで足した絞り込み。固定投稿の一覧(pinned_only)にも同じ絞り込みを足す
+    @filters = []
   end
 
   def call
@@ -20,30 +23,37 @@ class AccountStatusesQuery
 
     # 可視性フィルタリングを適用
     pinned_relation = apply_visibility_filters_to_pinned(pinned_relation)
+    pinned_relation = @filters.reduce(pinned_relation) { |relation, filter| filter.call(relation) }
     pinned_relation.ordered
   end
 
+  # 返信を除く。自分のスレッドの続き(返信先の自分の投稿をさかのぼると、返信でない自分の投稿に行き着く返信)は残す
   def exclude_replies
-    @relation = @relation.where(in_reply_to_ap_id: nil)
-    self
+    filter { |relation| relation.merge(ActivityPubObject.without_replies) }
   end
 
   # Mastodon 4.6互換: DM(direct)を除外するフラグ
   def exclude_direct
-    @relation = @relation.where.not(objects: { visibility: 'direct' })
-    self
+    filter { |relation| relation.where.not(objects: { visibility: 'direct' }) }
   end
 
   def only_media
-    @relation = @relation.with_current_media.distinct
-    self
+    filter { |relation| relation.merge(ActivityPubObject.with_attached_media) }
+  end
+
+  # ハッシュタグの付いた投稿だけにする。そのタグがこのサーバに無ければ、何も返さない
+  def tagged(name)
+    tag = Tag.find_normalized(name)
+    filter { |relation| tag ? relation.merge(ActivityPubObject.tagged_with(tag.id)) : relation.none }
   end
 
   def paginate(max_id: nil, since_id: nil, min_id: nil)
-    @relation = @relation.where(objects: { id: ...(max_id) }) if max_id.present?
-    @relation = @relation.where('objects.id > ?', since_id) if since_id.present?
-    @relation = @relation.where('objects.id > ?', min_id) if min_id.present?
-    self
+    filter do |relation|
+      relation = relation.where(objects: { id: ...(max_id) }) if max_id.present?
+      relation = relation.where('objects.id > ?', since_id) if since_id.present?
+      relation = relation.where('objects.id > ?', min_id) if min_id.present?
+      relation
+    end
   end
 
   def exclude_pinned(pinned_ids)
@@ -71,6 +81,14 @@ class AccountStatusesQuery
   private
 
   attr_reader :account, :current_user
+
+  # 投稿の一覧と固定投稿の一覧の両方に使う絞り込みを足す。どちらの問い合わせにも投稿の表(objects)があるので、
+  # 条件はその表の列で書く
+  def filter(&block)
+    @filters << block
+    @relation = yield(@relation)
+    self
+  end
 
   def default_relation
     relation = @account.objects.where(object_type: %w[Note Question])

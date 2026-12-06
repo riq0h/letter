@@ -38,6 +38,14 @@ class Tag < ApplicationRecord
     strip_invalid_chars(name.to_s.unicode_normalize(:nfkc).downcase)
   end
 
+  # クライアントが送った名前のタグ(MastodonのTag.find_normalizedにあたる)。保存のときと同じく小文字にそろえた
+  # だけの名前で探し、無ければ正規化した名前で探す。今の規則より前に作られたタグには、使えない文字を含む名前がある
+  def self.find_normalized(name)
+    lowercased = name.to_s.unicode_normalize(:nfkc).strip.downcase
+    normalized = normalize(name)
+    find_by(name: lowercased) || (find_by(name: normalized) if normalized != lowercased)
+  end
+
   # 正規化した名前で探すか作り、元の表記はdisplay_nameに残す。
   # 正規化してもタグの名前にならないとき(数字だけ・空など)や、保存できなかったときはnilを返す
   def self.find_or_create_by_display_name(original_name)

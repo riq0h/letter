@@ -98,24 +98,20 @@ module Streaming
       {}
     end
 
-    def timeline_query(local: false)
-      TimelineQuery.new(current_user, local ? { local: 'true' } : {})
+    def timeline_query(params = {})
+      TimelineQuery.new(current_user, params)
     end
 
     # REST APIのタイムラインと同じ条件で、投稿がそのタイムラインに載るかを確かめる
     def in_timeline?(subscription, status_id)
       memoize(:in_timeline, subscription.name, status_id) do
-        scope = timeline_scope(subscription)
-        scope = scope.where(local: true) if subscription.hashtag? && subscription.local_only?
-        scope = scope.where(local: false) if subscription.remote_only?
-        next false unless scope.except(:includes, :order, :limit).exists?(id: status_id)
-
-        !subscription.media_only? || MediaAttachment.exists?(object_id: status_id)
+        timeline_scope(subscription).except(:includes, :order, :limit).exists?(id: status_id)
       end
     end
 
+    # ストリームの:local・:remote・:mediaは、REST APIのlocal・remote・only_mediaと同じ絞り込みにする
     def timeline_scope(subscription)
-      query = timeline_query(local: subscription.public_timeline? && subscription.local_only?)
+      query = timeline_query(local: subscription.local_only?, remote: subscription.remote_only?, only_media: subscription.media_only?)
       if subscription.public_timeline?
         query.public_timeline_scope
       elsif subscription.hashtag?

@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class TimelineQuery
+  # タグのタイムラインのany・all・noneのそれぞれで使うタグの数の上限(MastodonのTagFeed::LIMIT_PER_MODEは4。その2倍)
+  TAG_LIMIT_PER_MODE = 8
+
   def initialize(user, params = {})
     @user = user
     @params = params
@@ -88,21 +91,19 @@ class TimelineQuery
   end
 
   # 各タイムラインに載る投稿の条件(並び順・件数・ページングを除く)。ストリーミングで、
-  # 新しい投稿がそのタイムラインに載るかを確かめるのにも使う
+  # 新しい投稿がそのタイムラインに載るかを確かめるのにも使う。
+  # local・remote・only_mediaの絞り込みはMastodonのPublicFeedと同じ
   def public_timeline_scope
-    statuses = base_timeline_query.where(visibility: 'public')
-    local_only? ? statuses.where(local: true) : statuses
+    apply_feed_filters(base_timeline_query.where(visibility: 'public'))
   end
 
+  # タグのタイムライン。any・all・noneのタグと、local・remote・only_mediaの絞り込みはMastodonのTagFeedと同じ
   def hashtag_timeline_scope(hashtag_name)
-    normalized_name = hashtag_name.unicode_normalize(:nfkc).strip.downcase
-    tag = Tag.find_by(name: normalized_name)
+    tag = Tag.find_normalized(hashtag_name)
     return ActivityPubObject.none unless tag
 
-    statuses = base_timeline_query
-               .joins(:tags)
-               .where(tags: { id: tag.id })
-    apply_hashtag_visibility_filter(statuses)
+    statuses = apply_hashtag_visibility_filter(base_timeline_query)
+    apply_feed_filters(apply_tag_filters(statuses, tag))
   end
 
   def list_timeline_scope(list)
@@ -141,8 +142,45 @@ class TimelineQuery
     @timeline_filter ||= UserTimelineQuery.new(user)
   end
 
+  # localとremoteを両方指定したときは、どちらにも絞らない(MastodonのPublicFeedと同じ)
   def local_only?
-    params[:local].present? && params[:local] != 'false'
+    filter?(:local) && !filter?(:remote)
+  end
+
+  def remote_only?
+    filter?(:remote) && !filter?(:local)
+  end
+
+  def apply_feed_filters(statuses)
+    statuses = statuses.where(local: true) if local_only?
+    statuses = statuses.where(local: false) if remote_only?
+    statuses = statuses.with_attached_media if filter?(:only_media)
+    statuses
+  end
+
+  # 指定のタグかanyのタグのどれかが付き、allのタグがすべて付き、noneのタグが1つも付いていない投稿。
+  # 指定のタグもanyの1つに数える。anyのタグが2つ以上あるときは、そのうち複数が付いた投稿が重ならないように
+  # 投稿ごとにまとめる
+  def apply_tag_filters(statuses, tag)
+    any_ids = [tag.id] | tag_ids_for([tag.name, *tag_names(:any)])
+    statuses = statuses.joins(:object_tags).where(object_tags: { tag_id: any_ids })
+    statuses = statuses.group('objects.id') if any_ids.size > 1
+    all_ids = tag_ids_for(tag_names(:all))
+    statuses = statuses.tagged_with_all(all_ids) if all_ids.any?
+    none_ids = tag_ids_for(tag_names(:none))
+    statuses = statuses.tagged_with_none(none_ids) if none_ids.any?
+    statuses
+  end
+
+  # any・all・noneは、配列でも1つの値でも受け取る
+  def tag_names(key)
+    Array(params[key]).grep(String)
+  end
+
+  # 1つの指定(any・all・none)で使うのは、名前の先頭からTAG_LIMIT_PER_MODE個まで。
+  # このサーバに無いタグは無視する(MastodonのTagFeed#tags_forと同じ)
+  def tag_ids_for(names)
+    names.uniq.first(TAG_LIMIT_PER_MODE).filter_map { |name| Tag.find_normalized(name)&.id }.uniq
   end
 
   # 認証済みユーザの場合、フォロー中アクターの非公開投稿もタグタイムラインに含める

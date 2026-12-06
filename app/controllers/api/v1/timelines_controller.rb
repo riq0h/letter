@@ -54,7 +54,7 @@ module Api
 
       # GET /api/v1/timelines/tag/:hashtag
       def tag
-        timeline_query = TimelineQuery.new(current_user, timeline_params)
+        timeline_query = TimelineQuery.new(current_user, tag_timeline_params)
         statuses = timeline_query.build_hashtag_timeline(params[:hashtag])
 
         preload_all_status_data(statuses)
@@ -106,12 +106,20 @@ module Api
         params.permit(:max_id, :since_id, :min_id, :local, *HOME_FILTER_PARAMS).merge(limit: effective_timeline_limit)
       end
 
+      # 絞り込み(local・remote・only_media)はMastodonのApi::V1::Timelines::PublicControllerと同じ
       def public_timeline_params
         max_limit = current_user ? 40 : 20
         limit = params[:limit].present? ? params[:limit].to_i.clamp(1, max_limit) : 20
         # 認証ユーザには下限フロアを適用(匿名アクセスには適用しない=乱用防止)
         limit = [limit, timeline_limit_floor].max if current_user && timeline_limit_floor.positive?
-        params.permit(:max_id, :since_id, :min_id, :local).merge(limit: limit)
+        params.permit(:max_id, :since_id, :min_id, :local, :remote, :only_media).merge(limit: limit)
+      end
+
+      # 絞り込み(local・remote・only_media・any・all・none)はMastodonのApi::V1::Timelines::TagControllerと同じ。
+      # any・all・noneは配列(any[]=...)でも1つの値(any=...)でも受け取る
+      def tag_timeline_params
+        params.permit(:max_id, :since_id, :min_id, :local, :remote, :only_media, :any, :all, :none, any: [], all: [], none: [])
+              .merge(limit: effective_timeline_limit)
       end
 
       # クライアントが要求したlimitに設定値の下限を適用した実効limit。

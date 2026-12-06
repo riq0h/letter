@@ -48,26 +48,22 @@ module Api
       end
 
       # GET /api/v1/accounts/:id/statuses
+      # 絞り込み(pinned・tagged・only_media・exclude_replies・exclude_reblogs)はMastodonのAccountStatusesFilterと同じ
       def statuses
-        service_params = params.permit(:pinned, :exclude_replies, :exclude_reblogs, :exclude_direct, :only_media,
+        service_params = params.permit(:pinned, :tagged, :exclude_replies, :exclude_reblogs, :exclude_direct, :only_media,
                                        :max_id, :since_id, :min_id)
 
-        query = AccountStatusesQuery.new(@account, current_user)
-        if service_params[:pinned] == 'true'
-          # 固定投稿のみを取得
+        query = filtered_account_statuses(service_params)
+        if truthy?(service_params[:pinned])
+          # 固定投稿のみを取得(ほかの絞り込みも当てる)
           pinned_statuses = query.pinned_only.limit(limit_param)
           statuses = pinned_statuses.map(&:object)
         else
           # 通常の投稿を取得
-          query = query.exclude_replies if service_params[:exclude_replies] == 'true'
-          query = query.exclude_direct if service_params[:exclude_direct] == 'true'
-          query = query.only_media if service_params[:only_media] == 'true'
-          query = query.paginate(max_id: service_params[:max_id], since_id: service_params[:since_id], min_id: service_params[:min_id])
-
           statuses = query.with_includes.ordered.limit(limit_param).call
 
-          # リブログをマージ（exclude_reblogs指定時はスキップ）
-          unless service_params[:exclude_reblogs] == 'true' || service_params[:only_media] == 'true'
+          # リブログをマージ(ブースト・メディア・タグのどれかで絞るときは混ぜない)
+          if account_reblogs_may_occur?(service_params)
             reblogs = @account.reblogs
                               .joins(:object)
                               .where(objects: { visibility: %w[public unlisted] })
@@ -422,6 +418,26 @@ module Api
         end
 
         base_query.limit(limit_param)
+      end
+
+      # 投稿一覧の絞り込み。固定投稿の一覧にも同じものを当てる
+      def filtered_account_statuses(service_params)
+        query = AccountStatusesQuery.new(@account, current_user)
+        query = query.tagged(service_params[:tagged]) if service_params[:tagged].present?
+        query = query.only_media if truthy?(service_params[:only_media])
+        query = query.exclude_replies if truthy?(service_params[:exclude_replies])
+        query = query.exclude_direct if truthy?(service_params[:exclude_direct])
+        query.paginate(max_id: service_params[:max_id], since_id: service_params[:since_id], min_id: service_params[:min_id])
+      end
+
+      # MastodonのAccountStatusesFilter#reblogs_may_occur?と同じ
+      def account_reblogs_may_occur?(service_params)
+        !truthy?(service_params[:exclude_reblogs]) && !truthy?(service_params[:only_media]) && service_params[:tagged].blank?
+      end
+
+      # "true"・"1"などを真、"false"・"0"などを偽と読む(Mastodonのtruthy_param?と同じ)
+      def truthy?(value)
+        ActiveModel::Type::Boolean.new.cast(value) == true
       end
 
       def apply_reblog_pagination_filters(query, service_params)
