@@ -201,6 +201,7 @@ class ConfigController < ApplicationController
   end
 
   # DELETE /config/relays/:id
+  # 購読をやめてから消す。届いた投稿の印を外すのに時間がかかるので、ジョブ(DestroyRelayJob)で行う
   def destroy_relay
     relay = Relay.find(params[:id])
 
@@ -210,11 +211,8 @@ class ConfigController < ApplicationController
       unfollow_service.call(relay)
     end
 
-    if relay.destroy
-      redirect_to config_relays_path, notice: t('relays.deleted')
-    else
-      redirect_to config_relays_path, alert: t('relays.delete_failed')
-    end
+    DestroyRelayJob.perform_later(relay.id)
+    redirect_to config_relays_path, notice: t('relays.deletion_started')
   rescue ActiveRecord::RecordNotFound
     redirect_to config_relays_path, alert: t('relays.not_found')
   end

@@ -12,13 +12,18 @@ class BackfillRepliesJob < ApplicationJob
   MAX_DEPTH = 2    # replies経由の再帰深さ(contextは全構成員を含むため再帰不要)
   QUICK_ITEMS = 8  # 同期クイックパスで解決する投稿数の上限
 
+  # 1回のバックフィルで相手のサーバへ取りに行く回数の上限。投稿もコレクションのページも、取れなかったものも数える。
+  # 取り込めた投稿の数(MAX_ITEMS)だけで区切ると、取れないURIを並べたコレクションでいつまでも取りに行き続ける
+  # (MastodonのFetchAllRepliesWorkerも、取り込めたかどうかではなく、取りに行った数で区切る)
+  MAX_FETCHES = 100
+  # コレクションの1ページから読む項目の数の上限(MastodonのFetchAllRepliesService::MAX_REPLIES 500 の2倍)
+  MAX_PAGE_ITEMS = 1_000
+
   # 同期クイックパス: スレッド表示のリクエスト内で、期限(deadline)まで返信を解決する。
   # コレクション取得1〜2回+未知アイテムの並列fetch(HTTPはGVLを解放するため並列が効く)、
   # SQLite書き込みは直列。取り切れなかった分は非同期のperformが完全化する
   def quick_pass(target, deadline:)
-    raw = parse_raw(target)
-    uris = quick_item_uris(raw)
-    unknown = uris.reject { |u| ActivityPubObject.exists?(ap_id: u) }.first(QUICK_ITEMS)
+    unknown = quick_item_uris(target).first(QUICK_ITEMS)
     return 0 if unknown.empty?
 
     fetched = parallel_fetch(unknown, deadline: deadline)
@@ -38,6 +43,7 @@ class BackfillRepliesJob < ApplicationJob
     return unless target
 
     @resolved = 0
+    @fetches = 0
     raw = parse_raw(target)
 
     if (context_url = usable_url(raw['context']))
@@ -46,7 +52,7 @@ class BackfillRepliesJob < ApplicationJob
       backfill_replies_recursive(target, raw['replies'], depth: 1)
     end
 
-    Rails.logger.info "🧵 Replies backfill for #{target.ap_id}: resolved #{@resolved} posts"
+    Rails.logger.info "🧵 Replies backfill for #{target.ap_id}: resolved #{@resolved} posts (#{@fetches} fetches)"
   end
 
   private
@@ -57,31 +63,15 @@ class BackfillRepliesJob < ApplicationJob
     {}
   end
 
-  # クイックパス用: ページ追跡なしで最初のページからアイテムURIを集める
-  def quick_item_uris(raw)
-    collection = if (source = usable_url(raw['context']))
-                   ActivityPubHttpClient.fetch_object(source, timeout: 4)
-                 else
-                   inline_or_fetch_replies(raw['replies'])
-                 end
-    return [] unless collection.is_a?(Hash)
-
-    page = collection
-    page = fetch_first_page(page) if page['items'].blank? && page['orderedItems'].blank?
-    return [] unless page.is_a?(Hash)
-
-    (page['orderedItems'] || page['items'] || []).filter_map do |item|
-      uri = item.is_a?(String) ? item : item['id']
-      uri if uri.is_a?(String) && uri.start_with?('http')
-    end
-  end
-
-  def inline_or_fetch_replies(replies_value)
-    if (url = usable_url(replies_value))
-      ActivityPubHttpClient.fetch_object(url, timeout: 4)
-    elsif replies_value.is_a?(Hash)
-      replies_value
-    end
+  # クイックパス用: ページ追跡なしで最初のページから、まだ知らない投稿のURIを集める
+  def quick_item_uris(target)
+    raw = parse_raw(target)
+    page = if (source = usable_url(raw['context']))
+             first_page(ActivityPubHttpClient.fetch_object(source, timeout: 4), source, timeout: 4)
+           else
+             first_page(replies_collection(target, raw['replies'], timeout: 4), target.ap_id, timeout: 4)
+           end
+    page.is_a?(Hash) ? unknown_item_uris(page) : []
   end
 
   # HTTPフェッチのみ並列化する。期限までに完了したものだけを返し、残りは打ち切る
@@ -111,23 +101,22 @@ class BackfillRepliesJob < ApplicationJob
     value.is_a?(String) && value.start_with?('http') ? value : nil
   end
 
-  # コレクション(context)を辿って全構成員を解決する
+  # コレクション(context)を辿って全構成員を解決する。ページはコレクションと同じホストのものだけを取る
   def backfill_from_collection(collection_url)
-    each_collection_item(collection_url) do |item_uri|
+    count_fetch
+    each_collection_item(ActivityPubHttpClient.fetch_object(collection_url), collection_url) do |item_uri|
       resolve_item(item_uri)
-      break if budget_exhausted?
     end
   end
 
   # repliesコレクションを深さ制限付きで再帰的に辿る
-  def backfill_replies_recursive(_parent, replies_value, depth:)
+  def backfill_replies_recursive(parent, replies_value, depth:)
     return if depth > MAX_DEPTH || budget_exhausted?
 
     new_objects = []
-    each_replies_item(replies_value) do |item_uri|
+    each_replies_item(parent, replies_value) do |item_uri|
       obj = resolve_item(item_uri)
       new_objects << obj if obj
-      break if budget_exhausted?
     end
 
     # 取得した返信の、さらに返信を辿る
@@ -138,62 +127,70 @@ class BackfillRepliesJob < ApplicationJob
     end
   end
 
-  # repliesは「URL文字列」または「firstページをインラインで含むHash」の両形式がある
-  def each_replies_item(replies_value, &)
-    if (url = usable_url(replies_value))
-      each_collection_item(url, &)
-    elsif replies_value.is_a?(Hash)
-      first = replies_value['first']
-      if (url = usable_url(first))
-        each_collection_item(url, &)
-      elsif first.is_a?(Hash)
-        walk_pages(first, &)
-      end
-    end
+  def each_replies_item(parent, replies_value, &)
+    each_collection_item(replies_collection(parent, replies_value), parent.ap_id, &)
   end
 
-  # コレクションURLを取得し、items/orderedItemsとnextページを辿る
-  def each_collection_item(url, &)
-    page = ActivityPubHttpClient.fetch_object(url)
-    return unless page
-
-    # OrderedCollection本体ならfirstページへ
-    page = fetch_first_page(page) if page['items'].blank? && page['orderedItems'].blank?
-    walk_pages(page, &)
+  # 投稿のrepliesコレクション。repliesは「URL文字列」か「firstページをインラインで含むHash」で、URLなら取りに行く。
+  # 投稿と違うホストのものは取りに行かない(MastodonのFetchRepliesServiceと同じ)
+  def replies_collection(parent, replies_value, **)
+    usable_url(replies_value) ? fetch_page(replies_value, parent.ap_id, **) : replies_value
   end
 
-  def fetch_first_page(collection)
-    first = collection&.dig('first')
-    return first if first.is_a?(Hash)
-    return ActivityPubHttpClient.fetch_object(first) if usable_url(first)
-
-    nil
+  # コレクションのitems/orderedItemsとnextページを辿る。OrderedCollection本体ならfirstページから
+  def each_collection_item(collection, reference, &)
+    page = first_page(collection, reference)
+    walk_pages(page, reference, &) if page.is_a?(Hash)
   end
 
-  def walk_pages(page)
+  # 項目を持つページ。コレクション本体なら、firstのページ(インラインか、取りに行ったもの)
+  def first_page(collection, reference, **)
+    return unless collection.is_a?(Hash)
+    return collection if collection['items'].present? || collection['orderedItems'].present?
+
+    first = collection['first']
+    first.is_a?(Hash) ? first : fetch_page(first, reference, **)
+  end
+
+  def walk_pages(page, reference)
     MAX_PAGES.times do
       break unless page.is_a?(Hash)
 
-      items = page['orderedItems'] || page['items'] || []
-      items.each do |item|
-        uri = item.is_a?(String) ? item : item['id']
-        yield(uri) if uri.present?
+      unknown_item_uris(page).each do |uri|
         break if budget_exhausted?
+
+        yield(uri)
       end
-      return if budget_exhausted?
+      break if budget_exhausted?
 
       next_page = page['next']
       break if next_page.blank?
 
-      page = next_page.is_a?(Hash) ? next_page : ActivityPubHttpClient.fetch_object(next_page)
+      page = next_page.is_a?(Hash) ? next_page : fetch_page(next_page, reference)
     end
   end
 
-  # 未知のURIだけをリモート解決する(既知ならスキップ)
-  def resolve_item(uri)
-    return nil unless uri.is_a?(String) && uri.start_with?('http')
-    return nil if ActivityPubObject.exists?(ap_id: uri)
+  # ページの項目のうち、まだ知らない投稿のhttp(s)のURI。先頭から MAX_PAGE_ITEMS 件までを見る
+  def unknown_item_uris(page)
+    uris = Array.wrap(page['orderedItems'] || page['items']).first(MAX_PAGE_ITEMS).filter_map do |item|
+      usable_url(item.is_a?(Hash) ? item['id'] : item)
+    end.uniq
+    known = uris.empty? ? Set.new : ActivityPubObject.where(ap_id: uris).pluck(:ap_id).to_set
+    uris.reject { |uri| known.include?(uri) }
+  end
 
+  # コレクションのページを取る。参照するURI(repliesなら投稿、contextならコレクション自身)と違うホストのページは
+  # 取りに行かない(MastodonのJsonLdHelper#fetch_collection_pageと同じ)
+  def fetch_page(url, reference, **)
+    return unless usable_url(url) && ActivityPubOrigin.same_host?(url, reference)
+
+    count_fetch
+    ActivityPubHttpClient.fetch_object(url, **)
+  end
+
+  # まだ知らない投稿を取りに行く。取れなくても、取りに行った回数に数える
+  def resolve_item(uri)
+    count_fetch
     obj = Search::RemoteResolverService.new.resolve_remote_status(uri)
     @resolved += 1 if obj
     obj
@@ -202,7 +199,11 @@ class BackfillRepliesJob < ApplicationJob
     nil
   end
 
+  def count_fetch
+    @fetches = @fetches.to_i + 1
+  end
+
   def budget_exhausted?
-    @resolved >= MAX_ITEMS
+    @resolved.to_i >= MAX_ITEMS || @fetches.to_i >= MAX_FETCHES
   end
 end

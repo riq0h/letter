@@ -19,10 +19,13 @@ module Api
       # POST /api/v1/polls/:id/votes
       def vote
         choices = parse_vote_choices
+        first_vote = !@poll.voted_by?(current_user)
 
         if @poll.vote_for!(current_user, choices)
           if @poll.remote_poll?
             send_vote_activities(choices)
+            # 締め切った後の確認は、はじめて票を入れたときに1回だけ予約する
+            @poll.schedule_final_check if first_vote
           else
             @poll.distribute_tallies_later
           end

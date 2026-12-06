@@ -53,23 +53,13 @@ module RemoteObjectBuilding
       votes_count: total_votes,
       voters_count: object_data['votersCount'] || total_votes
     )
-
-    schedule_poll_expiration_job(poll)
+    # 締め切った後の確認(集計の取り直しと通知)は、こちらが投票したときに予約する(Poll#schedule_final_check)
 
     Rails.logger.info "📊 Poll created with #{options.count} options for object #{object.id}, poll ID: #{poll.id}"
     poll
   rescue ActiveRecord::RecordInvalid, ArgumentError => e
     Rails.logger.warn "⚠️ Ignored an invalid poll on #{object.ap_id}: #{e.message}"
     nil
-  end
-
-  def schedule_poll_expiration_job(poll)
-    return unless poll.expires_at
-
-    PollExpirationNotifyJob.set(wait_until: poll.expires_at).perform_later(poll.id)
-    Rails.logger.debug { "🗳️  Poll expiration job scheduled for #{poll.expires_at}" }
-  rescue StandardError => e
-    Rails.logger.error "Failed to schedule poll expiration job: #{e.message}"
   end
 
   def extract_collection_count(collection)

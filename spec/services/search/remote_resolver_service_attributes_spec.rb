@@ -41,8 +41,7 @@ RSpec.describe Search::RemoteResolverService do
                     'oneOf' => [{ 'type' => 'Note', 'name' => 'Yes', 'replies' => { 'totalItems' => 2 } },
                                 { 'type' => 'Note', 'name' => 'No', 'replies' => { 'totalItems' => 1 } }])
 
-    object = nil
-    expect { object = service.send(:create_remote_object, question) }.to have_enqueued_job(PollExpirationNotifyJob)
+    object = service.send(:create_remote_object, question)
 
     expect(object.poll.expires_at).to eq(ends_at)
     expect(object.poll.option_titles).to eq(%w[Yes No])

@@ -4,6 +4,9 @@ class Relay < ApplicationRecord
   validates :inbox_url, presence: true, uniqueness: true, format: { with: URI::DEFAULT_PARSER.make_regexp(%w[http https]) }
   validates :state, inclusion: { in: %w[idle pending accepted rejected] }
 
+  # 消す前に外す印を、1回の更新で外す投稿の数
+  RELEASE_BATCH_SIZE = 1_000
+
   has_many :activity_pub_objects, dependent: :nullify
 
   scope :enabled, -> { where(state: 'accepted') }
@@ -39,6 +42,16 @@ class Relay < ApplicationRecord
 
   def reject!
     update!(state: 'rejected')
+  end
+
+  # このリレーから届いた投稿の印(relay_id)を、RELEASE_BATCH_SIZE 件ずつ別々の更新で外す。
+  # 消す前に呼んでおくと、消すときの nullify が一度に大量の行を更新して書き込みのロックを長く握らない。
+  # 外した投稿は relay_id の索引から抜けるので、毎回索引の先頭から読めばよく、並べ替えは要らない
+  def release_objects_in_batches
+    loop do
+      released = activity_pub_objects.limit(RELEASE_BATCH_SIZE).update_all(relay_id: nil)
+      break if released < RELEASE_BATCH_SIZE
+    end
   end
 
   # リレーのアクターURIを取得（DB保存値優先、未設定時はinbox_urlから導出）。

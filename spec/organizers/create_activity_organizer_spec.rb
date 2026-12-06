@@ -295,8 +295,8 @@ RSpec.describe CreateActivityOrganizer do
       expect(poll.votes_count).to eq(10)
     end
 
-    it 'schedules expiration job for polls' do
-      expires_at = 1.day.from_now
+    # 締め切った後の確認は、こちらが投票したときに予約する(MastodonのVoteServiceと同じ)
+    it 'does not schedule a check after the end of a poll nobody here has voted on' do
       poll_activity = {
         'type' => 'Create',
         'object' => {
@@ -307,17 +307,15 @@ RSpec.describe CreateActivityOrganizer do
             { 'name' => 'Red' },
             { 'name' => 'Blue' }
           ],
-          'endTime' => expires_at.iso8601
+          'endTime' => 1.day.from_now.iso8601
         }
       }
 
-      allow(PollExpirationNotifyJob).to receive(:set).with(wait_until: be_within(1.second).of(expires_at)).and_return(PollExpirationNotifyJob)
-      expect(PollExpirationNotifyJob).to receive(:perform_later)
-
-      organizer = described_class.new(poll_activity, sender)
-      result = organizer.call
+      result = nil
+      expect { result = described_class.new(poll_activity, sender).call }.not_to have_enqueued_job(PollExpirationNotifyJob)
 
       expect(result).to be_success
+      expect(ActivityPubObject.find_by(ap_id: 'https://example.com/polls/2').poll).to be_present
     end
 
     it 'processes custom emojis correctly' do

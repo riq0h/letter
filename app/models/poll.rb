@@ -151,6 +151,14 @@ class Poll < ApplicationRecord
     DistributePollUpdateJob.perform_debounced(object_id)
   end
 
+  # 他サーバの投票に票を入れたら、締め切った後に集計を取り直して投票した人へ知らせる確認を予約する
+  # (Mastodonの VoteService#queue_final_poll_check! と同じく、締切の5分後)。投票していない他サーバの投票には予約しない
+  def schedule_final_check
+    return unless remote_poll? && expires_at
+
+    PollExpirationNotifyJob.set(wait_until: expires_at + 5.minutes).perform_later(id)
+  end
+
   def total_votes_count
     if remote_poll?
       options&.sum { |o| o['votes_count'] || 0 } || 0
