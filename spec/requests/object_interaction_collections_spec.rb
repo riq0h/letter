@@ -13,21 +13,29 @@ RSpec.describe 'Object likes and shares collections', type: :request do
     JSON.parse(response.body) # rubocop:disable Rails/ResponseParsedBody
   end
 
+  # 投稿の文書(外から取得できるもの)が名乗っているコレクション
+  def advertised_collection(name)
+    get path, headers: { 'Accept' => 'application/activity+json' }
+    json_body.fetch(name)
+  end
+
   it 'serves the likes collection the post advertises, with its count only' do
+    advertised = advertised_collection('likes')
+
     get "#{path}/likes"
 
     expect(response).to have_http_status(:ok)
     expect(response.media_type).to eq('application/activity+json')
-    advertised = ActivityPubObjectSerializer.new(post_object).send(:likes_collection_data)
     expect(json_body).to include('id' => advertised['id'], 'type' => 'Collection', 'totalItems' => 3)
     expect(json_body).not_to have_key('items')
   end
 
   it 'serves the shares collection the post advertises' do
+    advertised = advertised_collection('shares')
+
     get "#{path}/shares"
 
     expect(response).to have_http_status(:ok)
-    advertised = ActivityPubObjectSerializer.new(post_object).send(:shares_collection_data)
     expect(json_body).to include('id' => advertised['id'], 'totalItems' => 2)
   end
 

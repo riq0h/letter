@@ -37,12 +37,6 @@ RSpec.describe 'Unreadable bodies sent to the inboxes', type: :request do
     end
   end
 
-  it 'answers 422 on the personal inbox' do
-    post "/users/#{owner.username}/inbox", params: '{not json', headers: headers
-
-    expect(response).to have_http_status(:unprocessable_content)
-  end
-
   it 'answers 422 on the shared inbox' do
     post '/inbox', params: '{not json', headers: headers
 

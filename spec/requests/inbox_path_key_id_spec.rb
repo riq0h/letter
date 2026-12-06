@@ -48,13 +48,30 @@ RSpec.describe 'Signatures whose keyId is a path under the actor', type: :reques
     end
   end
 
-  it 'checks an actor it does not know yet against the fetched actor document' do
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).with(alice_uri).and_return(alice_document)
-    alice = create(:actor, :remote, domain: 'gts.example', ap_id: 'https://gts.example/users/alice-fetched')
-    allow_any_instance_of(ActorFetcher).to receive(:fetch_and_create).and_return(alice)
+  context 'when the actor is not known yet' do
+    before do
+      allow_any_instance_of(ActorFetcher).to receive(:fetch_and_create) do
+        create(:actor, :remote, domain: 'gts.example', ap_id: alice_uri)
+      end
+    end
 
-    deliver(follow, key: key_id)
+    it 'checks the key against the fetched actor document and treats the activity as the actor\'s own' do
+      allow(ActivityPubHttpClient).to receive(:fetch_verified).with(alice_uri).and_return(alice_document)
 
-    expect(verifier).to have_received(:verify!).with(alice_uri)
+      deliver(follow, key: key_id)
+
+      expect(response).to have_http_status(:accepted)
+      expect(verifier).to have_received(:verify!).with(alice_uri)
+      expect(Follow.exists?(actor: Actor.find_by(ap_id: alice_uri), target_actor: owner)).to be(true)
+    end
+
+    it 'treats the activity as forwarded when the fetched actor document names another key' do
+      other_key = alice_document.merge('publicKey' => alice_document['publicKey'].merge('id' => "#{alice_uri}/other-key"))
+      allow(ActivityPubHttpClient).to receive(:fetch_verified).with(alice_uri).and_return(other_key)
+
+      deliver(follow, key: key_id)
+
+      expect(Follow.exists?(target_actor: owner)).to be(false)
+    end
   end
 end
