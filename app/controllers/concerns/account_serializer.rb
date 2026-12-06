@@ -7,7 +7,7 @@ module AccountSerializer
 
   private
 
-  def serialized_account(account, is_self: false, lightweight: false)
+  def serialized_account(account, is_self: false)
     result = basic_account_attributes(account)
              .merge(image_attributes(account))
              .merge(count_attributes(account))
@@ -17,14 +17,8 @@ module AccountSerializer
     result[:suspended] = account.suspended? if account.respond_to?(:suspended?)
     result[:roles] = account.admin? ? [{ id: '1', name: 'Admin', color: '' }] : [] if is_self
 
-    if lightweight
-      # 軽量版：検索専用の簡素化データ
-      result[:fields] = []
-      result[:emojis] = []
-    else
-      result[:fields] = account_fields(account)
-      result[:emojis] = account_emojis(account)
-    end
+    result[:fields] = account_fields(account)
+    result[:emojis] = account_emojis(account)
 
     result.merge!(self_account_attributes(account)) if is_self
     result

@@ -165,9 +165,12 @@ RSpec.describe 'Post language', type: :request do
   end
 
   it 'shows the language of the post in search results' do
-    status = create(:activity_pub_object, :remote, actor: remote, language: 'en')
-    serializer = Class.new { include SearchStatusSerializer }.new
+    application = Doorkeeper::Application.create!(name: 'Client', redirect_uri: 'https://app.example/callback', confidential: false)
+    token = Doorkeeper::AccessToken.create!(resource_owner_id: owner.id, application: application, scopes: 'read', expires_in: 2.hours)
+    create(:activity_pub_object, actor: owner, content: 'Searchable words', language: 'en')
 
-    expect(serializer.send(:base_status_data, status)[:language]).to eq('en')
+    get '/api/v2/search', params: { q: 'Searchable', type: 'statuses' }, headers: { 'Authorization' => "Bearer #{token.token}" }
+
+    expect(response.parsed_body['statuses'].pluck('language')).to eq(['en'])
   end
 end

@@ -186,12 +186,19 @@ RSpec.describe 'Remote HTML in API responses' do # rubocop:disable RSpec/Describ
     end
   end
 
-  describe SearchStatusSerializer do
-    it 'sanitizes the content of a search result' do
-      serializer = Class.new { include SearchStatusSerializer }.new
-      content = serializer.send(:parse_content_for_search, remote_status("#{hostile_html}<img src=\"https://t.example/p.gif\">"))
+  describe Api::V2::SearchController, type: :controller do
+    before { request.headers['Authorization'] = "Bearer #{access_token.token}" }
 
-      expect_harmless(content)
+    it 'sanitizes the content of a search result and the account of its author' do
+      status = remote_status("#{hostile_html}<img src=\"https://t.example/p.gif\">")
+      allow(SearchInteractor).to receive(:search)
+        .and_return(SearchInteractor::Result.new(success: true, results: { accounts: [author], statuses: [status], hashtags: [] }))
+
+      get :index, params: { q: status.ap_id }
+
+      expect_harmless(response.parsed_body['statuses'].first['content'])
+      expect_harmless(response.parsed_body['accounts'].first['note'])
+      expect_harmless(response.parsed_body['accounts'].first['fields'].first['value'])
     end
   end
 
