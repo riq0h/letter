@@ -166,51 +166,15 @@ FileUtils.chdir APP_ROOT do
     print_success "storageディレクトリを作成しました"
   end
   
-  # メインデータベースの確認と作成
-  db_file = "storage/#{rails_env}.sqlite3"
-  
-  # データベースファイルの作成
-  unless File.exist?(db_file)
-    print_warning "メインデータベースファイルが見つかりません。作成します..."
-    begin
-      system! "#{env_cmd} bin/rails db:create"
-      print_success "メインデータベースを作成しました"
-    rescue => e
-      print_error "メインデータベース作成に失敗しました: #{e.message}"
-      exit 1
-    end
-  else
-    print_success "メインデータベースファイルが存在します (#{rails_env}環境)"
-  end
-  
-  # マイグレーションの状態確認と実行
-  print_info "メインデータベースのマイグレーション確認..."
-  migration_check = `#{env_cmd} bin/rails db:migrate:status 2>&1`
-  
-  if migration_check.include?("Schema migrations table does not exist yet") || !$?.success?
-    print_info "初回マイグレーションを実行中..."
-    begin
-      system! "#{env_cmd} bin/rails db:migrate"
-      print_success "初回マイグレーションを実行しました"
-    rescue => e
-      print_error "マイグレーションに失敗しました: #{e.message}"
-      exit 1
-    end
-  else
-    # 未実行のマイグレーションがあるかチェック
-    pending_migrations = migration_check.lines.select { |line| line.include?("down") }
-    if pending_migrations.any?
-      print_info "#{pending_migrations.count}個の未実行マイグレーションがあります。実行中..."
-      begin
-        system! "#{env_cmd} bin/rails db:migrate"
-        print_success "マイグレーションを実行しました"
-      rescue => e
-        print_error "マイグレーションに失敗しました: #{e.message}"
-        exit 1
-      end
-    else
-      print_success "すべてのマイグレーションが完了しています"
-    end
+  # データベースの作成・スキーマの読み込み・未実行のマイグレーションを、Railsの起動1回で行う(Rails標準の db:prepare)。
+  # 3つのデータベース(primary・cache・queue)すべてが対象
+  print_info "データベースの準備(db:prepare)..."
+  begin
+    system! "#{env_cmd} bin/rails db:prepare"
+    print_success "データベースの準備が完了しました (#{rails_env}環境)"
+  rescue => e
+    print_error "データベースの準備に失敗しました: #{e.message}"
+    exit 1
   end
 
   # Solid関連データベースの確認と作成
@@ -279,30 +243,6 @@ FileUtils.chdir APP_ROOT do
   end
   
 
-  # Solid関連データベースのマイグレーション実行
-  print_info "Solid関連データベースのマイグレーション..."
-  
-  # Cache database schema
-  if File.exist?(cache_db_file)
-    cache_tables = `sqlite3 "#{cache_db_file}" ".tables" 2>/dev/null`.strip
-    if cache_tables.include?("solid_cache_entries")
-      print_success "Solid Cacheテーブルが存在します"
-    else
-      print_success "Solid Cacheテーブルはマイグレーションで作成されます"
-    end
-  end
-
-  # Queue database schema
-  if File.exist?(queue_db_file)
-    queue_tables = `sqlite3 "#{queue_db_file}" ".tables" 2>/dev/null`.strip
-    if queue_tables.include?("solid_queue_jobs")
-      print_success "Solid Queueテーブルが存在します"
-    else
-      print_success "Solid Queueテーブルはマイグレーションで作成されます"
-    end
-  end
-
-
   # 最終確認
   print_info "Solid関連テーブルの最終確認..."
   cache_ok = `sqlite3 "#{cache_db_file}" ".tables" 2>/dev/null`.include?("solid_cache_entries")
@@ -323,10 +263,16 @@ FileUtils.chdir APP_ROOT do
   end
 
 
-  # 4. ログとテンポラリファイルのクリーンアップ
-  print_info "4. ログとテンポラリファイルのクリーンアップ..."
-  system! "bin/rails log:clear tmp:clear"
-  print_success "クリーンアップが完了しました"
+  # 4. ログとテンポラリファイルのクリーンアップ。本番では行わない。tmp/cache には bootsnap のキャッシュがあり、
+  # 消すと続いて起動するプロセスがキャッシュを作り直すので、再起動のたびに応答するまでが遅くなる
+  # (本番の tmp は永続ボリューム。ログは永続ボリュームの letter.log に残る)
+  if is_production
+    print_info "4. ログとテンポラリファイルのクリーンアップ... (本番ではスキップ)"
+  else
+    print_info "4. ログとテンポラリファイルのクリーンアップ..."
+    system! "bin/rails log:clear tmp:clear"
+    print_success "クリーンアップが完了しました"
+  end
 
   # 5. アセットのプリコンパイル
   if ENV['SKIP_ASSET_PRECOMPILE'] == 'true'
