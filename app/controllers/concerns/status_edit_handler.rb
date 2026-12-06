@@ -4,12 +4,6 @@ module StatusEditHandler
   extend ActiveSupport::Concern
   include MediaSerializer
 
-  # 編集履歴用の一時オブジェクト構造体
-  TempEditStatus = Struct.new(:content, :summary, :mentions, :tags, :id)
-  TempActor = Struct.new(:id, :username, :local?)
-  TempMention = Struct.new(:actor, :acct)
-  TempTag = Struct.new(:name)
-
   private
 
   def build_edit_params
@@ -56,36 +50,32 @@ module StatusEditHandler
     }
   end
 
+  # 編集履歴の版は、Mastodonの StatusEdit と同じ項目にする(tags・mentions は無い)。
+  # カスタム絵文字は、その版の本文とCWに書かれたものを、投稿と同じ規則で探す(投稿者のサーバのもの、
+  # 無ければこのサーバ、ほかのサーバの順。Mastodonの StatusEdit#emojis は投稿者のサーバのものだけを探す)
   def build_current_version
     {
       account: serialized_account(@status.actor),
       content: StrictHtmlSanitizer.sanitize(@status.content),
       created_at: (@status.edited_at || @status.published_at).iso8601,
-      emojis: extract_emojis_from_status(@status),
+      emojis: serialized_emojis(@status),
       media_attachments: @status.ordered_media_attachments.filter_map { |media| serialize_single_media_attachment(media) },
       poll: serialize_poll(@status),
       sensitive: @status.sensitive || false,
-      spoiler_text: @status.summary || '',
-      tags: @status.tags.map { |tag| serialize_tag(tag) },
-      mentions: @status.mentions.includes(:actor).map { |mention| serialize_mention(mention) }
+      spoiler_text: @status.summary || ''
     }
   end
 
   def build_edit_version(edit)
-    # 編集時のコンテンツから動的に情報を抽出
-    temp_status = build_temp_status_for_edit(edit)
-
     {
       account: serialized_account(@status.actor),
       content: StrictHtmlSanitizer.sanitize(edit.content),
       created_at: edit.created_at.iso8601,
-      emojis: serialized_emojis(temp_status),
+      emojis: serialized_emojis(edit),
       media_attachments: serialized_edit_media(edit),
       poll: build_poll_from_edit_options(edit),
       sensitive: edit.sensitive || false,
-      spoiler_text: edit.summary || '',
-      tags: serialized_tags(temp_status),
-      mentions: serialized_mentions(temp_status)
+      spoiler_text: edit.summary || ''
     }
   end
 
@@ -94,90 +84,6 @@ module StatusEditHandler
     edit.media_with_descriptions.filter_map do |media, description|
       serialize_single_media_attachment(media)&.merge(description: description.to_s)
     end
-  end
-
-  def serialized_media_attachment_from_data(media_data)
-    {
-      id: media_data['id'],
-      type: media_data['type'],
-      url: media_data['url'],
-      preview_url: media_data['preview_url'],
-      description: media_data['description'],
-      meta: media_data['meta'] || {}
-    }
-  end
-
-  def serialized_poll_from_data(poll_data)
-    {
-      id: poll_data['id'],
-      expires_at: poll_data['expires_at'],
-      expired: poll_data['expired'] || false,
-      multiple: poll_data['multiple'] || false,
-      votes_count: poll_data['votes_count'] || 0,
-      options: poll_data['options'] || [],
-      voted: poll_data['voted'] || false,
-      own_votes: poll_data['own_votes'] || []
-    }
-  end
-
-  def serialized_tag_from_data(tag_data)
-    {
-      name: tag_data['name'],
-      url: tag_data['url']
-    }
-  end
-
-  def serialized_mention_from_data(mention_data)
-    {
-      id: mention_data['id'],
-      username: mention_data['username'],
-      acct: mention_data['acct'],
-      url: mention_data['url']
-    }
-  end
-
-  def extract_emojis_from_status(status)
-    # コンテンツと概要からカスタム絵文字を抽出
-    text_content = [status.content, status.summary].compact.join(' ')
-    emojis = EmojiPresenter.extract_emojis_from(text_content)
-    emojis.map(&:to_activitypub)
-  rescue StandardError
-    []
-  end
-
-  # 編集履歴用：既存のシリアライザメソッドを活用するための一時オブジェクト作成
-  def build_temp_status_for_edit(edit)
-    # コンテンツからメンション・タグを動的に抽出
-    mentions_objs = []
-    tags_objs = []
-
-    if edit.content.present?
-      parsed_content = Content.new_from_text(edit.content)
-
-      # メンション用の簡易オブジェクト作成
-      mentions_objs = parsed_content.mentions.map do |mention_data|
-        TempMention.new(
-          TempActor.new(
-            0,
-            mention_data[:username],
-            mention_data[:domain].nil?
-          ),
-          mention_data[:acct]
-        )
-      end
-
-      # タグ用の簡易オブジェクト作成
-      tags_objs = parsed_content.hashtags.map { |tag_name| TempTag.new(tag_name) }
-    end
-
-    # 既存のserializedメソッドと互換性のある構造を作成
-    TempEditStatus.new(
-      edit.content,
-      edit.summary,
-      mentions_objs,
-      tags_objs,
-      edit.id
-    )
   end
 
   def build_poll_from_edit_options(edit)

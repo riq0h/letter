@@ -5,6 +5,9 @@ class StatusEdit < ApplicationRecord
 
   belongs_to :object, class_name: 'ActivityPubObject', primary_key: :id
 
+  # 編集履歴の版のカスタム絵文字は、投稿者のサーバのものを先に探す(serialized_emojis)
+  delegate :actor, to: :object, allow_nil: true
+
   # Rails 8のJSONフィールド定義
   attribute :media_ids, :json, default: -> { [] }
   attribute :media_descriptions, :json, default: -> { [] }
