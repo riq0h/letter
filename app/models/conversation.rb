@@ -42,6 +42,18 @@ class Conversation < ApplicationRecord
     )
   end
 
+  # 会話のメッセージ(status)が消えたら、最後のメッセージを残りのうち最も新しいものにする。残りが無ければ
+  # 会話を消す(MastodonのAccountConversation.remove_status と同じ)。消えたメッセージの行は、もう無い
+  # (ActivityPubObjectのafter_destroyから呼ぶ)
+  def remove_status!(status)
+    latest = ActivityPubObject.where(conversation_id: id).order(id: :desc).first
+    if latest.nil?
+      destroy!
+    elsif last_status_id == status.id
+      update_columns(last_status_id: latest.id)
+    end
+  end
+
   def other_participants(current_actor)
     participants.where.not(id: current_actor.id)
   end
@@ -52,34 +64,34 @@ class Conversation < ApplicationRecord
 
   # === クラスメソッド ===
 
+  # 参加者の組み合わせが同じ会話を探し、無ければ作る。同じアカウントが重ねて渡されても1人と数える。
+  # 探すのと作るのを1つのトランザクションで行う。SQLiteは書き込みを1つずつしか行わず、読んだ後にほかの
+  # 書き込みが確定したトランザクションは書き込めずに失敗する(ロックの競合。呼び出す側がやり直す)ので、
+  # ほかの接続が作った同じ組み合わせの会話を見ないまま、もう1つ作ることはない
   def self.find_or_create_for_actors(actors)
-    # 同じ参加者セットを持つ会話を検索
+    actors = actors.compact.uniq
     actor_ids = actors.map(&:id).sort
 
-    existing_conversation = joins(:conversation_participants)
-                            .group('conversations.id')
-                            .having('COUNT(conversation_participants.actor_id) = ? AND GROUP_CONCAT(conversation_participants.actor_id ORDER BY conversation_participants.actor_id) = ?',
-                                    actor_ids.size, actor_ids.join(','))
-                            .first
-
-    return existing_conversation if existing_conversation
-
-    # 新しい会話を作成
     transaction do
-      conversation = create!(unread: false)
-      actors.each do |actor|
-        conversation.conversation_participants.create!(actor: actor)
-      end
-      conversation
+      with_participant_ids(actor_ids).first || create_with_participants!(actors)
     end
-  rescue ActiveRecord::RecordNotUnique
-    # 競合状態で既に作成されていた場合は再検索
+  end
+
+  def self.with_participant_ids(actor_ids)
     joins(:conversation_participants)
       .group('conversations.id')
-      .having('COUNT(conversation_participants.actor_id) = ? AND GROUP_CONCAT(conversation_participants.actor_id ORDER BY conversation_participants.actor_id) = ?',
+      .having('COUNT(conversation_participants.actor_id) = ? AND ' \
+              'GROUP_CONCAT(conversation_participants.actor_id ORDER BY conversation_participants.actor_id) = ?',
               actor_ids.size, actor_ids.join(','))
-      .first
   end
+  private_class_method :with_participant_ids
+
+  def self.create_with_participants!(actors)
+    conversation = create!(unread: false)
+    actors.each { |actor| conversation.conversation_participants.create!(actor: actor) }
+    conversation
+  end
+  private_class_method :create_with_participants!
 
   private
 

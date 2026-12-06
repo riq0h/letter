@@ -206,6 +206,8 @@ class ActivityPubObject < ApplicationRecord
   # 返さない(Mastodonは通知を元の投稿と一緒に消す)
   after_destroy -> { Notification.remove_for_activity!('ActivityPubObject', id) }
   after_destroy :decrement_parent_replies_count, if: -> { counted_as_reply? && !expiring_cached_copy }
+  # DMを消したら、会話の最後のメッセージを付け替え、メッセージが残らなければ会話を消す
+  after_destroy :unlink_from_conversation, if: :conversation_id?
   after_save :create_activity_if_needed, if: :local?
   # トランザクション完了後に実行するコールバック（DBロック保持時間を最小化）
   after_commit :enqueue_pending_activity_delivery, on: :create, if: :local?
@@ -646,6 +648,10 @@ class ActivityPubObject < ApplicationRecord
 
   def remove_from_home_feed
     HomeFeedManager.remove_by_object(id)
+  end
+
+  def unlink_from_conversation
+    Conversation.find_by(id: conversation_id)&.remove_status!(self)
   end
 
   # === ActivityPub ヘルパーメソッド ===
