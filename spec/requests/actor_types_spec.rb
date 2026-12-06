@@ -19,23 +19,23 @@ RSpec.describe 'Accounts of every actor type', type: :request do
       'outbox' => "#{uri}/outbox", 'publicKey' => { 'id' => "#{uri}#main-key", 'owner' => uri, 'publicKeyPem' => 'x' } }
   end
 
-  it 'finds a group by @name@domain' do
+  it 'finds a group by @name@domain and registers it as a group' do
     uri = 'https://groups.example/users/club'
     allow_any_instance_of(WebFingerService).to receive(:fetch_actor_data).and_return(actor_document('Group', uri))
-    allow_any_instance_of(ActorFetcher).to receive(:create_actor_from_data) do
-      create(:actor, :remote, ap_id: uri, domain: 'groups.example', actor_type: 'Group')
-    end
 
-    actor = Search::RemoteResolverService.new.resolve_remote_account('club@groups.example')
+    Search::RemoteResolverService.new.resolve_remote_account('club@groups.example')
 
-    expect(actor).to be_present
-    expect(actor.actor_type).to eq('Group')
+    expect(Actor.find_by(ap_id: uri)).to have_attributes(actor_type: 'Group', username: 'club', domain: 'groups.example')
   end
 
-  it 'accepts an Application actor when fetching an account' do
+  it 'registers an Application actor as an account when fetching it' do
     uri = 'https://apps.example/users/helper'
+    allow(ActivityPubHttpClient).to receive(:fetch_verified).with(uri).and_return(actor_document('Application', uri))
+    fetcher = ActorFetcher.new
 
-    expect { ActorFetcher.new.send(:validate_actor_data, actor_document('Application', uri), uri) }.not_to raise_error
+    fetcher.create_actor_from_data(uri, fetcher.fetch_actor_data(uri))
+
+    expect(Actor.find_by(ap_id: uri)).to have_attributes(actor_type: 'Application', domain: 'apps.example')
   end
 
   it 'reads a type given as a list, and keeps the account type it knows' do

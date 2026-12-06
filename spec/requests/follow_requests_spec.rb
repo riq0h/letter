@@ -38,7 +38,7 @@ RSpec.describe 'Follow requests', type: :request do
 
   it 'rejects by the account id, sends Reject and removes the request notification' do
     expect { post "/api/v1/follow_requests/#{requester.id}/reject", headers: auth }
-      .to have_enqueued_job(SendRejectFollowJob)
+      .to have_enqueued_job(SendRejectFollowJob).with(owner.id, requester.id, 'https://remote.example/follows/1')
 
     expect(response).to have_http_status(:ok)
     expect(Follow.exists?(follow.id)).to be(false)

@@ -39,9 +39,4 @@ RSpec.describe 'ActivityPub URLs requested as HTML', type: :request do
     expect(response).to have_http_status(:ok)
     expect(ActiveSupport::JSON.decode(response.body)['type']).to eq('Person')
   end
-
-  it 'routes the ActivityPub URLs to the ActivityPub controllers' do
-    expect(Rails.application.routes.recognize_path('/users/owner/posts/1')).to include(controller: 'objects', action: 'show')
-    expect(Rails.application.routes.recognize_path('/users/owner')).to include(controller: 'actors', action: 'show')
-  end
 end

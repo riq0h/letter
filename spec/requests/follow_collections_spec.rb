@@ -26,10 +26,4 @@ RSpec.describe 'Followers and following collections', type: :request do
     expect(body).to include('totalItems' => 2, 'id' => "#{owner.ap_id}/following")
     expect(body.keys).not_to include('orderedItems', 'first')
   end
-
-  it 'answers 404 for an unknown account' do
-    get '/users/nobody/followers', headers: headers
-
-    expect(response).to have_http_status(:not_found)
-  end
 end

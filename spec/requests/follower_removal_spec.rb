@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-# フォロワーから外す・フォローリクエストを断るときは、相手のサーバにも伝える
+# フォロワーから外すときは、相手のサーバにも伝える
 RSpec.describe 'Removing followers', type: :request do
   let(:user) { create(:actor) }
   let(:follower) { create(:actor, :remote) }
@@ -25,16 +25,6 @@ RSpec.describe 'Removing followers', type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body['followed_by']).to be false
     expect(Follow.exists?(follow.id)).to be false
-  end
-
-  it 'tells the server when a follow request is rejected' do
-    request = create(:follow, actor: follower, target_actor: user, accepted: false)
-
-    expect do
-      post "/api/v1/follow_requests/#{follower.id}/reject", headers: auth
-    end.to have_enqueued_job(SendRejectFollowJob).with(user.id, follower.id, request.follow_activity_ap_id)
-
-    expect(Follow.exists?(request.id)).to be false
   end
 
   describe SendRejectFollowJob do
