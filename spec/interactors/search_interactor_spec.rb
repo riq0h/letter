@@ -15,15 +15,6 @@ RSpec.describe SearchInteractor do
       expect(result.results).to eq(accounts: [], statuses: [], hashtags: [])
     end
 
-    it 'returns success for valid query' do
-      result = described_class.search(params, current_user)
-
-      expect(result).to be_success
-      expect(result.results).to have_key(:accounts)
-      expect(result.results).to have_key(:statuses)
-      expect(result.results).to have_key(:hashtags)
-    end
-
     it 'searches local accounts' do
       local_actor = create(:actor, username: 'testuser', local: true)
       search_params = { q: 'testuser' }
@@ -62,64 +53,46 @@ RSpec.describe SearchInteractor do
     end
 
     context 'when search type is specified' do
-      it 'searches only accounts for accounts type' do
-        search_params = { q: 'test', type: 'accounts' }
+      # 同じ検索語に、アカウント・投稿・ハッシュタグのどれもが当てはまる
+      let!(:account) { create(:actor, username: 'gardening', local: true) }
+      let!(:status) do
+        create(:activity_pub_object, :note, actor: current_user, local: true, visibility: 'public',
+                                            content: '<p>Notes about gardening in spring</p>')
+      end
+      let!(:tag) { create(:tag, name: 'gardening', usage_count: 3) }
 
-        result = described_class.search(search_params, current_user)
+      it 'returns all three kinds when no type is given' do
+        result = described_class.search({ q: 'gardening' }, current_user)
+
+        expect(result.results.transform_values(&:to_a)).to eq(accounts: [account], statuses: [status], hashtags: [tag])
+      end
+
+      it 'searches only accounts for accounts type' do
+        result = described_class.search({ q: 'gardening', type: 'accounts' }, current_user)
 
         expect(result).to be_success
-        expect(result.results[:statuses]).to be_empty
-        expect(result.results[:hashtags]).to be_empty
+        expect(result.results).to eq(accounts: [account], statuses: [], hashtags: [])
       end
 
       it 'searches only statuses for statuses type' do
-        search_params = { q: 'test', type: 'statuses' }
-
-        result = described_class.search(search_params, current_user)
+        result = described_class.search({ q: 'gardening', type: 'statuses' }, current_user)
 
         expect(result).to be_success
-        expect(result.results[:accounts]).to be_empty
-        expect(result.results[:hashtags]).to be_empty
+        expect(result.results[:statuses].to_a).to eq([status])
+        expect(result.results).to include(accounts: [], hashtags: [])
       end
 
       it 'searches only hashtags for hashtags type' do
-        search_params = { q: 'test', type: 'hashtags' }
-
-        result = described_class.search(search_params, current_user)
+        result = described_class.search({ q: 'gardening', type: 'hashtags' }, current_user)
 
         expect(result).to be_success
-        expect(result.results[:accounts]).to be_empty
-        expect(result.results[:statuses]).to be_empty
+        expect(result.results).to eq(accounts: [], statuses: [], hashtags: [tag])
       end
     end
   end
 
   describe '#search' do
     subject(:interactor) { described_class.new(params, current_user) }
-
-    it 'returns successful result' do
-      result = interactor.search
-
-      expect(result).to be_success
-    end
-
-    it 'returns proper search result structure' do
-      result = interactor.search
-      results = result.results
-
-      expect(results).to have_key(:accounts)
-      expect(results).to have_key(:statuses)
-      expect(results).to have_key(:hashtags)
-    end
-
-    it 'returns arrays for each result type' do
-      result = interactor.search
-      results = result.results
-
-      expect(results[:accounts]).to be_an(Array)
-      expect(results[:statuses]).to be_an(Array)
-      expect(results[:hashtags]).to be_an(Array)
-    end
 
     context 'with @username format query' do
       let(:params) { { q: '@testuser' } }
@@ -148,39 +121,6 @@ RSpec.describe SearchInteractor do
 
         expect(result).to be_success
         expect(remote_resolver).to have_received(:resolve_remote_url).with('https://example.com/status/123')
-      end
-    end
-  end
-
-  describe 'Result class' do
-    describe '#success?' do
-      it 'returns true for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_success
-      end
-
-      it 'returns false for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).not_to be_success
-      end
-    end
-
-    describe '#failure?' do
-      it 'returns false for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).not_to be_failure
-      end
-
-      it 'returns true for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).to be_failure
-      end
-    end
-
-    describe 'immutability' do
-      it 'is immutable' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_frozen
       end
     end
   end

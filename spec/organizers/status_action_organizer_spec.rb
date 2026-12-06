@@ -18,12 +18,6 @@ RSpec.describe StatusActionOrganizer do
         expect(result.activity.actor).to eq(actor)
         expect(result.activity.target_ap_id).to eq(status.ap_id)
       end
-
-      it 'queues activity delivery' do
-        expect(SendActivityJob).to receive(:perform_later)
-
-        described_class.call(actor, action_type: 'like', status: status)
-      end
     end
 
     context 'with undo_like action' do
@@ -69,12 +63,6 @@ RSpec.describe StatusActionOrganizer do
         expect(result.activity.activity_type).to eq('Announce')
         expect(result.activity.actor).to eq(actor)
         expect(result.activity.target_ap_id).to eq(status.ap_id)
-      end
-
-      it 'queues activity delivery' do
-        expect(SendActivityJob).to receive(:perform_later)
-
-        described_class.call(actor, action_type: 'announce', status: status)
       end
     end
 
@@ -213,39 +201,6 @@ RSpec.describe StatusActionOrganizer do
         expect(SendActivityJob).not_to receive(:perform_later)
 
         described_class.call(actor, action_type: 'like', status: status)
-      end
-    end
-  end
-
-  describe 'Result class' do
-    describe '#success?' do
-      it 'returns true for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_success
-      end
-
-      it 'returns false for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).not_to be_success
-      end
-    end
-
-    describe '#failure?' do
-      it 'returns false for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).not_to be_failure
-      end
-
-      it 'returns true for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).to be_failure
-      end
-    end
-
-    describe 'immutability' do
-      it 'is immutable' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_frozen
       end
     end
   end

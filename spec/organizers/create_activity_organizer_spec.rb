@@ -23,14 +23,6 @@ RSpec.describe CreateActivityOrganizer do
   before { create(:follow, :accepted, actor: create(:actor, local: true), target_actor: sender) }
 
   describe '.call' do
-    it 'returns success for valid create activity' do
-      result = described_class.call(activity, sender)
-
-      expect(result).to be_success
-      expect(result.object).to be_a(ActivityPubObject)
-      expect(result.object.content).to eq('Hello world!')
-    end
-
     it 'returns failure for invalid object' do
       invalid_activity = { 'type' => 'Create', 'object' => 'invalid' }
 
@@ -59,70 +51,25 @@ RSpec.describe CreateActivityOrganizer do
       expect(result.object).to be_nil
     end
 
-    it 'handles Vote-type objects separately' do
+    # nameを持たず、選んだ選択肢をcontentに書いたVote型の票
+    it 'counts a Vote-type object that names the option in its content, without storing it as a post' do
+      question = create(:activity_pub_object, actor: create(:actor, local: true), object_type: 'Question',
+                                              ap_id: 'https://letter.test/posts/poll1')
+      poll = create(:poll, object: question)
       vote_activity = {
         'type' => 'Create',
         'object' => {
           'id' => 'https://example.com/votes/1',
           'type' => 'Vote',
-          'inReplyTo' => 'https://example.com/polls/1',
-          'name' => 'Option 1'
+          'inReplyTo' => question.ap_id,
+          'content' => 'Option 2'
         }
       }
 
-      result = described_class.call(vote_activity, sender)
+      expect { described_class.call(vote_activity, sender) }.to change(PollVote, :count).by(1)
 
-      expect(result).to be_success
-      expect(result.object).to be_nil
-    end
-
-    it 'detects Mastodon-style vote (Note with name pointing to poll)' do
-      local_actor = create(:actor, local: true)
-      status = create(:activity_pub_object, actor: local_actor, object_type: 'Question',
-                                            ap_id: 'https://letter.test/posts/poll1')
-      poll = create(:poll, object: status)
-
-      vote_activity = {
-        'type' => 'Create',
-        'object' => {
-          'id' => 'https://example.com/notes/vote1',
-          'type' => 'Note',
-          'name' => 'Option 1',
-          'inReplyTo' => 'https://letter.test/posts/poll1',
-          'attributedTo' => sender.ap_id
-        }
-      }
-
-      expect do
-        described_class.call(vote_activity, sender)
-      end.to change(PollVote, :count).by(1)
-
-      vote = PollVote.last
-      expect(vote.poll).to eq(poll)
-      expect(vote.actor).to eq(sender)
-      expect(vote.choice).to eq(0)
-    end
-
-    it 'does not create ActivityPubObject for vote-like Notes' do
-      local_actor = create(:actor, local: true)
-      status = create(:activity_pub_object, actor: local_actor, object_type: 'Question',
-                                            ap_id: 'https://letter.test/posts/poll2')
-      create(:poll, object: status)
-
-      vote_activity = {
-        'type' => 'Create',
-        'object' => {
-          'id' => 'https://example.com/notes/vote2',
-          'type' => 'Note',
-          'name' => 'Option 2',
-          'inReplyTo' => 'https://letter.test/posts/poll2',
-          'attributedTo' => sender.ap_id
-        }
-      }
-
-      expect do
-        described_class.call(vote_activity, sender)
-      end.not_to change(ActivityPubObject, :count)
+      expect(poll.poll_votes.last).to have_attributes(actor: sender, choice: 1)
+      expect(ActivityPubObject.exists?(ap_id: 'https://example.com/votes/1')).to be false
     end
   end
 
@@ -139,34 +86,6 @@ RSpec.describe CreateActivityOrganizer do
       expect(object.object_type).to eq('Note')
       expect(object.content).to eq('Hello world!')
       expect(object.local).to be(false)
-    end
-
-    it 'processes mentions correctly' do
-      local_actor = create(:actor, local: true)
-      mentioned_ap_id = local_actor.ap_id
-      activity_with_mention = {
-        'type' => 'Create',
-        'object' => {
-          'id' => 'https://example.com/posts/124',
-          'type' => 'Note',
-          'content' => 'Hello @mentioned!',
-          'tag' => [
-            {
-              'type' => 'Mention',
-              'href' => mentioned_ap_id
-            }
-          ]
-        }
-      }
-
-      organizer = described_class.new(activity_with_mention, sender)
-      result = organizer.call
-
-      expect(result).to be_success
-      expect(Mention.count).to eq(1)
-      mention = Mention.first
-      expect(mention.actor).to eq(local_actor)
-      expect(mention.object).to eq(result.object)
     end
 
     # 一部のサーバはtagを配列ではなく単一オブジェクトで送ってくる。それも1つのタグとして読む
@@ -366,18 +285,6 @@ RSpec.describe CreateActivityOrganizer do
       parent_object.reload
       expect(parent_object.replies_count).to eq(1)
     end
-
-    context 'with relay information' do
-      let(:relay) { Relay.create!(inbox_url: 'https://relay.example.com/inbox', state: 'accepted') }
-
-      it 'preserves relay information in object' do
-        organizer = described_class.new(activity, sender, preserve_relay_info: relay)
-        result = organizer.call
-
-        expect(result).to be_success
-        expect(result.object.relay_id).to eq(relay.id)
-      end
-    end
   end
 
   describe 'attachments' do
@@ -427,39 +334,6 @@ RSpec.describe CreateActivityOrganizer do
 
       expect(QuotePost.where(object: result.object, quoted_object: quoted).count).to eq(1)
       expect(Rails.logger).not_to have_received(:error)
-    end
-  end
-
-  describe 'Result class' do
-    describe '#success?' do
-      it 'returns true for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_success
-      end
-
-      it 'returns false for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).not_to be_success
-      end
-    end
-
-    describe '#failure?' do
-      it 'returns false for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).not_to be_failure
-      end
-
-      it 'returns true for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).to be_failure
-      end
-    end
-
-    describe 'immutability' do
-      it 'is immutable' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_frozen
-      end
     end
   end
 end

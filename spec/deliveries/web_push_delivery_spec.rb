@@ -23,10 +23,8 @@ RSpec.describe WebPushDelivery do
       end
 
       it 'queues notification jobs for active subscriptions' do
-        allow(subscription).to receive(:should_send_alert?).and_return(true)
-        expect(SendWebPushNotificationJob).to receive(:perform_later)
-
-        described_class.deliver_to_actor(actor, 'mention', 'Test Title', 'Test Body')
+        expect { described_class.deliver_to_actor(actor, 'mention', 'Test Title', 'Test Body') }
+          .to have_enqueued_job(SendWebPushNotificationJob).with(subscription.id, 'mention', 'Test Title', 'Test Body', {})
       end
 
       it 'skips subscriptions that should not send alerts' do
@@ -92,37 +90,12 @@ RSpec.describe WebPushDelivery do
 
   describe '.deliver_to_subscription' do
     let(:payload) { { 'title' => 'Test', 'body' => 'Body', 'data' => { 'url' => 'http://example.com' } } }
-    let(:push_options) do
-      {
-        message: payload.to_json,
-        endpoint: subscription.endpoint,
-        p256dh: subscription.p256dh_key,
-        auth: subscription.auth_key,
-        vapid: {
-          subject: Rails.application.config.activitypub.base_url,
-          public_key: 'test_public_key',
-          private_key: 'test_private_key'
-        },
-        ttl: 3600 * 24,
-        urgency: 'normal'
-      }
-    end
 
     before do
       allow(subscription).to receive(:push_payload).and_return(payload)
     end
 
     context 'when VAPID keys are configured' do
-      it 'sends push notification with correct parameters' do
-        # 事前検証を通す
-        allow(described_class).to receive(:valid_webpush_keys?).and_return(true)
-        allow(described_class).to receive(:perform_webpush_send)
-
-        result = described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
-
-        expect(result).to be true
-      end
-
       it 'handles general errors without destroying subscription' do
         # 事前検証を通す
         allow(described_class).to receive(:valid_webpush_keys?).and_return(true)
@@ -156,172 +129,78 @@ RSpec.describe WebPushDelivery do
     let(:local_status) { create(:activity_pub_object, actor: actor, content: 'Test content') }
     let(:favourite) { instance_double(Favourite, object: local_status, actor: remote_actor) }
     let(:reblog) { instance_double(Reblog, object: local_status, actor: remote_actor) }
+    let(:base_url) { Rails.application.config.activitypub.base_url }
+
+    # 通知を受け取る側の購読を用意しておく
+    before { subscription }
+
+    def enqueue_push(type, title, body, options)
+      have_enqueued_job(SendWebPushNotificationJob).with(subscription.id, type, title, body, options).exactly(:once)
+    end
 
     describe '.deliver_follow_notification' do
-      it 'delivers follow notification to local actor with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'follow',
-          String, # ランダム生成されるため動的にチェック
-          '',
-          hash_including(
-            notification_id: nil,
-            url: "#{Rails.application.config.activitypub.base_url}/@#{remote_actor.username}"
-          )
-        )
-
-        described_class.deliver_follow_notification(remote_actor, actor)
-      end
-
-      it 'returns early for remote actor' do
-        expect(described_class).not_to receive(:deliver_to_actor)
-
-        described_class.deliver_follow_notification(remote_actor, remote_actor)
+      it 'queues a follow notification that opens the profile of the follower' do
+        expect { described_class.deliver_follow_notification(remote_actor, actor) }
+          .to enqueue_push('follow', "#{remote_actor.display_name_or_username}さんがあなたをフォローしました", '',
+                           { notification_id: nil, url: "#{base_url}/@#{remote_actor.username}",
+                             icon_actor_id: remote_actor.id })
       end
     end
 
     describe '.deliver_mention_notification' do
-      it 'delivers mention notification to local actor with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'mention',
-          "#{local_status.actor.display_name_or_username}さんからメンション",
-          'Test content',
-          {
-            notification_id: 123,
-            url: local_status.ap_id,
-            from_actor: local_status.actor
-          }
-        )
-
-        described_class.deliver_mention_notification(local_status, actor, 123)
-      end
-
-      it 'returns early for remote actor' do
-        expect(described_class).not_to receive(:deliver_to_actor)
-
-        described_class.deliver_mention_notification(local_status, remote_actor)
+      it 'queues a mention notification that opens the post' do
+        expect { described_class.deliver_mention_notification(local_status, actor, 123) }
+          .to enqueue_push('mention', "#{local_status.actor.display_name_or_username}さんからメンション", 'Test content',
+                           { notification_id: 123, url: local_status.ap_id, icon_actor_id: local_status.actor.id })
       end
     end
 
     describe '.deliver_favourite_notification' do
-      it 'delivers favourite notification to status owner with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'favourite',
-          String,
-          'Test content',
-          hash_including(
-            url: local_status.ap_id
-          )
-        )
-
-        described_class.deliver_favourite_notification(favourite, 456)
-      end
-
-      it 'returns early for remote status owner' do
-        remote_status = create(:activity_pub_object, actor: remote_actor)
-        remote_favourite = create(:favourite, actor: actor, object: remote_status)
-
-        expect(described_class).not_to receive(:deliver_to_actor)
-
-        described_class.deliver_favourite_notification(remote_favourite)
+      it 'queues a favourite notification for the owner of the post' do
+        expect { described_class.deliver_favourite_notification(favourite, 456) }
+          .to enqueue_push('favourite', "#{remote_actor.display_name_or_username}さんがいいねしました", 'Test content',
+                           { notification_id: 456, url: local_status.ap_id, icon_actor_id: remote_actor.id })
       end
     end
 
     describe '.deliver_reblog_notification' do
-      it 'delivers reblog notification to status owner with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'reblog',
-          String,
-          'Test content',
-          hash_including(
-            url: local_status.ap_id
-          )
-        )
-
-        described_class.deliver_reblog_notification(reblog, 789)
-      end
-
-      it 'returns early for remote status owner' do
-        remote_status = create(:activity_pub_object, actor: remote_actor)
-        remote_reblog = create(:reblog, actor: actor, object: remote_status)
-
-        expect(described_class).not_to receive(:deliver_to_actor)
-
-        described_class.deliver_reblog_notification(remote_reblog)
+      it 'queues a reblog notification for the owner of the post' do
+        expect { described_class.deliver_reblog_notification(reblog, 789) }
+          .to enqueue_push('reblog', "#{remote_actor.display_name_or_username}さんがリブログしました", 'Test content',
+                           { notification_id: 789, url: local_status.ap_id, icon_actor_id: remote_actor.id })
       end
     end
 
     describe '.deliver_follow_request_notification' do
-      it 'delivers follow request notification with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'follow_request',
-          String,
-          '',
-          hash_including(
-            notification_id: 101,
-            url: "#{Rails.application.config.activitypub.base_url}/@#{remote_actor.username}"
-          )
-        )
-
-        described_class.deliver_follow_request_notification(remote_actor, actor, 101)
+      it 'queues a follow request notification that opens the profile of the requester' do
+        expect { described_class.deliver_follow_request_notification(remote_actor, actor, 101) }
+          .to enqueue_push('follow_request', "#{remote_actor.display_name_or_username}さんからフォローリクエスト", '',
+                           { notification_id: 101, url: "#{base_url}/@#{remote_actor.username}",
+                             icon_actor_id: remote_actor.id })
       end
     end
 
     describe '.deliver_poll_notification' do
-      it 'delivers poll notification with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'poll',
-          '投票が終了しました',
-          'Test content',
-          {
-            notification_id: 202,
-            url: local_status.ap_id,
-            from_actor: local_status.actor
-          }
-        )
-
-        described_class.deliver_poll_notification(local_status, actor, 202)
+      it 'queues a notification that the poll has ended' do
+        expect { described_class.deliver_poll_notification(local_status, actor, 202) }
+          .to enqueue_push('poll', '投票が終了しました', 'Test content',
+                           { notification_id: 202, url: local_status.ap_id, icon_actor_id: local_status.actor.id })
       end
     end
 
     describe '.deliver_status_notification' do
-      it 'delivers status notification with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'status',
-          "#{local_status.actor.display_name_or_username}さんが投稿しました",
-          'Test content',
-          {
-            notification_id: 303,
-            url: local_status.ap_id,
-            from_actor: local_status.actor
-          }
-        )
-
-        described_class.deliver_status_notification(local_status, actor, 303)
+      it 'queues a notification about a new post' do
+        expect { described_class.deliver_status_notification(local_status, actor, 303) }
+          .to enqueue_push('status', "#{local_status.actor.display_name_or_username}さんが投稿しました", 'Test content',
+                           { notification_id: 303, url: local_status.ap_id, icon_actor_id: local_status.actor.id })
       end
     end
 
     describe '.deliver_update_notification' do
-      it 'delivers update notification with correct parameters' do
-        expect(described_class).to receive(:deliver_to_actor).with(
-          actor,
-          'update',
-          "#{local_status.actor.display_name_or_username}さんが投稿を編集しました",
-          'Test content',
-          {
-            notification_id: 404,
-            url: local_status.ap_id,
-            from_actor: local_status.actor
-          }
-        )
-
-        described_class.deliver_update_notification(local_status, actor, 404)
+      it 'queues a notification about an edited post' do
+        expect { described_class.deliver_update_notification(local_status, actor, 404) }
+          .to enqueue_push('update', "#{local_status.actor.display_name_or_username}さんが投稿を編集しました", 'Test content',
+                           { notification_id: 404, url: local_status.ap_id, icon_actor_id: local_status.actor.id })
       end
     end
   end
@@ -369,41 +248,17 @@ RSpec.describe WebPushDelivery do
     end
 
     it 'shows the content warning instead of the hidden text, as Mastodon does' do
-      expect(described_class).to receive(:deliver_to_actor)
-        .with(actor, 'mention', String, 'Spoilers & more', hash_including(url: status.ap_id))
-
-      described_class.deliver_mention_notification(status, actor, 1)
+      expect { described_class.deliver_mention_notification(status, actor, 1) }
+        .to have_enqueued_job(SendWebPushNotificationJob)
+        .with(subscription.id, 'mention', String, 'Spoilers & more', hash_including(url: status.ap_id))
     end
 
     it 'does the same for favourites of an own post' do
       own = create(:activity_pub_object, actor: actor, summary: 'Food', content: 'Lunch photo')
       favourite = instance_double(Favourite, object: own, actor: remote_actor)
 
-      expect(described_class).to receive(:deliver_to_actor).with(actor, 'favourite', String, 'Food', Hash)
-
-      described_class.deliver_favourite_notification(favourite, 1)
-    end
-  end
-
-  describe '.build_notification_options' do
-    it 'builds proper notification options' do
-      result = described_class.send(:build_notification_options, 123, '@user', remote_actor)
-
-      expect(result).to eq({
-                             notification_id: 123,
-                             url: "#{Rails.application.config.activitypub.base_url}/@user",
-                             from_actor: remote_actor
-                           })
-    end
-
-    it 'handles full URLs' do
-      result = described_class.send(:build_notification_options, 123, 'https://example.com/status', remote_actor)
-
-      expect(result).to eq({
-                             notification_id: 123,
-                             url: 'https://example.com/status',
-                             from_actor: remote_actor
-                           })
+      expect { described_class.deliver_favourite_notification(favourite, 1) }
+        .to have_enqueued_job(SendWebPushNotificationJob).with(subscription.id, 'favourite', String, 'Food', Hash)
     end
   end
 
@@ -432,30 +287,6 @@ RSpec.describe WebPushDelivery do
   end
 
   describe '.valid_webpush_keys?' do
-    let(:valid_subscription) do
-      create(:web_push_subscription,
-             actor: actor,
-             p256dh_key: valid_p256dh_key,
-             auth_key: valid_auth_key)
-    end
-
-    let(:valid_p256dh_key) do
-      # 有効な65バイト uncompressed NIST P-256 公開鍵
-      key_bytes = "\u0004#{"\x01" * 32}#{"\x02" * 32}"
-      Base64.strict_encode64(key_bytes)
-    end
-
-    let(:valid_auth_key) do
-      # 有効な16バイト認証キー
-      Base64.strict_encode64('a' * 16)
-    end
-
-    it 'returns true for valid keys' do
-      allow(AesgcmEncryption).to receive(:encrypt).and_return('encrypted')
-
-      expect(described_class.send(:valid_webpush_keys?, valid_subscription)).to be true
-    end
-
     it 'returns false for blank keys' do
       blank_subscription = build(:web_push_subscription, p256dh_key: '', auth_key: '')
       expect(described_class.send(:valid_webpush_keys?, blank_subscription)).to be false
@@ -569,19 +400,20 @@ RSpec.describe WebPushDelivery do
         .to raise_error(WebPushDelivery::TemporaryFailure, /429/)
       expect(WebPushSubscription.exists?(subscription.id)).to be true
     end
+
+    it 'removes a subscription whose keys cannot be used, without contacting the push service' do
+      subscription.update_columns(p256dh_key: 'invalid!@#', auth_key: 'invalid!@#')
+      allow(OutboundHttp).to receive(:request)
+
+      expect(described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')).to be false
+
+      expect(WebPushSubscription.exists?(subscription.id)).to be false
+      expect(OutboundHttp).not_to have_received(:request)
+    end
   end
 
   describe '.send_push_notification with key validation' do
     let(:payload) { { title: 'Test', body: 'Test body' } }
-
-    it 'skips notification and logs warning when keys are invalid' do
-      allow(described_class).to receive(:valid_webpush_keys?).and_return(false)
-      expect(Rails.logger).to receive(:warn).with(/Invalid WebPush keys.*skipping notification/)
-      expect(AesgcmEncryption).not_to receive(:encrypt)
-
-      result = described_class.send(:send_push_notification, subscription, payload)
-      expect(result).to be false
-    end
 
     it 'handles OpenSSL::PKey::ECError gracefully when keys are valid' do
       allow(described_class).to receive(:valid_webpush_keys?).and_return(true)

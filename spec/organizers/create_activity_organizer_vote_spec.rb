@@ -21,10 +21,11 @@ RSpec.describe CreateActivityOrganizer do
     described_class.call({ 'type' => 'Create', 'object' => object }, sender)
   end
 
-  it 'counts the vote for the sender' do
-    expect { vote }.to change(PollVote, :count).by(1)
+  it 'counts the vote for the sender and the chosen option, without storing it as a post' do
+    expect { vote(name: 'Option 2') }.to change(PollVote, :count).by(1)
 
-    expect(PollVote.last.actor).to eq(sender)
+    expect(PollVote.last).to have_attributes(actor: sender, poll: Poll.find_by(object: question), choice: 1)
+    expect(ActivityPubObject.find_by(ap_id: 'https://voter.example/notes/vote1')).to be_nil
   end
 
   it 'counts a vote without attributedTo for the sender' do

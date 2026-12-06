@@ -3,25 +3,32 @@
 require 'rails_helper'
 
 RSpec.describe PrefetchRemoteAvatarJob do
-  let(:actor) { create(:actor, :remote) }
+  include ActiveJob::TestHelper
 
-  it 'runs the accessibility check (which enqueues a refresh when the URL is stale)' do
-    processor = instance_double(ActorImageProcessor, check_remote_avatar: false)
-    allow(ActorImageProcessor).to receive(:new).and_return(processor)
-
-    described_class.perform_now(actor.id)
-
-    expect(processor).to have_received(:check_remote_avatar)
+  let(:avatar_url) { 'https://media.remote.example/avatars/a.png' }
+  let(:actor) do
+    create(:actor, :remote, raw_data: { 'icon' => { 'type' => 'Image', 'url' => avatar_url } }.to_json)
   end
 
-  it 'skips actors whose avatar is already attached' do
-    allow(Actor).to receive(:find_by).and_return(actor)
-    allow(actor.avatar).to receive(:attached?).and_return(true)
-    allow(ActorImageProcessor).to receive(:new)
+  before do
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    allow_any_instance_of(ActorImageProcessor).to receive(:validate_url_for_ssrf!).and_return(true)
+    # 相手のサーバは、アバターの元のURLに404を返す
+    allow(OutboundHttp).to receive(:request).and_return(instance_double(OutboundHttp::Response, code: 404))
+  end
 
-    described_class.perform_now(actor.id)
+  it 'asks the remote server for the avatar and enqueues a refresh of the actor when the URL is stale' do
+    expect { described_class.perform_now(actor.id) }.to have_enqueued_job(RefreshRemoteActorJob).with(actor.id)
 
-    expect(ActorImageProcessor).not_to have_received(:new)
+    expect(OutboundHttp).to have_received(:request).with(:head, avatar_url, any_args)
+  end
+
+  it 'does not ask the remote server about an actor whose avatar is already attached' do
+    actor.avatar.attach(io: StringIO.new('img'), filename: 'a.png', content_type: 'image/png')
+
+    expect { described_class.perform_now(actor.id) }.not_to have_enqueued_job(RefreshRemoteActorJob)
+
+    expect(OutboundHttp).not_to have_received(:request)
   end
 
   it 'ignores missing or local actors' do

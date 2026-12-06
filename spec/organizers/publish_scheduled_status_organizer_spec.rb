@@ -86,18 +86,13 @@ RSpec.describe PublishScheduledStatusOrganizer do
       end
 
       it 'creates poll for status' do
-        allow(PollCreationService).to receive(:create_for_status).and_call_original
-
-        organizer = described_class.new(scheduled_status_with_poll)
-        result = organizer.call
+        result = described_class.new(scheduled_status_with_poll).call
 
         expect(result).to be_success
-        expect(PollCreationService).to have_received(:create_for_status)
-          .with(result.status, hash_including(
-                                 options: ['Option 1', 'Option 2'],
-                                 expires_in: 3600,
-                                 multiple: false
-                               ))
+        poll = result.status.reload.poll
+        expect(poll.option_titles).to eq(['Option 1', 'Option 2'])
+        expect(poll.multiple).to be(false)
+        expect(poll.expires_at).to be_within(1.minute).of(1.hour.from_now)
       end
     end
 
@@ -178,39 +173,6 @@ RSpec.describe PublishScheduledStatusOrganizer do
       expect(result.status).to be_nil
       expect(ScheduledStatus.exists?(status.id)).to be(false)
       expect(ActivityPubObject.where(actor: actor)).to be_empty
-    end
-  end
-
-  describe 'Result class' do
-    describe '#success?' do
-      it 'returns true for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_success
-      end
-
-      it 'returns false for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).not_to be_success
-      end
-    end
-
-    describe '#failure?' do
-      it 'returns false for successful result' do
-        result = described_class::Result.new(success: true)
-        expect(result).not_to be_failure
-      end
-
-      it 'returns true for failed result' do
-        result = described_class::Result.new(success: false)
-        expect(result).to be_failure
-      end
-    end
-
-    describe 'immutability' do
-      it 'is immutable' do
-        result = described_class::Result.new(success: true)
-        expect(result).to be_frozen
-      end
     end
   end
 

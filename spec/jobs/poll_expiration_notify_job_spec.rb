@@ -196,10 +196,9 @@ RSpec.describe PollExpirationNotifyJob, type: :job do
 
       it 'does not process active poll and reschedules' do
         expect do
-          described_class.new.perform(active_poll.id)
+          expect { described_class.new.perform(active_poll.id) }
+            .to have_enqueued_job(described_class).with(active_poll.id).at(active_poll.expires_at + 5.minutes)
         end.not_to change(Notification, :count)
-
-        expect(Rails.logger).to have_received(:debug).at_least(:once)
       end
     end
 

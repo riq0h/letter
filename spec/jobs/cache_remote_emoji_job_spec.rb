@@ -3,14 +3,14 @@
 require 'rails_helper'
 
 RSpec.describe CacheRemoteEmojiJob do
-  it 'caches an uncached remote emoji in place' do
-    emoji = create(:custom_emoji, :remote)
-    service = instance_double(RemoteEmojiCopyService)
-    allow(RemoteEmojiCopyService).to receive(:new).and_return(service)
-
-    expect(service).to receive(:cache_in_place).with(emoji)
+  it 'downloads the image of an uncached remote emoji and attaches it to the emoji itself' do
+    emoji = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.png')
+    allow_any_instance_of(RemoteEmojiCopyService).to receive(:download_image)
+      .with('https://remote.example.com/e.png').and_return('dummy_image_data')
 
     described_class.perform_now(emoji.id)
+
+    expect(emoji.reload.image).to be_attached
   end
 
   it 'does nothing for a local emoji' do
