@@ -72,11 +72,32 @@ RSpec.describe 'Body of a post from another server' do # rubocop:disable RSpec/D
       expect(preview_jobs).to be_empty
     end
 
-    it 'does not schedule a link preview that is already stored, however old it is' do
-      LinkPreview.create!(url: 'https://news.example/a#readme', title: 'News', created_at: 1.month.ago, updated_at: 1.month.ago)
+    it 'does not schedule a link preview that was fetched within a week, however old the record is' do
+      LinkPreview.create!(url: 'https://news.example/a#readme', title: 'News', created_at: 1.month.ago, updated_at: 6.days.ago)
       send(how, 'https://remote.example/notes/6', body)
 
       expect(preview_jobs).to be_empty
+    end
+
+    it 'schedules a link preview again when the stored one was fetched more than a week ago' do
+      LinkPreview.create!(url: 'https://news.example/a#readme', title: 'News', created_at: 1.month.ago, updated_at: 8.days.ago)
+      send(how, 'https://remote.example/notes/6-old', body)
+
+      expect(preview_urls).to eq(['https://news.example/a#readme'])
+    end
+
+    it 'does not schedule a link preview for a URL that could not be fetched within the last day' do
+      LinkPreview.create!(url: 'https://news.example/a#readme', updated_at: 23.hours.ago)
+      send(how, 'https://remote.example/notes/6-failed', body)
+
+      expect(preview_jobs).to be_empty
+    end
+
+    it 'schedules a link preview again a day after the URL could not be fetched' do
+      LinkPreview.create!(url: 'https://news.example/a#readme', created_at: 2.days.ago, updated_at: 25.hours.ago)
+      send(how, 'https://remote.example/notes/6-retry', body)
+
+      expect(preview_urls).to eq(['https://news.example/a#readme'])
     end
 
     it 'does not schedule a link preview for a post that declares a quote of a post unknown to this server' do

@@ -17,6 +17,25 @@ class LinkPreviewScheduler
     new(object, data).schedule
   end
 
+  # 表示をきっかけに積むジョブの優先度。数の小さいほうが先に実行されるので、
+  # 受信や配送のジョブ(既定の0)を先に流す
+  DISPLAY_PRIORITY = 10
+
+  # 表示のときに、記録が無いか古いURLの取得を予約する。同じURLを続けて表示しても、予約は1回にする
+  def self.refresh_later(url)
+    return unless claim(url)
+
+    FetchLinkPreviewJob.set(priority: DISPLAY_PRIORITY).perform_later(url)
+  rescue StandardError => e
+    Rails.logger.error "Failed to schedule link preview refresh: #{e.message}"
+  end
+
+  # このURLの取得を予約する番を取る。DEDUP_TTL の間は、1回だけ true を返す
+  def self.claim(url)
+    Rails.cache.write("link_preview_scheduled:#{Digest::SHA256.hexdigest(url)}", true,
+                      expires_in: DEDUP_TTL, unless_exist: true)
+  end
+
   def initialize(object, data = nil)
     @object = object
     @data = data
@@ -24,7 +43,8 @@ class LinkPreviewScheduler
 
   def schedule
     url = preview_url
-    return if url.nil? || LinkPreview.exists?(url: url)
+    # 記録が古いとき、取得できなかったURLの記録の期限が切れたときは取り直す
+    return if url.nil? || LinkPreview.find_by(url: url)&.fresh?
 
     if @object.local?
       FetchLinkPreviewJob.perform_later(url, @object.id)
@@ -51,10 +71,8 @@ class LinkPreviewScheduler
   end
 
   def schedule_remote(url)
-    cache_key = "link_preview_scheduled:#{Digest::SHA256.hexdigest(url)}"
-    return if Rails.cache.exist?(cache_key)
+    return unless self.class.claim(url)
 
-    Rails.cache.write(cache_key, true, expires_in: DEDUP_TTL)
     FetchLinkPreviewJob.set(wait: rand(REMOTE_DELAY).seconds).perform_later(url, @object.id)
   end
 end

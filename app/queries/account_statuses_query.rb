@@ -113,17 +113,11 @@ class AccountStatusesQuery
     pinned_relation.where(objects: { visibility: allowed_visibility_levels })
   end
 
-  # リモートアクターのピン留めを、前回の取得から間が空いていれば取り直す
-  # (FeaturedCollectionFetcher::REFRESH_INTERVAL、取得できなかったときは RETRY_INTERVAL)。
-  # 記録があれば今の記録をそのまま返し、取り直しはジョブに任せる(遅いサーバにリクエストを待たせないため)。
-  # 記録が無いとき(初めて開いたときや、ピン留めが無いとき)だけ、このリクエストの中で取り直して表示する
+  # リモートアクターのピン留めは、いまの記録をそのまま返す。前回の取得から間が空いていれば
+  # (FeaturedCollectionFetcher::REFRESH_INTERVAL、取得できなかったときは RETRY_INTERVAL)、ジョブで取り直す。
+  # 相手のサーバへの取得をこのリクエストの中では行わない(Mastodonも表示のときには取りに行かない)
   def refresh_remote_pins
-    fetcher = FeaturedCollectionFetcher.new
-    if @account.pinned_statuses.exists?
-      fetcher.sync_later_if_stale(@account)
-    else
-      fetcher.sync_if_stale(@account)
-    end
+    FeaturedCollectionFetcher.new.sync_later_if_stale(@account)
   end
 
   def allowed_visibility_levels

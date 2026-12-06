@@ -8,7 +8,7 @@ RSpec.describe 'Quote cards on timelines', type: :request do
   let(:author) { create(:actor, :remote, username: 'kana') }
 
   before do
-    allow(LinkPreview).to receive(:fetch_or_create)
+    allow(LinkPreview).to receive(:for_display)
     post = create(:activity_pub_object, actor: owner, content: 'これ気になってた')
     quoted = create(:activity_pub_object, :remote, actor: author, content: '<p>返却ポストの回収は二回</p>')
     QuotePost.create!(actor: owner, object: post, quoted_object: quoted, ap_id: "#{post.ap_id}#quote")

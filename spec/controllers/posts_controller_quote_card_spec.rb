@@ -17,7 +17,7 @@ RSpec.describe PostsController, type: :controller do
     QuotePost.create!(actor: post.actor, object: post, quoted_object: quoted_object, ap_id: "#{post.ap_id}#quote")
   end
 
-  before { allow(LinkPreview).to receive(:fetch_or_create) }
+  before { allow(LinkPreview).to receive(:for_display) }
 
   it 'shows the quoted post inside the post and labels it as a quote' do
     quote!
@@ -26,7 +26,7 @@ RSpec.describe PostsController, type: :controller do
 
     expect(response.body).to include('post-card-quote', '返却ポストは二回に分けて回収しているそうです',
                                      '@kana@remote.example.com', '引用</span>')
-    expect(LinkPreview).not_to have_received(:fetch_or_create)
+    expect(LinkPreview).not_to have_received(:for_display)
   end
 
   it 'hides a quoted post that is not public' do

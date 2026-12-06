@@ -2,7 +2,7 @@
 
 module Api
   module V1
-    class StatusesController < Api::BaseController # rubocop:disable Metrics/ClassLength
+    class StatusesController < Api::BaseController
       include StatusSerializationHelper
       include ApiPagination
       include StatusActions
@@ -145,12 +145,12 @@ module Api
 
       # GET /api/v1/statuses/:id/reblogged_by
       def reblogged_by
-        render_interaction_accounts(@status.reblogs, 'shares')
+        render_interaction_accounts(@status.reblogs)
       end
 
       # GET /api/v1/statuses/:id/favourited_by
       def favourited_by
-        render_interaction_accounts(@status.favourites, 'likes')
+        render_interaction_accounts(@status.favourites)
       end
 
       # POST /api/v1/statuses/:id/quote
@@ -443,68 +443,20 @@ module Api
 
       # 投稿をブースト・お気に入りしたアカウントを、ブースト・お気に入りの新しい順に、そのIDでページングして返す
       # (Mastodonの RebloggedByAccountsController・FavouritedByAccountsController と同じ)。
-      # ブロック・ミュートしている相手と、こちらをブロックしている相手は出さない
-      def render_interaction_accounts(interactions, collection_type)
+      # ブロック・ミュートしている相手と、こちらをブロックしている相手は出さない。
+      # 他サーバの投稿でも、返すのはこちらに記録のある分だけで、相手のサーバへは取りに行かない(Mastodonと同じ)
+      def render_interaction_accounts(interactions)
         hidden_ids = current_user ? hidden_interaction_actor_ids : []
-        # 他サーバへ問い合わせるかどうかは、相手を除く前の記録の有無で決める
-        ask_remote = !@status.local? && pagination_cursor.values.none? && !interactions.exists?
 
         rows = paginate_by_id(interactions.where.not(actor_id: hidden_ids).includes(:actor), limit_param(DEFAULT_ACCOUNTS_LIMIT))
         @pagination_ids = rows.map(&:id)
-        accounts = rows.map(&:actor)
-        accounts = fetch_remote_interaction_actors(@status, collection_type).reject { |actor| hidden_ids.include?(actor.id) } if ask_remote
 
-        render json: accounts.map { |account| serialized_account(account) }
+        render json: rows.map { |row| serialized_account(row.actor) }
       end
 
       def hidden_interaction_actor_ids
         current_user.blocks.pluck(:target_actor_id) + current_user.active_mutes.pluck(:target_actor_id) +
           current_user.blocked_by.pluck(:actor_id)
-      end
-
-      # リモート投稿のlikes/sharesコレクションからアクターを取得
-      def fetch_remote_interaction_actors(status, collection_type)
-        collection_url = "#{status.ap_id}/#{collection_type}"
-        collection_data = ActivityPubHttpClient.fetch_object(collection_url)
-        return [] unless collection_data
-
-        # コレクションの件数でカウンタを更新
-        update_counter_from_collection(status, collection_type, collection_data)
-
-        actor_uris = extract_collection_items(collection_data)
-        return [] if actor_uris.empty?
-
-        # 既知のアクターをDBから取得、なければフェッチ
-        actor_uris.take(limit_param(DEFAULT_ACCOUNTS_LIMIT)).filter_map do |uri|
-          Actor.find_by(ap_id: uri) || fetch_and_create_actor(uri)
-        end
-      rescue StandardError => e
-        Rails.logger.warn "Failed to fetch remote #{collection_type} for #{status.ap_id}: #{e.message}"
-        []
-      end
-
-      def update_counter_from_collection(status, collection_type, collection_data)
-        total = collection_data['totalItems']
-        return unless total.is_a?(Integer) && total >= 0
-
-        case collection_type
-        when 'likes'
-          status.update_column(:favourites_count, total)
-        when 'shares'
-          status.update_column(:reblogs_count, total)
-        end
-      end
-
-      def extract_collection_items(collection_data)
-        collection_data['orderedItems'] || collection_data['items'] || collection_data['first']&.then do |first|
-          first.is_a?(Hash) ? (first['orderedItems'] || first['items'] || []) : []
-        end || []
-      end
-
-      def fetch_and_create_actor(uri)
-        ActorFetcher.new.fetch_and_create(uri)
-      rescue StandardError
-        nil
       end
     end
   end

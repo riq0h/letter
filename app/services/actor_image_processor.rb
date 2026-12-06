@@ -11,6 +11,17 @@ class ActorImageProcessor
   AVATAR_THUMBNAIL_SIZE = 48
   # libvipsで読めなかったアバターを、そのまま使ってよい形式(スクリプトを含みえないラスタ画像)
   RASTER_IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp image/avif image/heic image/heif].freeze
+  # 元URLに届くかを確かめた結果を覚えておく時間。届かなかった結果は短くし、一時的な失敗から早く戻す
+  ACCESSIBLE_TTL = 24.hours
+  INACCESSIBLE_TTL = 2.hours
+  # 同じアクターについて、確認のジョブを重ねて積まない時間。確認の結果が消えたら次の確認を積めるよう、
+  # 結果を覚えておく時間の短いほうに合わせる
+  PREFETCH_DEDUP_TTL = INACCESSIBLE_TTL
+  # 届かなかった元URLの印を残す時間。確認の結果が消えた後も、次の確認が終わるまでは既定のアイコンを返す
+  UNREACHABLE_MARK_TTL = 7.days
+  # 表示をきっかけに積む確認ジョブの優先度。数の小さいほうが先に実行されるので、
+  # 受信や配送のジョブ(既定の0)を先に流す
+  PREFETCH_PRIORITY = 10
 
   def initialize(actor)
     @actor = actor
@@ -40,31 +51,25 @@ class ActorImageProcessor
     distribute_profile_update_after_image_change('header')
   end
 
+  # 表示に使うアバターのURL。相手のサーバへの確認はここでは行わない。
+  # 添付が無いときは元のURLを返し、元のURLに届かないと分かっているときだけ既定のアイコンを返す。
+  # 確認の結果が残っていなければ、確認をジョブ(PrefetchRemoteAvatarJob)に任せる。その間は、
+  # 前の確認で届かなかった元URLなら既定のアイコンを、まだ確かめていない元URLならそのURLを返す
   def avatar_url(skip_accessibility_check: false)
-    # アバターが添付されている場合はActiveStorageから取得（ローカル・外部問わず）
-    if actor.avatar.attached?
-      # Cloudflare R2のカスタムドメインを使用
-      if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
-        "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{actor.avatar.blob.key}"
-      else
-        Rails.application.routes.url_helpers.url_for(actor.avatar)
-      end
+    return attached_avatar_url if actor.avatar.attached?
+
+    remote_avatar_url = actor.extract_remote_image_url('icon')
+    return default_avatar_url if remote_avatar_url.blank?
+    return remote_avatar_url if skip_accessibility_check
+
+    case Rails.cache.read(accessibility_cache_key(remote_avatar_url))
+    when false
+      default_avatar_url
+    when nil
+      enqueue_avatar_prefetch
+      Rails.cache.exist?(unreachable_mark_key(remote_avatar_url)) ? default_avatar_url : remote_avatar_url
     else
-      # アバターが添付されていない場合はraw_dataから取得を試み、可用性をチェック
-      remote_avatar_url = actor.extract_remote_image_url('icon')
-      if remote_avatar_url.present?
-        # キャッシュされた可用性結果をチェック
-        if skip_accessibility_check || remote_image_accessible_cached?(remote_avatar_url)
-          remote_avatar_url
-        else
-          # 到達不可（多くはリモートがアバターを差し替えてURLが陳腐化した404）。
-          # アクターを再取得してraw_data/アバターを更新するジョブを投入し、自己修復させる
-          enqueue_avatar_refresh
-          default_avatar_url
-        end
-      else
-        default_avatar_url
-      end
+      remote_avatar_url
     end
   rescue StandardError
     default_avatar_url
@@ -87,19 +92,34 @@ class ActorImageProcessor
     nil
   end
 
-  # 受信時の先回り: アバター未取り込みのリモートアクターから投稿が届いたら、
-  # ジョブ内で元URLの到達確認(avatar_url)を済ませる。元URLが陳腐化していれば
-  # そこで再取得ジョブが走るため、ユーザが初めて表示する時点で正しいアバターが揃う
-  # (表示時にしか確認しないと、初回表示だけ必ずフォールバックになっていた)。
-  # 確認はアクターごとに24時間に1回。
+  # アバター未取り込みのリモートアクターについて、元URLに届くかの確認をジョブに任せる
+  # (投稿を受信したときと、まだ確かめていないアバターを表示したときに呼ぶ)。
+  # 確認の結果が残っている間は積まない。同じアクターについて積むのは PREFETCH_DEDUP_TTL に1回
   def enqueue_avatar_prefetch
     return if actor.local? || !actor.persisted? || actor.avatar.attached?
-    return if actor.extract_remote_image_url('icon').blank?
-    return unless Rails.cache.write("avatar_prefetch:#{actor.id}", true, expires_in: 24.hours, unless_exist: true)
 
-    PrefetchRemoteAvatarJob.perform_later(actor.id)
+    remote_avatar_url = actor.extract_remote_image_url('icon')
+    return if remote_avatar_url.blank?
+    return unless Rails.cache.read(accessibility_cache_key(remote_avatar_url)).nil?
+    return unless Rails.cache.write("avatar_prefetch:#{actor.id}", true, expires_in: PREFETCH_DEDUP_TTL, unless_exist: true)
+
+    PrefetchRemoteAvatarJob.set(priority: PREFETCH_PRIORITY).perform_later(actor.id)
   rescue StandardError => e
     Rails.logger.debug { "Avatar prefetch enqueue skipped for actor #{actor.id}: #{e.message}" }
+  end
+
+  # 元URLに届くかを確かめて結果を覚える(ジョブから呼ぶ)。届かなければ(多くは相手がアバターを
+  # 差し替えてURLが古くなった404)、アクターを取得し直すジョブを積み、新しいアバターを取り込ませる
+  def check_remote_avatar
+    return if actor.local? || actor.avatar.attached?
+
+    remote_avatar_url = actor.extract_remote_image_url('icon')
+    return if remote_avatar_url.blank?
+
+    accessible = remote_image_accessible_cached?(remote_avatar_url)
+    mark_unreachable(remote_avatar_url, !accessible)
+    enqueue_avatar_refresh unless accessible
+    accessible
   end
 
   private
@@ -108,6 +128,32 @@ class ActorImageProcessor
 
   def default_avatar_url
     "#{Rails.application.config.activitypub.base_url}/icon.png"
+  end
+
+  def attached_avatar_url
+    # Cloudflare R2のカスタムドメインを使用
+    if ENV['S3_ENABLED'] == 'true' && ENV['S3_ALIAS_HOST'].present?
+      "https://#{ENV.fetch('S3_ALIAS_HOST', nil)}/#{actor.avatar.blob.key}"
+    else
+      Rails.application.routes.url_helpers.url_for(actor.avatar)
+    end
+  end
+
+  def accessibility_cache_key(url)
+    "avatar_accessibility:#{Digest::SHA256.hexdigest(url)}"
+  end
+
+  def unreachable_mark_key(url)
+    "avatar_unreachable:#{Digest::SHA256.hexdigest(url)}"
+  end
+
+  # 届かなかった元URLに印を付け、届いたら消す
+  def mark_unreachable(url, unreachable)
+    if unreachable
+      Rails.cache.write(unreachable_mark_key(url), true, expires_in: UNREACHABLE_MARK_TTL)
+    else
+      Rails.cache.delete(unreachable_mark_key(url))
+    end
   end
 
   # リモートアバターが到達不可のとき、アクター再取得ジョブを投入する。
@@ -184,16 +230,15 @@ class ActorImageProcessor
   def remote_image_accessible_cached?(url)
     return false if url.blank?
 
-    cache_key = "avatar_accessibility:#{Digest::SHA256.hexdigest(url)}"
+    cache_key = accessibility_cache_key(url)
 
-    # キャッシュから結果を取得（24時間キャッシュ）
     cached_result = Rails.cache.read(cache_key)
     return cached_result unless cached_result.nil?
 
     # キャッシュされていない場合は実際にチェックしてキャッシュ。
     # 成功は長め・失敗は短め。一過性の失敗から早く回復させつつ、死活ホストへのHEAD多発も避ける。
     accessible = remote_image_accessible?(url)
-    ttl = accessible ? 24.hours : 2.hours
+    ttl = accessible ? ACCESSIBLE_TTL : INACCESSIBLE_TTL
     Rails.cache.write(cache_key, accessible, expires_in: ttl)
     accessible
   end

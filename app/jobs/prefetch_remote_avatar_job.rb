@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-# アバター未取り込みのリモートアクターについて、元URLの到達確認を先回りで行うジョブ。
-# 到達不可ならActorImageProcessor#avatar_urlが再取得ジョブ(RefreshRemoteActorJob)を投入する。
-# 受信時にActorImageProcessor#enqueue_avatar_prefetchから24hに1回だけ投入される。
+# アバター未取り込みのリモートアクターについて、元URLに届くかを確かめるジョブ。
+# 届かなければ、ActorImageProcessor#check_remote_avatar がアクターを取得し直すジョブ(RefreshRemoteActorJob)を積む。
+# 投稿を受信したときと、まだ確かめていないアバターを表示したときに、
+# ActorImageProcessor#enqueue_avatar_prefetch から積まれる
 class PrefetchRemoteAvatarJob < ApplicationJob
   queue_as :media
 
@@ -10,6 +11,6 @@ class PrefetchRemoteAvatarJob < ApplicationJob
     actor = Actor.find_by(id: actor_id, local: false)
     return if actor.nil? || actor.avatar.attached?
 
-    actor.avatar_url
+    ActorImageProcessor.new(actor).check_remote_avatar
   end
 end

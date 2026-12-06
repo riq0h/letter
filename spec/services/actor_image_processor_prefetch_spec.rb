@@ -19,7 +19,7 @@ RSpec.describe ActorImageProcessor do
       expect { processor.enqueue_avatar_prefetch }.to have_enqueued_job(PrefetchRemoteAvatarJob).with(actor.id)
     end
 
-    it 'only enqueues once within 24 hours' do
+    it 'only enqueues once while the check is pending' do
       allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
 
       processor.enqueue_avatar_prefetch

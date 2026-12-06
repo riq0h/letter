@@ -18,13 +18,6 @@ class FeaturedCollectionFetcher
     @resolver = Search::RemoteResolverService.new
   end
 
-  # 前回の取得から間が空いていれば、その場で取り直す
-  def sync_if_stale(actor)
-    return nil unless claim_refresh(actor)
-
-    sync(actor)
-  end
-
   # 前回の取得から間が空いていれば、ジョブで取り直す
   def sync_later_if_stale(actor)
     return nil unless claim_refresh(actor)

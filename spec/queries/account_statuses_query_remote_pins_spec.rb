@@ -38,34 +38,36 @@ RSpec.describe AccountStatusesQuery do
     allow(ActivityPubHttpClient).to receive_messages(fetch_object: nil, fetch_verified: nil)
   end
 
-  # 記録が無いときは、このリクエストの中で取り直す
+  # 記録が無いときも、このリクエストの中では取りに行かず、ジョブに任せる
   context 'when the account has no pin records' do
-    it 'fetches the pins in the same request on the first view' do
+    it 'shows no pins on the first view and fetches them in a job' do
       own = stored_note(1)
       serve_collection(own.ap_id)
 
-      expect { expect(view_pins).to eq([own.ap_id]) }.not_to have_enqueued_job(UpdatePinPostsJob)
+      expect { expect(view_pins).to be_empty }.to have_enqueued_job(UpdatePinPostsJob).with(account.id)
+      expect(ActivityPubHttpClient).not_to have_received(:fetch_object)
+
+      UpdatePinPostsJob.perform_now(account.id)
+      expect(view_pins).to eq([own.ap_id])
     end
 
-    it 'fetches a collection without pins once a day, not on every view' do
+    it 'queues the job for a collection without pins once a day, not on every view' do
       serve_collection
 
-      2.times { expect(view_pins).to be_empty }
-      expect(ActivityPubHttpClient).to have_received(:fetch_object).with(featured_url).once
+      expect { 2.times { expect(view_pins).to be_empty } }.to have_enqueued_job(UpdatePinPostsJob).once
+      UpdatePinPostsJob.perform_now(account.id)
 
-      travel(25.hours) { view_pins }
-      expect(ActivityPubHttpClient).to have_received(:fetch_object).with(featured_url).twice
+      expect { view_pins }.not_to have_enqueued_job(UpdatePinPostsJob)
+      travel(25.hours) { expect { view_pins }.to have_enqueued_job(UpdatePinPostsJob).once }
     end
 
     it 'retries a failed fetch after an hour, not on every view' do
       failed_at = Time.current
-      expect(view_pins).to be_empty
+      view_pins
+      UpdatePinPostsJob.perform_now(account.id)
 
-      travel_to(failed_at + 59.minutes) { view_pins }
-      expect(ActivityPubHttpClient).to have_received(:fetch_object).with(featured_url).once
-
-      travel_to(failed_at + 61.minutes) { view_pins }
-      expect(ActivityPubHttpClient).to have_received(:fetch_object).with(featured_url).twice
+      travel_to(failed_at + 59.minutes) { expect { view_pins }.not_to have_enqueued_job(UpdatePinPostsJob) }
+      travel_to(failed_at + 61.minutes) { expect { view_pins }.to have_enqueued_job(UpdatePinPostsJob).once }
     end
   end
 

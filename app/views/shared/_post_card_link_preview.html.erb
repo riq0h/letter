@@ -10,7 +10,7 @@
 %>
 
 <% if preview_url.present? %>
-  <% link_preview = LinkPreview.fetch_or_create(preview_url) %>
+  <% link_preview = LinkPreview.for_display(preview_url) %>
   <% if link_preview&.title.present? %>
     <div class="mt-3 border border-gray-200 overflow-hidden">
       <a href="<%= link_preview.url %>" target="_blank" rel="noopener noreferrer" class="block hover:bg-gray-50 transition-colors">

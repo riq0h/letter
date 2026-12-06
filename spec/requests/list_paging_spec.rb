@@ -151,33 +151,32 @@ RSpec.describe 'List paging', type: :request do
       expect(response_ids).to eq(account_ids([people[2]]))
     end
 
+    # 他サーバの投稿でも、こちらに記録のある分だけを返す。相手のサーバへは取りに行かない
     context 'with a status from another server' do
-      let(:status) { create(:activity_pub_object, :note, :remote, actor: create(:actor, :remote)) }
+      let(:status) { create(:activity_pub_object, :note, :remote, actor: create(:actor, :remote), favourites_count: 7) }
       let(:likes) { { 'totalItems' => 2, 'orderedItems' => people.first(2).map(&:ap_id) } }
 
       before { allow(ActivityPubHttpClient).to receive(:fetch_object).and_return(likes) }
 
-      it 'does not ask the other server when the only known favourite is from a blocked account' do
+      it 'returns the favourites known to this server without asking the other server' do
         create(:favourite, actor: people[0], object: status)
-        create(:block, actor: user, target_actor: people[0])
 
+        get "/api/v1/statuses/#{status.id}/favourited_by", headers: auth
+
+        expect(response_ids).to eq(account_ids([people[0]]))
+        expect(ActivityPubHttpClient).not_to have_received(:fetch_object)
+      end
+
+      it 'returns an empty list and keeps the count when no favourite is known' do
         get "/api/v1/statuses/#{status.id}/favourited_by", headers: auth
 
         expect(response_ids).to eq([])
         expect(ActivityPubHttpClient).not_to have_received(:fetch_object)
+        expect(status.reload.favourites_count).to eq(7)
       end
 
-      it 'leaves the blocked accounts out of the list read from the other server' do
-        create(:block, actor: user, target_actor: people[0])
-
-        get "/api/v1/statuses/#{status.id}/favourited_by", headers: auth
-
-        expect(ActivityPubHttpClient).to have_received(:fetch_object).with("#{status.ap_id}/likes")
-        expect(response_ids).to eq(account_ids([people[1]]))
-      end
-
-      it 'does not ask the other server on a later page' do
-        get "/api/v1/statuses/#{status.id}/favourited_by", params: { max_id: 1 }, headers: auth
+      it 'returns an empty list of boosts without asking the other server' do
+        get "/api/v1/statuses/#{status.id}/reblogged_by", headers: auth
 
         expect(response_ids).to eq([])
         expect(ActivityPubHttpClient).not_to have_received(:fetch_object)

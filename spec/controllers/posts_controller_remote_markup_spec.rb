@@ -12,7 +12,7 @@ RSpec.describe PostsController, type: :controller do
     ['x>https://a.example/onmouseover=alert(1)//', '> @mallory@host.example', '> #tag']
   end
 
-  before { allow(LinkPreview).to receive(:fetch_or_create) }
+  before { allow(LinkPreview).to receive(:for_display) }
 
   def reply_from(display_name:, content:)
     replier = create(:actor, :remote, username: 'mallory', display_name: display_name)
