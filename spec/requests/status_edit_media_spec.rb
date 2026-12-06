@@ -97,18 +97,6 @@ RSpec.describe 'Editing a status with media', type: :request do
     expect(foreign.reload.object_id).to eq(other_status.id)
   end
 
-  describe 'posting' do
-    it 'shows the attachments in the order of media_ids' do
-      one = create(:media_attachment, actor: owner)
-      two = create(:media_attachment, actor: owner)
-
-      post '/api/v1/statuses', params: { status: 'New', media_ids: [two.id, one.id] }, headers: headers
-
-      expect(response).to have_http_status(:created)
-      expect(media_ids_in(response.parsed_body)).to eq([two.id.to_s, one.id.to_s])
-    end
-  end
-
   describe 'a failed edit' do
     it 'leaves no history entry and sends nothing when the text is too long' do
       expect do

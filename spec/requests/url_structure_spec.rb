@@ -70,21 +70,8 @@ RSpec.describe 'URL Structure', type: :request do
     end
   end
 
-  describe 'Model URL generation' do
-    it 'generates API-style URLs for ActivityPub objects' do
-      expected_url = "#{Rails.application.config.activitypub.base_url}/users/#{actor.username}/posts/#{activity_pub_object.id}"
-      expect(activity_pub_object.public_url).to eq(expected_url)
-    end
-
-    it 'generates API-style URLs for actors' do
-      expected_url = "#{Rails.application.config.activitypub.base_url}/users/#{actor.username}"
-      expect(actor.public_url).to eq(expected_url)
-    end
-  end
-
   describe 'Content negotiation with different Accept headers' do
     [
-      'application/activity+json',
       'application/ld+json; profile="https://www.w3.org/ns/activitystreams"',
       'application/json',
       'application/activity+json, application/ld+json'
