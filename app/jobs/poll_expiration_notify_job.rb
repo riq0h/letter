@@ -2,7 +2,6 @@
 
 class PollExpirationNotifyJob < ApplicationJob
   queue_as :default
-  discard_on ActiveRecord::RecordNotFound
 
   def perform(poll_id)
     @poll = Poll.find(poll_id)

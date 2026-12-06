@@ -8,7 +8,6 @@
 # 決まった操作を行わせ、その結果だけを読む
 
 require 'English'
-require 'date'
 require 'fileutils'
 require 'json'
 require 'net/http'
@@ -30,9 +29,8 @@ MENU_ACTIONS = {
   'd' => :create_oauth_token,
   'e' => :show_status,
   'f' => :generate_vapid_keys,
-  'g' => :migrate_to_r2,
-  'h' => :manage_remote_image_cache,
-  'i' => :process_follow_csv
+  'g' => :manage_remote_image_cache,
+  'h' => :process_follow_csv
 }.freeze
 
 VAPID_PROBLEMS = {
@@ -87,11 +85,10 @@ def show_menu
   puts 'システム管理:'
   puts '  e) 状態の確認'
   puts '  f) VAPIDキー生成'
-  puts '  g) ローカルの画像をR2に移行する'
-  puts '  h) リモート画像キャッシュ管理'
+  puts '  g) リモート画像キャッシュ管理'
   puts ''
   puts 'データ管理:'
-  puts '  i) CSVファイルからフォロー'
+  puts '  h) CSVファイルからフォロー'
   puts ''
   puts '  x) 終了'
   puts ''
@@ -690,126 +687,7 @@ def generate_vapid_keys
   print_success 'VAPIDキーの生成が完了しました！'
 end
 
-# g. ローカルの画像をR2に移行する(Cloudflare R2 移行)
-def migrate_to_r2
-  puts ''
-  print_header 'Cloudflare R2 移行'
-  puts ''
-
-  env_vars = load_env_vars
-
-  # R2が有効かチェック
-  unless env_vars['S3_ENABLED'] == 'true'
-    print_error 'Cloudflare R2が無効になっています'
-    print_info '移行を実行するには、.envファイルでS3_ENABLED=trueに設定してください'
-    return
-  end
-
-  # 必要なR2設定をチェック
-  missing_config = []
-  %w[S3_ENDPOINT S3_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY].each do |key|
-    missing_config << key if env_vars[key].nil? || env_vars[key].empty?
-  end
-
-  if missing_config.any?
-    print_error "以下の設定が不足しています: #{missing_config.join(', ')}"
-    print_info '設定を確認してから再度実行してください'
-    return
-  end
-
-  print_success 'Cloudflare R2設定確認完了'
-  puts ''
-  print_info "エンドポイント: #{env_vars['S3_ENDPOINT']}"
-  print_info "バケット: #{env_vars['S3_BUCKET']}"
-  puts ''
-
-  # 移行統計を取得
-  print_info '現在のファイル状況を確認中...'
-
-  stats_code = <<~RUBY
-    total_local = ActiveStorage::Blob.where(service_name: ['local', nil]).count
-    total_r2 = ActiveStorage::Blob.where(service_name: 'cloudflare_r2').count
-
-    puts "total_local|\#{total_local}"
-    puts "total_r2|\#{total_r2}"
-  RUBY
-
-  result = run_rails_command(stats_code)
-
-  local_total = result.lines.find { |l| l.start_with?('total_local|') }&.split('|', 2)&.last&.strip.to_i
-  r2_total = result.lines.find { |l| l.start_with?('total_r2|') }&.split('|', 2)&.last&.strip.to_i
-
-  puts ''
-  print_info 'ファイル状況:'
-  puts "  ローカル合計: #{local_total}"
-  puts "  R2合計: #{r2_total}"
-  puts ''
-
-  if local_total.zero?
-    print_success '移行対象のローカルファイルはありません'
-    return
-  end
-
-  # 移行を確認
-  print 'これらのファイルをCloudflare R2に移行しますか？ (y/N): '
-  confirmation = gets.chomp
-
-  return unless confirmation.downcase == 'y'
-
-  puts ''
-  print 'バッチサイズを入力してください (10-200, デフォルト: 50): '
-  batch_size = gets.chomp
-  batch_size = batch_size.empty? ? 50 : batch_size.to_i
-
-  if batch_size < 10 || batch_size > 200
-    print_error 'バッチサイズは10から200の間で指定してください'
-    return
-  end
-
-  puts ''
-  print_info "バッチサイズ: #{batch_size} でR2への移行を開始します..."
-
-  # 移行を実行
-  migration_code = <<~RUBY
-    begin
-      MigrateToR2Job.perform_now(batch_size: #{batch_size})
-      puts 'success|移行が正常に完了しました'
-    rescue => e
-      puts "error|移行に失敗しました: \#{e.message}"
-    end
-  RUBY
-
-  migration_result = run_rails_command(migration_code)
-  status_line = migration_result.lines.find { |l| l.include?('|') }
-
-  if status_line
-    status, message = status_line.strip.split('|', 2)
-
-    puts ''
-    if status == 'success'
-      print_success message
-
-      # 最終統計を取得
-      final_result = run_rails_command(stats_code)
-      final_local = final_result.lines.find { |l| l.start_with?('total_local|') }&.split('|', 2)&.last&.strip.to_i
-      final_r2 = final_result.lines.find { |l| l.start_with?('total_r2|') }&.split('|', 2)&.last&.strip.to_i
-
-      puts ''
-      print_info '移行後の状況:'
-      puts "  ローカル: #{final_local}"
-      puts "  R2: #{final_r2}"
-    else
-      print_error message
-    end
-  else
-    print_error '移行結果の解析に失敗しました'
-  end
-
-  puts ''
-  print_header 'Cloudflare R2 移行完了'
-end
-
-# h. リモート画像キャッシュ管理
+# g. リモート画像キャッシュ管理
 def manage_remote_image_cache
   puts ''
   print_header 'リモート画像キャッシュ管理'
@@ -861,162 +739,23 @@ def manage_remote_image_cache
   puts ''
 
   puts '選択してください:'
-  puts '1) 最近のリモート画像をキャッシュ (バッチ処理)'
-  puts '2) 特定期間の画像をキャッシュ'
-  puts '3) キャッシュクリーンアップを実行'
-  puts '4) キャッシュ統計の詳細表示'
-  puts '5) 戻る'
+  puts '1) キャッシュクリーンアップを実行'
+  puts '2) キャッシュ統計の詳細表示'
+  puts '3) 戻る'
   puts ''
 
-  choice = safe_gets('選択 (1-5): ')
+  choice = safe_gets('選択 (1-3): ')
 
   case choice
   when '1'
-    batch_cache_recent_images
-  when '2'
-    batch_cache_period_images
-  when '3'
     run_cache_cleanup
-  when '4'
+  when '2'
     show_cache_details
-  when '5'
+  when '3'
     nil
   else
     print_error '無効な選択です'
   end
-end
-
-def batch_cache_recent_images
-  puts ''
-  print_info '最近のリモート画像をキャッシュします'
-
-  days = safe_gets('過去何日分をキャッシュしますか？ (デフォルト: 7): ')
-  days = days.empty? ? 7 : days.to_i
-
-  batch_size = safe_gets('バッチサイズ (10-100, デフォルト: 50): ')
-  batch_size = batch_size.empty? ? 50 : batch_size.to_i
-
-  if batch_size < 10 || batch_size > 100
-    print_error 'バッチサイズは10から100の間で指定してください'
-    return
-  end
-
-  puts ''
-  print_info "#{days}日以内のリモート画像を#{batch_size}件ずつキャッシュします..."
-
-  cache_code = <<~RUBY
-    require 'time'
-
-    target_date = #{days}.days.ago
-
-    # キャッシュ対象の画像を検索
-    images_to_cache = MediaAttachment.joins(:actor)
-                                    .where(actors: { local: false })
-                                    .where.not(remote_url: nil)
-                                    .where('media_attachments.created_at >= ?', target_date)
-                                    .where.not(id: MediaAttachment.joins('INNER JOIN active_storage_attachments asa ON asa.record_id = media_attachments.id').select(:id))
-
-    total_count = images_to_cache.count
-    puts "対象画像: \#{total_count}件"
-
-    if total_count == 0
-      puts "キャッシュ対象の画像がありません"
-      exit
-    end
-
-    cached_count = 0
-    failed_count = 0
-
-    images_to_cache.find_each(batch_size: #{batch_size}) do |media|
-      begin
-        RemoteImageCacheJob.perform_later(media.id)
-        cached_count += 1
-    #{'    '}
-        if cached_count % 10 == 0
-          puts "進捗: \#{cached_count}/\#{total_count} 件をキューに追加"
-        end
-      rescue => e
-        failed_count += 1
-        puts "エラー: Media \#{media.id} - \#{e.message}"
-      end
-    end
-
-    puts "success|\#{cached_count}件のキャッシュジョブをキューに追加しました"
-    puts "failed|\#{failed_count}"
-  RUBY
-
-  result = run_rails_command(cache_code)
-  puts result
-
-  status_line = result.lines.find { |l| l.start_with?('success|') }
-  if status_line
-    message = status_line.split('|', 2).last.strip
-    print_success message
-    print_info 'バックグラウンドでキャッシュ処理が実行されます'
-  else
-    print_error 'キャッシュジョブの開始に失敗しました'
-  end
-end
-
-def batch_cache_period_images
-  puts ''
-  print_info '特定期間のリモート画像をキャッシュします'
-
-  start_date = safe_gets('開始日 (YYYY-MM-DD): ')
-  end_date = safe_gets('終了日 (YYYY-MM-DD, 省略時は今日): ')
-
-  begin
-    start_date = Date.parse(start_date)
-    end_date = end_date.empty? ? nil : Date.parse(end_date)
-  rescue ArgumentError
-    print_error '無効な日付形式です'
-    return
-  end
-  # 終了日を省略したときの今日は、Rails の中で、サーバのタイムゾーン(config.time_zone)で決める。
-  # このプロセスは Rails を読み込まないので、ここで決めるとコンテナの時計(既定は UTC)の日付になる
-  end_date_code = end_date ? "Date.parse('#{end_date}')" : 'Date.current'
-
-  batch_size = safe_gets('バッチサイズ (10-100, デフォルト: 50): ')
-  batch_size = batch_size.empty? ? 50 : batch_size.to_i
-
-  puts ''
-  print_info "#{start_date} から #{end_date || '今日'} までのリモート画像をキャッシュします..."
-
-  # 同様のキャッシュ処理（日付範囲指定版）
-  cache_code = <<~RUBY
-    start_date = Date.parse('#{start_date}')
-    end_date = #{end_date_code}
-
-    images_to_cache = MediaAttachment.joins(:actor)
-                                    .where(actors: { local: false })
-                                    .where.not(remote_url: nil)
-                                    .where('media_attachments.created_at >= ? AND media_attachments.created_at <= ?', start_date, end_date.end_of_day)
-                                    .where.not(id: MediaAttachment.joins('INNER JOIN active_storage_attachments asa ON asa.record_id = media_attachments.id').select(:id))
-
-    total_count = images_to_cache.count
-    puts "対象画像: \#{total_count}件"
-
-    cached_count = 0
-    images_to_cache.find_each(batch_size: #{batch_size}) do |media|
-      RemoteImageCacheJob.perform_later(media.id)
-      cached_count += 1
-    #{'  '}
-      if cached_count % 10 == 0
-        puts "進捗: \#{cached_count}/\#{total_count} 件をキューに追加"
-      end
-    end
-
-    puts "success|\#{cached_count}件のキャッシュジョブをキューに追加しました"
-  RUBY
-
-  result = run_rails_command(cache_code)
-  puts result
-
-  status_line = result.lines.find { |l| l.start_with?('success|') }
-  return unless status_line
-
-  message = status_line.split('|', 2).last.strip
-  print_success message
 end
 
 def run_cache_cleanup
@@ -1101,7 +840,7 @@ def show_cache_details
   puts result
 end
 
-# i. CSVファイルからフォロー。Mastodon の「フォロー」の書き出し(following_accounts.csv)を読み、
+# h. CSVファイルからフォロー。Mastodon の「フォロー」の書き出し(following_accounts.csv)を読み、
 # このサーバのアカウントでフォローする(lib/letter_manager/follow_import.rb)
 def process_follow_csv
   puts ''
@@ -1203,7 +942,7 @@ def main_loop
       show_logo
       show_menu
 
-      choice = safe_gets('選択してください (a-i, x): ')
+      choice = safe_gets('選択してください (a-h, x): ')
 
       # 入力が中断された場合の処理
       if choice.nil?
@@ -1221,7 +960,7 @@ def main_loop
       action = MENU_ACTIONS[choice]
       unless action
         puts ''
-        print_error '無効な選択です。a-i, xを入力してください。'
+        print_error '無効な選択です。a-h, xを入力してください。'
         puts ''
         countdown_return(2)
         next

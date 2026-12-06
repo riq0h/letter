@@ -19,7 +19,7 @@ RSpec.describe 'bin/letter_manager.rb in plain Ruby' do # rubocop:disable RSpec/
         def safe_gets(_prompt = '') = ANSWERS.shift
         def run_rails_command(code)
           puts code
-          'success|0件のキャッシュジョブをキューに追加しました'
+          'success|キャッシュクリーンアップを積みました'
         end
         #{action}
       RUBY
@@ -29,13 +29,12 @@ RSpec.describe 'bin/letter_manager.rb in plain Ruby' do # rubocop:disable RSpec/
     end
   end
 
-  it 'caches the remote images of a period up to today when the end date is left out' do
-    output, status = run_in_plain_ruby(:batch_cache_period_images, ['2026-11-01', '', ''])
+  it 'queues the cache cleanup from the remote image cache menu' do
+    output, status = run_in_plain_ruby(:run_cache_cleanup, ['y'])
 
     expect(status).to be_success, output
-    expect(output).to include('2026-11-01 から 今日 までのリモート画像をキャッシュします')
-    # 今日は Rails の中で、サーバのタイムゾーンで決める
-    expect(output).to include('end_date = Date.current')
+    expect(output).to include('CacheCleanupJob.perform_later')
+    expect(output).to include('キャッシュクリーンアップを積みました')
   end
 
   it 'prints a new VAPID key pair' do

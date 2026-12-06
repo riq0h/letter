@@ -37,33 +37,22 @@ Rails.application.configure do
   # アップロードファイルを保存 - S3_ENABLED=trueの場合はCloudflare R2、そうでなければローカルストレージ
   config.active_storage.service = ENV['S3_ENABLED'] == 'true' ? :cloudflare_r2 : :local
 
-  # Don't care if the mailer can't send.
-  config.action_mailer.raise_delivery_errors = false
-
-  # Make template changes take effect immediately.
-  config.action_mailer.perform_caching = false
-
-  # メーラーテンプレートで生成されるリンクで使用するドメインを設定
+  # 生成するURLのドメインを設定
   # 注意: ActivityPub設定はinitializersで設定されるため、ENVフォールバックを使用
   domain = ENV.fetch('ACTIVITYPUB_DOMAIN', 'localhost:3000')
   protocol = ENV.fetch('ACTIVITYPUB_PROTOCOL', 'https')
   host, port = domain.split(':')
   
-  # Action MailerとActive Storageの両方のURLオプションを設定
+  # Active StorageのURLオプションを設定
   url_options = if port && port != '80' && port != '443'
     { host: host, port: port.to_i }
   else
     { host: domain }
   end
   
-  config.action_mailer.default_url_options = url_options
-  
   # URL生成用のActive Storageホストを設定
   Rails.application.routes.default_url_options = url_options.merge(protocol: protocol)
   
-  # インスタンスのローカルドメイン設定
-  config.x.local_domain = domain
-
   # Print deprecation notices to the Rails logger.
   config.active_support.deprecation = :log
 

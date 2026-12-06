@@ -48,23 +48,7 @@ Rails.application.configure do
   # このサーバのアカウントの上限(1人で使うサーバ。Actor の local_actor_limit と同じ)
   config.activitypub.max_accounts = 1
 
-  # メディア制限
-  config.activitypub.max_image_size = 50.megabytes
-  config.activitypub.max_video_size = 500.megabytes
-  config.activitypub.max_audio_size = 250.megabytes
-  config.activitypub.max_document_size = 100.megabytes
-
-  # フェデレーション設定
-  config.activitypub.federation_enabled = ENV.fetch('FEDERATION_ENABLED', 'true') == 'true'
-  config.activitypub.http_timeout = 10.seconds
-  config.activitypub.max_redirects = 3
-
-  # セキュリティ設定
-  config.activitypub.require_http_signatures = Rails.env.production?
-  config.activitypub.signature_algorithm = 'rsa-sha256'
-
   # インスタンス情報
-  config.application_name = 'letter'
   config.instance_name = 'letter'
   config.instance_description = 'General Letter Publication System based on ActivityPub'
   # 連絡先が無ければ空にする(instance API・NodeInfo に、届かないアドレスを載せない)
@@ -75,9 +59,6 @@ Rails.application.configure do
   # UI設定
   config.activitypub.default_locale = 'ja'
   config.activitypub.supported_locales = %w[ja en]
-
-  # ログ設定
-  config.activitypub.log_level = Rails.env.production? ? :info : :debug
 end
 
 # バリデーション

@@ -116,7 +116,6 @@ RSpec/IndexedLet:
 
 Rails/ResponseParsedBody:
   Exclude:
-    - 'spec/controllers/api/v1/streaming_controller_spec.rb'
     - 'spec/controllers/posts_controller_remote_markup_spec.rb'
     - 'spec/controllers/posts_controller_spec.rb'
     - 'spec/controllers/profiles_controller_spec.rb'
@@ -146,17 +145,11 @@ RSpec/AnyInstance:
 RSpec/MultipleMemoizedHelpers:
   Max: 10
 
-RSpec/VerifiedDoubles:
-  Exclude:
-    - 'spec/deliveries/streaming_delivery_spec.rb'
-
 Naming/PredicatePrefix:
   Exclude:
     - 'app/controllers/api/base_controller.rb'
     - 'app/models/activity_pub_object.rb'
     - 'app/models/media_attachment.rb'
-    - 'app/services/follow_service.rb'
-    - 'app/services/web_push_notification_service.rb'
     - 'app/deliveries/web_push_delivery.rb'
     - 'app/models/instance_config.rb'
     - 'app/services/relay_follow_service.rb'
@@ -166,8 +159,6 @@ Naming/PredicateMethod:
     - 'app/controllers/api/base_controller.rb'
     - 'app/models/activity_pub_object.rb'
     - 'app/models/media_attachment.rb'
-    - 'app/services/follow_service.rb'
-    - 'app/services/web_push_notification_service.rb'
     - 'app/deliveries/web_push_delivery.rb'
     - 'app/models/instance_config.rb'
     - 'app/services/relay_follow_service.rb'
@@ -177,7 +168,6 @@ Naming/PredicateMethod:
 Layout/IndentationWidth:
   Exclude:
     - 'app/controllers/concerns/status_serialization_helper.rb'
-    - 'app/jobs/migrate_to_r2_job.rb'
     - 'app/services/home_feed_manager.rb'
 
 Layout/MultilineMethodCallIndentation:
@@ -190,7 +180,6 @@ RSpec/MatchWithSimpleRegex:
 
 Rails/StrongParametersExpect:
   Exclude:
-    - 'app/controllers/admin/custom_emojis_controller.rb'
     - 'app/controllers/api/v1/accounts_controller.rb'
     - 'app/controllers/api/v1/admin/accounts_controller.rb'
     - 'app/controllers/api/v1/featured_tags_controller.rb'

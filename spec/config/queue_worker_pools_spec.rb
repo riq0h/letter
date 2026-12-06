@@ -14,11 +14,8 @@ RSpec.describe 'config/queue.yml' do # rubocop:disable RSpec/DescribeClass
     ActiveJob::Base.descendants - [ApplicationJob]
   end
 
-  # キュー名をブロックで決めるジョブ(Active Storage など)もあるので、インスタンスから読む。
-  # メールのジョブは、メーラーの設定(deliver_later_queue_name。無ければ既定のキュー)で決まる
+  # キュー名をブロックで決めるジョブ(Active Storage など)もあるので、インスタンスから読む
   def queue_of(job_class)
-    return (ActionMailer::Base.deliver_later_queue_name || 'default').to_s if job_class <= ActionMailer::MailDeliveryJob
-
     job_class.new.queue_name.to_s
   end
 
@@ -57,7 +54,7 @@ RSpec.describe 'config/queue.yml' do # rubocop:disable RSpec/DescribeClass
     fetch_jobs = [RemoteMediaDownloadJob, GenerateVideoThumbnailJob, AttachRemoteActorImagesJob, PrefetchRemoteAvatarJob,
                   CacheRemoteEmojiJob, FetchLinkPreviewJob, FetchQuotedObjectJob, ResolveMentionJob, FetchPinnedStatusJob,
                   FetchRemoteActorCountsJob, RefreshRemoteActorJob, BackfillRepliesJob, RemoteEmojiDiscoveryJob,
-                  CacheCleanupJob, MigrateToR2Job]
+                  CacheCleanupJob]
 
     expect(delivery_pool).to include(queue_of(SendAcceptJob), queue_of(SendProfileUpdateJob))
     fetch_jobs.each do |job_class|
