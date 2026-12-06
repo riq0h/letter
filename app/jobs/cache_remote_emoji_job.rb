@@ -4,7 +4,7 @@
 # 直リンクを廃し、リモートCDNのホットリンク保護(Referer拒否)で画像が壊れる問題を回避する。
 # CustomEmoji#url から死活バックオフ付き(12h)で投入される。
 class CacheRemoteEmojiJob < ApplicationJob
-  queue_as :default
+  queue_as :media
 
   # 画像が消えた(=相手サーバで絵文字が差し替えられた)とみなすHTTPステータス
   GONE_PATTERN = /HTTP (404|410)\b/

@@ -5,7 +5,7 @@
 # プロフィールを開いたときに積む。相手のサーバへ3回取りに行くので、受信や表示の処理とは別に動かす。
 # 取得の失敗は RemoteActorCountsFetcher が受け止めて数を据え置くので、再試行はしない
 class FetchRemoteActorCountsJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
   limits_concurrency to: 1, key: ->(actor_id) { actor_id }, duration: 1.hour
 
   def perform(actor_id)

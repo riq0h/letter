@@ -4,7 +4,7 @@
 # 受信の処理の中で相手のサーバへ取りに行くと、その間受信のスレッドが塞がるので、ジョブで行う。
 # 本人の投稿か(DMでないか)は、取得した文書で確かめる(FeaturedCollectionFetcher#add_pin)
 class FetchPinnedStatusJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
 
   def perform(actor_id, uri)
     actor = Actor.find_by(id: actor_id)

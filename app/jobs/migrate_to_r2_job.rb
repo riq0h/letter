@@ -2,7 +2,7 @@
 
 # 既存のActive Storageファイルを Cloudflare R2 に移行するジョブ
 class MigrateToR2Job < ApplicationJob
-  queue_as :default
+  queue_as :low_priority
 
   def perform(batch_size: 50)
     return unless r2_enabled?

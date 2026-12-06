@@ -4,7 +4,7 @@
 # プロフィール・raw_data・アバター/ヘッダー画像を最新化するジョブ。
 # ActorImageProcessor から死活バックオフ付きで投入される。
 class RefreshRemoteActorJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
 
   # ネットワーク失敗は ActorFetcher#refresh 内で握り潰す（nil返し）ため、
   # ここでの retry_on は不要。再試行は投入側の12hクールダウンが制御する。

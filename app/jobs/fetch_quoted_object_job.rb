@@ -3,7 +3,7 @@
 # 他サーバの投稿が引用している、まだ知らない投稿を取りに行き、引用を記録するジョブ。
 # RemoteQuoteRecorderが、投稿を取り込んだときに積む。取得できなければ、何もしない
 class FetchQuotedObjectJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
   # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
   self.enqueue_after_transaction_commit = true
 

@@ -5,7 +5,7 @@ require 'timeout'
 
 # URLからOGP情報を取得してリンクプレビューカードを生成するジョブ
 class FetchLinkPreviewJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
   # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
   self.enqueue_after_transaction_commit = true
 

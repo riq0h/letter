@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class RemoteEmojiDiscoveryJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
 
   def perform(domain = nil)
     service = RemoteEmojiDiscoveryService.new

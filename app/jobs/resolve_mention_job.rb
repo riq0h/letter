@@ -4,7 +4,7 @@
 # (MastodonのMentionResolveWorkerと同じ)。RemoteMentionRecorderが、投稿を取り込んだ少し後に実行するよう積む。
 # アカウントを取得できなければ、何もしない
 class ResolveMentionJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
   # 投稿を保存するトランザクションの中から積まれる。確定してから積み、巻き戻したときは積まない
   self.enqueue_after_transaction_commit = true
 

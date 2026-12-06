@@ -7,7 +7,7 @@
 # 共有inboxと個人のinboxに同じ更新が届いても二重に添付しないよう、同じアカウントでは1つずつ動かす
 # (後のジョブは、取得元URLが添付済みのものと同じなら取りに行かない)
 class AttachRemoteActorImagesJob < ApplicationJob
-  queue_as :default
+  queue_as :media
   limits_concurrency to: 1, key: ->(actor_id) { actor_id }, duration: 1.hour
 
   def perform(actor_id)

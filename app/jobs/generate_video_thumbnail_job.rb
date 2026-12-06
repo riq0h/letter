@@ -7,7 +7,7 @@ class GenerateVideoThumbnailJob < ApplicationJob
   # 他サーバから取るサムネイルの大きさの上限(Mastodonの16MBの2倍)
   MAX_THUMBNAIL_SIZE = 32.megabytes
 
-  queue_as :default
+  queue_as :media
 
   # 同じ動画では1つずつ動かし、後のジョブはサムネイルが付いているのを見て何もせず終わる
   limits_concurrency to: 1, key: ->(media_attachment_id) { media_attachment_id }, duration: 15.minutes

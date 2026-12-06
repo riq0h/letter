@@ -5,7 +5,7 @@
 # FEP-7888のcontextコレクション(優先)またはActivityPub標準のrepliesコレクションを
 # 辿って未知の返信を取得する。表示は次回のcontext取得時にローカルDBから反映される。
 class BackfillRepliesJob < ApplicationJob
-  queue_as :default
+  queue_as :pull
 
   MAX_ITEMS = 40   # 1回のバックフィルで解決する投稿数の上限
   MAX_PAGES = 3    # コレクションのページ追跡上限
