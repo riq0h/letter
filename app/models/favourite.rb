@@ -22,4 +22,6 @@ class Favourite < ApplicationRecord
 
   tracks_object_counter :favourites_count
   after_create :create_notification_for_favourite
+  # お気に入りを取り消したら、その通知も消す(Mastodonの Favourite has_one :notification, dependent: :destroy と同じ)
+  after_destroy -> { Notification.remove_for_interaction!('favourite', self) }
 end

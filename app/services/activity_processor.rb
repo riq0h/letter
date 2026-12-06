@@ -31,12 +31,8 @@ class ActivityProcessor
 
   attr_reader :activity
 
-  def process_create_activity
-    return unless activity.object
-
-    # 投稿数更新
-    activity.actor.update_posts_count! if activity.object.object_type == 'Note'
-  end
+  # 投稿数は、投稿の作成のコミットの後に ActivityPubObject が数え直すので、ここでは何もしない
+  def process_create_activity; end
 
   def process_follow_activity
     target_actor = find_target_actor
@@ -169,8 +165,8 @@ class ActivityProcessor
   def delete_target(target)
     case target
     when ActivityPubObject
+      # 投稿数は、削除のコミットの後に ActivityPubObject が数え直す
       target.destroy
-      target.actor.update_posts_count! if target.object_type == 'Note'
     when Actor
       target.update!(suspended: true)
     end

@@ -40,6 +40,9 @@ class Follow < ApplicationRecord
   after_create :update_follower_counts, if: :accepted?
   after_update :update_follower_counts, if: :saved_change_to_accepted?
   after_destroy :update_follower_counts_on_destroy
+  # フォローをやめた・フォローリクエストを取り下げたら、それを指す follow・follow_request の通知も消す
+  # (Mastodonの Follow・FollowRequest の has_one :notification, dependent: :destroy と同じ)
+  after_destroy -> { Notification.remove_for_activity!('Follow', id) }
   after_commit :merge_into_home_feed, on: %i[create update], if: :merge_into_home_feed?
   after_commit :remove_from_home_feed, on: :destroy, if: :remove_from_home_feed?
   after_commit :apply_show_reblogs_to_home_feed, on: :update, if: :show_reblogs_changed_for_home_feed?

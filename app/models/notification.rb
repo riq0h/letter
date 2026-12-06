@@ -27,6 +27,31 @@ class Notification < ApplicationRecord
     ActivityPubObject.find_by(id: activity_id)
   end
 
+  # 消えた投稿・フォロー(フォローリクエスト)を指す通知を消す(Mastodonは通知を元の活動と一緒に消す)
+  def self.remove_for_activity!(activity_type, activity_id)
+    remove_all!(where(activity_type: activity_type, activity_id: activity_id.to_s))
+  end
+
+  # 取り消されたお気に入り・ブーストの通知を消す。object_id は Ruby の Object#object_id と同じ名前なので、列として読む
+  def self.remove_for_interaction!(notification_type, interaction)
+    remove_all!(where(from_account_id: interaction.actor_id, notification_type: notification_type,
+                      activity_type: 'ActivityPubObject', activity_id: interaction[:object_id].to_s))
+  end
+
+  # 通知を消す。既読位置(マーカー)がその通知なら、それより前(古い方)の残る通知に移す
+  # (v1のdismissと同じ。Moshidonは既読位置の通知を一覧の中から探すので、無くなると未読の数を誤る)
+  def self.remove_all!(scope)
+    rows = scope.pluck(:id, :account_id)
+    return if rows.empty?
+
+    ids = rows.map(&:first)
+    Marker.for_timeline('notifications').where(actor_id: rows.map(&:last).uniq, last_read_id: ids.map(&:to_s)).find_each do |marker|
+      older = where(account_id: marker.actor_id, id: ...marker.last_read_id.to_i).where.not(id: ids).order(id: :desc).first
+      older ? marker.update!(last_read_id: older.id.to_s) : marker.destroy!
+    end
+    where(id: ids).delete_all
+  end
+
   # 通知タイプの定義
   TYPES = %w[
     mention

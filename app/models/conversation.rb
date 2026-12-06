@@ -19,18 +19,22 @@ class Conversation < ApplicationRecord
 
   # === インスタンスメソッド ===
 
+  # 既読・未読の切り替えでは更新日時を変えない(会話の並びは最後のメッセージで決まり、既読にしても動かない)
   def mark_as_read!
-    update!(unread: false)
+    update_column(:unread, false)
   end
 
   def mark_as_unread!
-    update!(unread: true)
+    update_column(:unread, true)
   end
 
+  # 新しいメッセージを会話の最後にする。こちらのユーザが送ったメッセージでは未読にしない
+  # (MastodonのAccountConversation.add_status の unread = status.account_id != recipient.id と同じ。
+  # 未読の印は会話に1つで、こちらのユーザは1人なので、送り主がこのサーバのアカウントかで決める)
   def update_last_status!(status)
     update!(
       last_status: status,
-      unread: true,
+      unread: !status.actor&.local?,
       updated_at: Time.current
     )
   end

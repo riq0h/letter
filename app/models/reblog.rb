@@ -12,9 +12,13 @@ class Reblog < ApplicationRecord
 
   tracks_object_counter :reblogs_count
   after_create :create_notification_for_reblog
+  # ブーストを取り消したら、その通知も消す(Mastodonはブーストの投稿と一緒に通知を消す)
+  after_destroy -> { Notification.remove_for_interaction!('reblog', self) }
   # ブーストを取り消したら、タイムラインからも消えるよう配る(Streaming::Hub)
   after_commit :publish_deletion_to_streaming, on: :destroy
   after_commit :remove_from_home_feed, on: :destroy
+  # このサーバのアカウントの投稿数はブーストも数える(Mastodonと同じ)
+  after_commit :update_actor_posts_count, on: %i[create destroy], if: -> { actor&.local? }
 
   # created_atとidからSnowflake互換IDを導出する
   # タイムスタンプ部分はcreated_at、シーケンス部分はid % 65536
@@ -32,5 +36,11 @@ class Reblog < ApplicationRecord
 
   def remove_from_home_feed
     HomeFeedManager.remove_reblog(id)
+  end
+
+  def update_actor_posts_count
+    actor.update_posts_count!
+  rescue StandardError => e
+    Rails.logger.error "Failed to update actor posts count: #{e.message}"
   end
 end

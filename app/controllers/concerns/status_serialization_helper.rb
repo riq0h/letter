@@ -242,20 +242,7 @@ module StatusSerializationHelper
   end
 
   def serialize_poll(status)
-    poll = status.poll
-    return nil unless poll
-
-    result = poll.to_mastodon_api
-
-    # 認証済みの場合は現在のユーザ固有データを追加
-    if current_user
-      # メモリ上で処理して2回のDBクエリを1回に削減
-      user_votes = poll.poll_votes.where(actor: current_user).to_a
-      result[:voted] = user_votes.any?
-      result[:own_votes] = user_votes.map(&:choice)
-    end
-
-    result
+    serialize_poll_with_actor(status.poll, current_user)
   end
 
   # 引用を含む投稿にはカードを付けない(Mastodonの FetchLinkCardService と同じ。引用とカードが並ばない)

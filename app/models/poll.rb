@@ -64,6 +64,8 @@ class Poll < ApplicationRecord
 
   def vote_for!(actor, choices)
     return false if expired?
+    # 作者は自分の投票に票を入れられない(Mastodonの VoteValidator#self_vote? と同じ)
+    return false if authored_by?(actor)
 
     choices = Array(choices).uniq
     return false if choices.empty?
@@ -96,6 +98,16 @@ class Poll < ApplicationRecord
 
   def voted_by?(actor)
     poll_votes.exists?(actor: actor)
+  end
+
+  def authored_by?(actor)
+    actor.present? && object&.actor_id == actor.id
+  end
+
+  # 各選択肢の票数を見せてよいか。集計を隠す投票は、締め切るまで誰にも見せない(作者にも。Mastodonの
+  # Poll#show_totals_now? と同じ)
+  def show_totals_now?
+    expired? || !hide_totals
   end
 
   def actor_choices(actor)
@@ -213,7 +225,7 @@ class Poll < ApplicationRecord
           votes_count: option['votes_count'] || 0
         }
       end
-    else
+    elsif show_totals_now?
       # 全投票データを一度に取得してN+1クエリを回避
       vote_counts_by_choice = poll_votes.group(:choice).count
 
@@ -223,6 +235,8 @@ class Poll < ApplicationRecord
           votes_count: vote_counts_by_choice[index] || 0
         }
       end
+    else
+      options.map { |option| { title: option['title'] || option[:title], votes_count: nil } }
     end
   end
 end

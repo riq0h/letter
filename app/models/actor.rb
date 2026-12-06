@@ -275,10 +275,12 @@ class Actor < ApplicationRecord
     update_column(:followers_count, count)
   end
 
+  # このサーバのアカウントの投稿数。DMを除いた投稿と、ブーストを数える(Mastodonの Status#increment_counter_caches
+  # と同じ)。投稿・ブーストの作成と削除のたびに、ActivityPubObject と Reblog から数え直す
   def update_posts_count!
     return unless local?
 
-    count = objects.where(object_type: 'Note', local: true).count
+    count = objects.where(object_type: %w[Note Question], local: true).where.not(visibility: 'direct').count + reblogs.count
     update_column(:posts_count, count)
   end
 

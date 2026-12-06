@@ -14,17 +14,17 @@ module ScheduledStatusHandling
 
     media_attachment_ids = Array(params[:media_ids])
 
-    scheduled_status = current_user.scheduled_statuses.build(
+    @scheduled_status = current_user.scheduled_statuses.build(
       scheduled_at: scheduled_at,
       params: scheduled_params,
       media_attachment_ids: media_attachment_ids
     )
 
-    if scheduled_status.save
-      render json: serialized_scheduled_status(scheduled_status), status: :created
+    if @scheduled_status.save
+      render json: serialized_scheduled_status(@scheduled_status), status: :created
     else
       render json: {
-        error: scheduled_status.errors.full_messages.join(', ')
+        error: @scheduled_status.errors.full_messages.join(', ')
       }, status: :unprocessable_content
     end
   end

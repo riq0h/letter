@@ -9,6 +9,7 @@ module Api
       include ScheduledStatusHandling
       include StatusEditHandler
       include StatusParamsHandler
+      include StatusIdempotency
 
       # 同期リプライバックフィルの時間予算(スレッド表示の許容追加レイテンシ)
       REPLIES_QUICK_BUDGET_SECONDS = 2.5
@@ -28,6 +29,7 @@ module Api
       after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by]
       before_action :set_status, except: %i[index create]
       before_action :check_status_visibility, only: %i[show context history reblogged_by favourited_by quoted_by quotes]
+      around_action :with_status_idempotency, only: [:create]
 
       # GET /api/v1/statuses?id[]=…
       # 指定した投稿のうち、見られるものを指定した順に返す(Mastodon 4.3以降。Api::V1::StatusesController#index と同じ)

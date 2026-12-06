@@ -180,8 +180,13 @@ RSpec.describe 'Polls without an end time and distribution of tallies', type: :r
       expect(jobs_of(DistributePollUpdateJob).size).to eq(1)
     end
 
-    it 'schedules the Update when the owner votes on the own poll' do
-      post "/api/v1/polls/#{poll.id}/votes", params: { choices: ['1'] }, headers: headers
+    # 作者は自分の投票に票を入れられない(Mastodonと同じ)ので、このサーバの別のアカウントが投票する
+    it 'schedules the Update when another account of this server votes through the API' do
+      voter = create(:actor, username: 'voter', local: true)
+      voter_token = Doorkeeper::AccessToken.create!(resource_owner_id: voter.id, application: application,
+                                                    scopes: 'read write', expires_in: 2.hours)
+
+      post "/api/v1/polls/#{poll.id}/votes", params: { choices: ['1'] }, headers: { 'Authorization' => "Bearer #{voter_token.token}" }
 
       expect(response).to have_http_status(:ok)
       expect(jobs_of(DistributePollUpdateJob).pluck(:args)).to eq([[status.id]])

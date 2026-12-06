@@ -145,12 +145,15 @@ class ActivityPubObject < ApplicationRecord
   # before_destroyに登録されるので、prependでそれより先に走らせる
   before_destroy :capture_delete_inboxes, prepend: true, if: :deliver_deletion?
   after_destroy :create_delete_activity, if: :deliver_deletion?
+  # 消えた投稿を指す通知(メンション・お気に入り・ブースト・引用・投票・編集など)を消す。中身の無い通知を
+  # 返さない(Mastodonは通知を元の投稿と一緒に消す)
+  after_destroy -> { Notification.remove_for_activity!('ActivityPubObject', id) }
   after_destroy :decrement_parent_replies_count, if: :counted_as_reply?
   after_save :create_activity_if_needed, if: :local?
   # トランザクション完了後に実行するコールバック（DBロック保持時間を最小化）
   after_commit :enqueue_pending_activity_delivery, on: :create, if: :local?
-  after_commit :update_actor_posts_count, on: :create, if: -> { local? && object_type == 'Note' }
-  after_commit :update_actor_posts_count_on_destroy, on: :destroy, if: -> { local? && object_type == 'Note' }
+  after_commit :update_actor_posts_count, on: :create, if: -> { local? && %w[Note Question].include?(object_type) }
+  after_commit :update_actor_posts_count_on_destroy, on: :destroy, if: -> { local? && %w[Note Question].include?(object_type) }
   # 他サーバのアカウントの投稿数は、相手のサーバから読んだ値を、届いた・消えた投稿の分だけ増減する
   # (Mastodonの Status#increment_counter_caches / decrement_counter_caches と同じく、DMは数えない)
   after_commit -> { adjust_remote_actor_posts_count(1) }, on: :create, if: :counted_remote_post?

@@ -111,9 +111,10 @@ class ActivityPubObjectSerializer
       {
         'type' => 'Note',
         'name' => option['title'],
+        # 集計を隠す投票は、締め切るまで票数を出さない(Mastodonと同じくnull)
         'replies' => {
           'type' => 'Collection',
-          'totalItems' => poll.option_votes_count(index)
+          'totalItems' => (poll.option_votes_count(index) if poll.show_totals_now?)
         }
       }
     end
