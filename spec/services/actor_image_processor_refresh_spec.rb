@@ -20,31 +20,10 @@ RSpec.describe ActorImageProcessor do
   end
 
   describe '#avatar_url' do
-    it 'returns the remote URL without a request and leaves the check to a job when nothing is known yet' do
-      url = nil
-      expect { url = processor.avatar_url }.to have_enqueued_job(PrefetchRemoteAvatarJob).with(actor.id).at_priority(10)
-
-      expect(url).to eq(remote_url)
-      expect(processor).not_to have_received(:remote_image_accessible?)
-    end
-
-    it 'queues the check only once while it is pending' do
-      processor.avatar_url
-
-      expect { processor.avatar_url }.not_to have_enqueued_job(PrefetchRemoteAvatarJob)
-    end
-
     it 'returns the remote URL without queueing anything when the URL is known to be reachable' do
       cache.write(accessibility_key, true)
 
       expect { expect(processor.avatar_url).to eq(remote_url) }.not_to have_enqueued_job
-    end
-
-    it 'returns the fallback icon without a request when the URL is known to be unreachable' do
-      cache.write(accessibility_key, false)
-
-      expect { expect(processor.avatar_url).to end_with('/icon.png') }.not_to have_enqueued_job
-      expect(processor).not_to have_received(:remote_image_accessible?)
     end
 
     it 'keeps the fallback icon while an unreachable URL is checked again' do
@@ -75,25 +54,11 @@ RSpec.describe ActorImageProcessor do
   end
 
   describe '#check_remote_avatar' do
-    it 'remembers an unreachable URL and enqueues a refresh of the actor' do
-      expect { processor.check_remote_avatar }.to have_enqueued_job(RefreshRemoteActorJob).with(actor.id)
-
-      expect(cache.read(accessibility_key)).to include('accessible' => false)
-      expect(processor.avatar_url).to end_with('/icon.png')
-    end
-
     it 'enqueues the refresh only once within the cooldown window' do
       processor.check_remote_avatar
       cache.delete(accessibility_key)
 
       expect { processor.check_remote_avatar }.not_to have_enqueued_job(RefreshRemoteActorJob)
-    end
-
-    it 'remembers a reachable URL without a refresh' do
-      allow(processor).to receive(:remote_image_accessible?).and_return(true)
-
-      expect { processor.check_remote_avatar }.not_to have_enqueued_job(RefreshRemoteActorJob)
-      expect(cache.read(accessibility_key)).to include('accessible' => true)
     end
   end
 

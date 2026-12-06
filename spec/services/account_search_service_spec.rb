@@ -185,17 +185,27 @@ RSpec.describe AccountSearchService do
   end
 
   describe 'indexes' do
-    def plan(relation)
-      ActiveRecord::Base.connection.select_all("EXPLAIN QUERY PLAN #{relation.to_sql}").pluck('detail').join("\n")
+    # 検索の間に actors を読んだ問い合わせそれぞれの、実行計画
+    def plans_of_search(query)
+      statements = []
+      record = lambda do |*, payload|
+        next if payload[:cached] || payload[:name] == 'SCHEMA'
+
+        statements << [payload[:sql], payload[:binds]] if payload[:sql].match?(/\ASELECT\b.*\bFROM "actors"/m)
+      end
+      ActiveSupport::Notifications.subscribed(record, 'sql.active_record') { service.call(query) }
+
+      statements.map do |sql, binds|
+        ActiveRecord::Base.connection.select_all("EXPLAIN QUERY PLAN #{sql}", 'EXPLAIN', binds).pluck('detail').join("\n")
+      end
     end
 
     it 'searches usernames and display names through the expression indexes' do
-      service.call('ali')
-      username = Actor.where('lower(username) >= ? AND lower(username) < ?', 'ali', "ali#{described_class::RANGE_END}")
-      display = Actor.where('lower(display_name) >= ? AND lower(display_name) < ?', 'ali', "ali#{described_class::RANGE_END}")
+      plans = plans_of_search('ali')
 
-      expect(plan(username)).to include('index_actors_on_lower_username')
-      expect(plan(display)).to include('index_actors_on_lower_display_name')
+      # 索引の順に全件を読む(SCAN)のではなく、索引で範囲を絞る(SEARCH)
+      expect(plans).to include(a_string_including('SEARCH actors USING INDEX index_actors_on_lower_username'))
+      expect(plans).to include(a_string_including('SEARCH actors USING INDEX index_actors_on_lower_display_name'))
     end
   end
 end

@@ -10,10 +10,11 @@ RSpec.describe ActivityPubHttpClient do
                                             success?: (200..299).cover?(code), body: body)
   end
 
-  describe '#fetch_object when the unsigned request yields no response' do
-    # リダイレクト上限超過・リダイレクト先のSSRF拒否でnilが返るケース
+  describe '#fetch_object when the redirects never end' do
     it 'returns nil without raising through the generic error path' do
-      allow(client).to receive_messages(validate_url_for_ssrf!: true, attempt_unsigned_request: nil)
+      endless = fake_response(code: 302, headers: { 'location' => 'https://remote.example.com/notes/1' })
+      allow(client).to receive(:validate_url_for_ssrf!).and_return(true)
+      allow(OutboundHttp).to receive(:get).and_return(endless)
       allow(Rails.logger).to receive(:error)
 
       expect(client.fetch_object('https://remote.example.com/notes/1')).to be_nil
@@ -38,46 +39,75 @@ RSpec.describe ActivityPubHttpClient do
     end
   end
 
-  describe '#requires_signature?' do
-    it 'treats 401/403 as requiring a signature' do
-      expect(client.send(:requires_signature?, fake_response(code: 401))).to be true
-      expect(client.send(:requires_signature?, fake_response(code: 403))).to be true
+  describe '#fetch_object from a server that may ask for a signature' do
+    let(:uri) { 'https://closed.example/users/kai' }
+    let(:requests) { [] }
+    let(:document) do
+      OutboundHttp::Response.new(code: 200, headers: { 'Content-Type' => 'application/activity+json' },
+                                 body: { 'id' => uri, 'type' => 'Person' }.to_json)
     end
 
-    it 'treats 500 as requiring a signature (Threads returns 500 for unsigned authorized-fetch)' do
-      expect(client.send(:requires_signature?, fake_response(code: 500))).to be true
+    before do
+      # 署名付きの取り直しは Actor.find_by(local: true) で署名する
+      create(:actor, local: true)
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      allow(client).to receive(:validate_url_for_ssrf!).and_return(true)
     end
 
-    it 'does not treat 404 as requiring a signature' do
-      expect(client.send(:requires_signature?, fake_response(code: 404))).to be false
+    # 署名の無い要求には unsigned を、署名のある要求には signed を答えるサーバ
+    def server_answers(unsigned:, signed:)
+      allow(OutboundHttp).to receive(:get) do |_url, headers:, **|
+        kind = headers.key?('Signature') ? :signed : :unsigned
+        requests << kind
+        kind == :signed ? signed : unsigned
+      end
     end
 
-    it 'does not treat a successful JSON response as requiring a signature' do
-      resp = fake_response(code: 200, headers: { 'content-type' => 'application/activity+json' }, body: '{}')
-      expect(client.send(:requires_signature?, resp)).to be false
-    end
-  end
+    [401, 403].each do |code|
+      it "asks again with a signature when the unsigned request is answered with #{code}" do
+        server_answers(unsigned: OutboundHttp::Response.new(code: code), signed: document)
 
-  describe '#handle_signature_requirement' do
-    # handle_signature_requirement は Actor.find_by(local: true) を署名用に使う
-    before { create(:actor, local: true) }
-
-    it 'learns the domain only when the signed retry succeeds' do
-      allow(client).to receive(:fetch_with_signature).and_return({ 'type' => 'Person' })
-      expect(client).to receive(:learn_signature_requirement).with('threads.example')
-
-      result = client.send(:handle_signature_requirement,
-                           'https://threads.example/ap/users/1/', 'threads.example', fake_response(code: 500), 10)
-      expect(result).to eq({ 'type' => 'Person' })
+        expect(client.fetch_object(uri)).to include('type' => 'Person')
+        expect(requests).to eq(%i[unsigned signed])
+      end
     end
 
-    it 'does not learn when the signed retry also fails (transient 500)' do
-      allow(client).to receive(:fetch_with_signature).and_return(nil)
-      expect(client).not_to receive(:learn_signature_requirement)
+    # 署名の無い要求に、401/403ではなく500を答えるサーバがある
+    it 'asks again with a signature after a 500, and signs from the first request the next time' do
+      server_answers(unsigned: OutboundHttp::Response.new(code: 500), signed: document)
 
-      result = client.send(:handle_signature_requirement,
-                           'https://example.com/actor', 'example.com', fake_response(code: 500), 10)
-      expect(result).to be_nil
+      expect(client.fetch_object(uri)).to include('type' => 'Person')
+      expect(requests).to eq(%i[unsigned signed])
+
+      requests.clear
+      expect(client.fetch_object('https://closed.example/users/noa')).to include('type' => 'Person')
+      expect(requests).to eq(%i[signed])
+    end
+
+    it 'keeps asking without a signature after a 500 that a signature did not help (transient 500)' do
+      failure = OutboundHttp::Response.new(code: 500)
+      server_answers(unsigned: failure, signed: failure)
+
+      expect(client.fetch_object(uri)).to be_nil
+      expect(requests).to eq(%i[unsigned signed])
+
+      requests.clear
+      client.fetch_object('https://closed.example/users/noa')
+      expect(requests.first).to eq(:unsigned)
+    end
+
+    it 'does not ask again with a signature after a 404' do
+      server_answers(unsigned: OutboundHttp::Response.new(code: 404), signed: document)
+
+      expect(client.fetch_object(uri)).to be_nil
+      expect(requests).to eq(%i[unsigned])
+    end
+
+    it 'returns a JSON document that is served without a signature, with one request' do
+      server_answers(unsigned: document, signed: document)
+
+      expect(client.fetch_object(uri)).to include('id' => uri)
+      expect(requests).to eq(%i[unsigned])
     end
   end
 

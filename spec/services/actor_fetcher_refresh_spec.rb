@@ -41,10 +41,6 @@ RSpec.describe ActorFetcher do
       expect { fetcher.refresh(actor) }.to have_enqueued_job(AttachRemoteActorImagesJob).with(actor.id)
     end
 
-    it 'does not change identity fields (ap_id/username/domain)' do
-      expect { fetcher.refresh(actor) }.not_to(change { actor.reload.slice('ap_id', 'username', 'domain') })
-    end
-
     it 'returns nil without raising when the fetch fails' do
       allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(nil)
 

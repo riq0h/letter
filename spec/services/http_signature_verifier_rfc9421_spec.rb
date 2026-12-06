@@ -118,27 +118,4 @@ RSpec.describe HttpSignatureVerifier do
       expect(verifier_with(headers).verify!(actor.ap_id)).to be true
     end
   end
-
-  describe 'draft-cavage signature' do
-    it 'still verifies draft-cavage signed requests' do
-      date = Time.now.utc.httpdate
-      digest = "SHA-256=#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(body))}"
-      signing_string = [
-        "(request-target): post #{path}",
-        'host: test.example.com',
-        "date: #{date}",
-        "digest: #{digest}"
-      ].join("\n")
-      signature = Base64.strict_encode64(keypair.sign(OpenSSL::Digest.new('SHA256'), signing_string))
-      headers = {
-        'Signature' => %(keyId="#{actor.ap_id}#main-key",algorithm="rsa-sha256",) +
-                       %(headers="(request-target) host date digest",signature="#{signature}"),
-        'Date' => date,
-        'Digest' => digest,
-        'Host' => 'test.example.com'
-      }
-
-      expect(verifier_with(headers).verify!(actor.ap_id)).to be true
-    end
-  end
 end

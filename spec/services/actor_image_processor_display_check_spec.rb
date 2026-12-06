@@ -28,7 +28,7 @@ RSpec.describe ActorImageProcessor do
     it 'returns the remote URL without asking the remote server, and schedules a check' do
       url = nil
 
-      expect { url = processor.avatar_url }.to have_enqueued_job(PrefetchRemoteAvatarJob).with(actor.id)
+      expect { url = processor.avatar_url }.to have_enqueued_job(PrefetchRemoteAvatarJob).with(actor.id).at_priority(10)
 
       expect(url).to eq(remote_url)
       expect(OutboundHttp).not_to have_received(:request)

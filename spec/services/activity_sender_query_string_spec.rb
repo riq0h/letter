@@ -2,8 +2,7 @@
 
 require 'rails_helper'
 
-# 署名付きのGET・POSTは、クエリ文字列も (request-target) に含め、実際に送るリクエストとそろえる(Mastodonと同じ)。
-# 送る側(ActivitySender)に、取得の側(ActivityPubHttpClient・HttpSignatureVerifier)の同じ規則もまとめて確かめる
+# 配送の署名付きPOSTは、クエリ文字列も (request-target) に含め、実際に送るリクエストとそろえる(Mastodonと同じ)
 RSpec.describe ActivitySender do
   let(:actor) { create(:actor) }
 
@@ -13,19 +12,6 @@ RSpec.describe ActivitySender do
 
   def signed_by_actor?(signing_string, signature)
     OpenSSL::PKey::RSA.new(actor.public_key).verify(OpenSSL::Digest.new('SHA256'), Base64.decode64(signature), signing_string)
-  end
-
-  it 'signs the path and the query of a GET, as it is sent' do
-    url = 'https://remote.example/users/kai/outbox?page=true&min_id=10'
-    headers = ActivityPubHttpClient.new.send(:signed_get_headers, url, actor)
-    signing_string = [
-      '(request-target): get /users/kai/outbox?page=true&min_id=10',
-      'host: remote.example',
-      "date: #{headers['Date']}",
-      "accept: #{ActivityPubHttpClient::ACCEPT_HEADERS}"
-    ].join("\n")
-
-    expect(signed_by_actor?(signing_string, signature_params(headers['Signature'])['signature'])).to be(true)
   end
 
   def deliver_to(inbox)

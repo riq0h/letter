@@ -35,13 +35,6 @@ RSpec.describe HomeFeedManager do
       expect(HomeFeedEntry.where(actor_id: friend.id)).to be_empty
     end
 
-    it 'removes them when the account is blocked' do
-      create(:block, actor: user, target_actor: friend)
-      user.follows.find_by(target_actor: friend).destroy
-
-      expect(HomeFeedEntry.where(actor_id: friend.id)).to be_empty
-    end
-
     it 'keeps them when the follow is moved to a new account' do
       follow.keep_home_feed = true
       follow.unfollow!

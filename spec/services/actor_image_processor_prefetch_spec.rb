@@ -40,6 +40,7 @@ RSpec.describe ActorImageProcessor do
 
     it 'does not enqueue for local actors' do
       local = create(:actor, local: true)
+      allow(local).to receive(:extract_remote_image_url).with('icon').and_return('https://remote.example.com/a.png')
 
       expect { described_class.new(local).enqueue_avatar_prefetch }.not_to have_enqueued_job(PrefetchRemoteAvatarJob)
     end

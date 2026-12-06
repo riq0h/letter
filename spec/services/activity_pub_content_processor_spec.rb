@@ -7,15 +7,12 @@ RSpec.describe ActivityPubContentProcessor do
 
   describe '#sync_mentions' do
     it 'does not extract mentions from URLs inside anchor tags' do
-      # URL内にメンションパターンを含むHTML（外部サービスのプロフィールURL等）
+      # URL内にメンションの形を含むHTML(外部サービスのプロフィールURLなど)。URLに書かれた相手は既知のアカウント
+      create(:actor, :remote, username: 'alice', domain: 'remote.example.com')
       content = '🔗 <a href="https://qbox.example.com/u/@alice@remote.example.com">https://qbox.example.com/u/@alice@remote.example.com</a>'
       object = create(:activity_pub_object, actor: actor, content: content)
 
-      # URL内のメンションパターンがMention対象にならないことを検証
-      processor = described_class.new(object)
-      processor.send(:sync_mentions)
-
-      expect(object.mentions.where(actor: actor)).to be_empty
+      expect(object.mentions).to be_empty
     end
 
     it 'extracts mentions from plain text outside anchor tags' do
@@ -31,16 +28,12 @@ RSpec.describe ActivityPubContentProcessor do
 
     it 'extracts mentions outside links while ignoring those inside links' do
       mentioned_actor = create(:actor, :remote, username: 'someone', domain: 'example.com')
-      content = '<p>@someone@example.com wrote <a href="https://example.com/@someone@example.com/posts/1">a post</a></p>'
+      create(:actor, :remote, username: 'other', domain: 'example.com')
+      # メンションではないリンクの文字として書かれた、別の既知のアカウントの表記
+      content = '<p>@someone@example.com wrote <a href="https://example.com/posts/1">@other@example.com</a></p>'
       object = create(:activity_pub_object, actor: actor, content: content)
 
-      processor = described_class.new(object)
-      processor.send(:sync_mentions)
-
-      # テキスト部分の@someone@example.comはメンションとして抽出される
-      expect(object.mentions.find_by(actor: mentioned_actor)).to be_present
-      # 重複が作られないこと
-      expect(object.mentions.where(actor: mentioned_actor).count).to eq(1)
+      expect(object.mentions.map(&:actor)).to eq([mentioned_actor])
     end
   end
 

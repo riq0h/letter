@@ -20,6 +20,7 @@ RSpec.describe ActorImageProcessor do
     result = process("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00 cut off here".b, 'image/jpeg')
 
     expect(result[:content_type]).to eq('image/jpeg')
+    expect(result[:filename]).to eq('avatar')
   end
 
   it 'does not keep a file that only claims to be a raster image' do
