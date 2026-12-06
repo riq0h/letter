@@ -98,7 +98,7 @@ RSpec.describe TimelineQuery do
     let(:tag) { create(:tag, name: 'test') }
 
     it 'returns posts with the specified hashtag' do
-      tagged_post = create(:activity_pub_object, :note, actor: user, visibility: 'public', tags: [tag])
+      tagged_post = create(:activity_pub_object, :note, actor: user, visibility: 'public', content: '#test', tags: [tag])
       untagged_post = create(:activity_pub_object, :note, actor: user, visibility: 'public')
 
       result = query.build_hashtag_timeline('test')

@@ -90,6 +90,15 @@ RSpec.describe 'Expiring account mutes' do # rubocop:disable RSpec/DescribeClass
       expect(notify).to be_present
     end
 
+    it 'lists the account again among those who favourited a post' do
+      status = create(:activity_pub_object, actor: owner)
+      create(:favourite, actor: remote, object: status)
+
+      get "/api/v1/statuses/#{status.id}/favourited_by", headers: auth
+
+      expect(response.parsed_body.pluck('id')).to eq([remote.id.to_s])
+    end
+
     it 'removes the mute' do
       DeleteExpiredMutesJob.perform_now
 

@@ -458,7 +458,7 @@ module Api
       end
 
       def hidden_interaction_actor_ids
-        current_user.blocks.pluck(:target_actor_id) + current_user.mutes.pluck(:target_actor_id) +
+        current_user.blocks.pluck(:target_actor_id) + current_user.active_mutes.pluck(:target_actor_id) +
           current_user.blocked_by.pluck(:actor_id)
       end
 
