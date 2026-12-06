@@ -29,8 +29,9 @@ class SearchInteractor
   # - URLは、このサーバのものか resolve のときに、指しているアカウントか投稿だけを返す
   #   (MastodonのSearchServiceと同じ)
   # - それ以外は、アカウント・投稿・ハッシュタグをそれぞれ検索語として探す
+  # 検索語が空なら、空の結果を返す(MastodonのSearchServiceと同じ)
   def search
-    return failure('Search query is required') if search_query.blank?
+    return success(empty_results) if search_query.blank?
 
     resource = url_query? ? url_resource : nil
     search_results = if resource
@@ -47,7 +48,7 @@ class SearchInteractor
 
     success(search_results)
   rescue StandardError => e
-    Rails.logger.error "Search operation failed: #{e.message}"
+    Rails.logger.error "Search operation failed: #{e.class}: #{e.message}"
     failure(e.message)
   end
 

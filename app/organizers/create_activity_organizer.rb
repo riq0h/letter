@@ -70,12 +70,18 @@ class CreateActivityOrganizer
     # 同じ投稿が並行して保存された(取得と受信が重なったときなど)なら、保存済みとして扱う
     return success(nil) if object_data.is_a?(Hash) && ActivityPubObject.exists?(ap_id: object_data['id'])
 
-    Rails.logger.error "Create activity processing failed: #{e.message}"
+    # 届いた文書が保存できる内容ではなかった(相手のサーバの事情)
+    Rails.logger.warn "⚠️ Create activity could not be saved: #{e.class}: #{e.message}"
     failure(e.message)
   rescue StandardError => e
     # ロックの競合で保存できなかったときは、何も残っていないので、送り直してもらえば取り込める
-    Rails.logger.error "Create activity processing failed: #{e.message}"
-    failure(e.message, retryable: database_lock_error?(e))
+    if database_lock_error?(e)
+      Rails.logger.warn "🔒 Create activity not saved while the database was busy: #{e.message}"
+      return failure(e.message, retryable: true)
+    end
+
+    Rails.logger.error "💥 Create activity processing failed: #{e.class}: #{e.message}"
+    failure(e.message)
   end
 
   private
@@ -239,6 +245,6 @@ class CreateActivityOrganizer
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
     Rails.logger.debug { "Vote already recorded or invalid: #{e.message}" }
   rescue StandardError => e
-    Rails.logger.error "Failed to process vote: #{e.message}"
+    Rails.logger.error "Failed to process vote: #{e.class}: #{e.message}"
   end
 end

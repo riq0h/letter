@@ -32,8 +32,12 @@ class ActorFetcher
 
     # アクター作成
     create_actor_from_data(actor_uri, actor_data)
+  rescue ActivityPub::ActorFetchError => e
+    # 取得できない・アカウントとして使えない文書だった(相手のサーバの事情)
+    Rails.logger.warn "⚠️ Actor fetch failed for #{actor_uri}: #{e.message}"
+    nil
   rescue StandardError => e
-    Rails.logger.error "❌ Actor fetch failed: #{e.message}"
+    Rails.logger.error "❌ Actor fetch failed for #{actor_uri}: #{e.class}: #{e.message}"
     nil
   end
 
@@ -51,8 +55,7 @@ class ActorFetcher
   def create_actor_from_data(actor_uri, actor_data)
     RemoteActorRecorder.create!(actor_data, uri: actor_uri)
   rescue RemoteActorRecorder::Error => e
-    Rails.logger.error "Actor creation failed: #{e.message}"
-    raise ActivityPub::ActorFetchError, e.message
+    raise ActivityPub::ActorFetchError, "Actor creation failed: #{e.message}"
   end
 
   # 既存のリモートアクターをAPドキュメントから再取得し、プロフィール/raw_data/画像を更新する。

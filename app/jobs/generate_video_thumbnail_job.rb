@@ -30,7 +30,7 @@ class GenerateVideoThumbnailJob < ApplicationJob
     media_attachment.thumbnail.attach(blob)
     media_attachment.fill_placeholder_blurhash { BlurhashGenerator.from_buffer(thumbnail_io.string) }
   rescue StandardError => e
-    Rails.logger.error "Failed to generate video thumbnail for #{media_attachment_id}: #{e.message}"
+    Rails.logger.error "Failed to generate video thumbnail for #{media_attachment_id}: #{e.class}: #{e.message}"
   end
 
   private
@@ -58,7 +58,8 @@ class GenerateVideoThumbnailJob < ApplicationJob
     if VideoFrameExtractor.extract(input_path, output_file.path)
       StringIO.new(File.binread(output_file.path))
     else
-      Rails.logger.error "FFmpeg thumbnail extraction failed: #{input_path}"
+      # 動画が壊れている・読めない形式など、ファイルの側の事情
+      Rails.logger.warn "FFmpeg thumbnail extraction failed: #{input_path}"
       nil
     end
   ensure

@@ -17,20 +17,19 @@ class ActivitySender
     headers = build_headers(target_inbox, body, signing_actor)
 
     Rails.logger.info "🔍 Sending #{activity['type']} activity to #{target_inbox} from #{signing_actor.ap_id}"
-    Rails.logger.debug { "🔍 Activity body: #{body}" }
     Rails.logger.debug { "🔍 Request headers: #{headers.except('Signature')}" }
 
     response = perform_request(target_inbox, body, headers)
 
     handle_response(response, activity['type'], target_inbox)
   rescue Net::OpenTimeout, Net::ReadTimeout => e
-    Rails.logger.error "⏰ Activity sending timeout: #{e.message}"
+    Rails.logger.warn "⏰ #{activity['type']} delivery to #{target_inbox} timed out: #{e.message}"
     { success: false, error: "Timeout: #{e.message}" }
   rescue Net::ProtocolError => e
-    Rails.logger.error "🔌 Activity sending protocol error: #{e.message}"
+    Rails.logger.warn "🔌 #{activity['type']} delivery to #{target_inbox} failed: protocol error: #{e.message}"
     { success: false, error: "Protocol error: #{e.message}" }
   rescue StandardError => e
-    Rails.logger.error "💥 Activity sending error: #{e.message}"
+    log_delivery_error(activity, target_inbox, e)
     { success: false, error: e.message }
   end
 
@@ -62,15 +61,22 @@ class ActivitySender
                                               max_body_size: RESPONSE_BODY_LIMIT, truncate: true)
   end
 
+  # 相手のサーバが断った・失敗した応答(4xx・5xx)は、相手側の事情なのでwarnで1行だけ残す
   def handle_response(response, activity_type, target_inbox = nil)
-    if response.success?
-      { success: true, code: response.code }
-    else
-      error_msg = "#{response.code} - #{body_snippet(response)}"
-      Rails.logger.error "❌ #{activity_type} sending failed: #{error_msg}"
-      Rails.logger.error "🔍 Target inbox: #{target_inbox}"
-      Rails.logger.error "🔍 Response headers: #{response.headers}"
-      { success: false, error: error_msg, code: response.code }
+    return { success: true, code: response.code } if response.success?
+
+    error_msg = "#{response.code} - #{body_snippet(response)}"
+    Rails.logger.warn "❌ #{activity_type} delivery to #{target_inbox} failed: #{error_msg}"
+    Rails.logger.debug { "🔍 Response headers: #{response.headers}" }
+    { success: false, error: error_msg, code: response.code }
+  end
+
+  # 接続できない・名前を引けないなどの相手側の事情はwarn、こちらの不具合はerrorで残す
+  def log_delivery_error(activity, target_inbox, error)
+    message = "#{activity['type']} delivery to #{target_inbox} failed: #{error.class}: #{error.message}"
+    case error
+    when *OutboundHttp::NETWORK_ERRORS then Rails.logger.warn "🔌 #{message}"
+    else Rails.logger.error "💥 #{message}"
     end
   end
 

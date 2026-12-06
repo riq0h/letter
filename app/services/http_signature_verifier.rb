@@ -54,7 +54,7 @@ class HttpSignatureVerifier
     Rails.logger.warn "Signature verification failed: #{e.message}"
     false
   rescue StandardError => e
-    Rails.logger.error "Signature verification failed: #{e.message}"
+    Rails.logger.error "Signature verification failed: #{e.class}: #{e.message}"
     false
   end
 

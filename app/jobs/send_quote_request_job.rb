@@ -28,7 +28,8 @@ class SendQuoteRequestJob < ApplicationJob
 
     result = ActivitySender.new.send_activity(activity: payload(quote_post), target_inbox: author.inbox_url,
                                               signing_actor: requester)
-    Rails.logger.info "💬 Quote request #{quote_post.quote_request_ap_id} sent (#{result[:success] ? 'ok' : result[:error]})"
+    # 届かなかった理由は、ActivitySenderがwarnで残している
+    Rails.logger.info "💬 Quote request #{quote_post.quote_request_ap_id} #{result[:success] ? 'sent' : 'not delivered'}"
     raise DeliveryFailed, result[:error].to_s if UnavailableServer.delivery_failure?(result)
   end
 

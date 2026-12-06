@@ -17,15 +17,12 @@ module Api
 
       private
 
+      # 失敗したときは空の結果を返す(失敗はSearchInteractorがログに残している)
       def perform_search
         result = SearchInteractor.search(params, current_user)
+        return result.results if result.success?
 
-        if result.success?
-          result.results
-        else
-          Rails.logger.error "Search failed: #{result.error}"
-          { accounts: [], statuses: [], hashtags: [] }
-        end
+        { accounts: [], statuses: [], hashtags: [] }
       end
 
       # 投稿とアカウントは、タイムラインと同じ形で返す(MastodonのREST::SearchSerializerと同じく、

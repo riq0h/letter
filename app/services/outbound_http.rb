@@ -30,6 +30,12 @@ module OutboundHttp
   # 次のアドレスを試してよい失敗(接続できる前のもの。リクエストはまだ送っていない)
   CONNECT_ERRORS = [Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL,
                     Net::OpenTimeout].freeze
+  # 相手のサーバ側の事情で起きる失敗(接続できない・応答が無い・応答が壊れている・大きすぎるなど)。
+  # こちらの不具合ではないので、ログはwarnまでにとどめる。SystemCallError・IOError は、接続と読み書きで
+  # 起きるものとしてまとめて扱う。ファイル記述子の不足(Errno::EMFILE)のような、こちら側の事情による
+  # OSのエラーも含むので、ログのクラス名で見分ける
+  NETWORK_ERRORS = [Error, Timeout::Error, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError,
+                    Net::ProtocolError, Net::HTTPBadResponse, Zlib::Error].freeze
   DEFAULT_OPTIONS = { headers: {}, body: nil, open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT,
                       max_body_size: DEFAULT_MAX_BODY_SIZE, truncate: false, to: nil }.freeze
   REQUEST_CLASSES = { get: Net::HTTP::Get, head: Net::HTTP::Head, post: Net::HTTP::Post }.freeze

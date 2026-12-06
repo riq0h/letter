@@ -63,14 +63,8 @@ class ActivityPubHttpClient
     return nil unless activitypub_document?(uri, response)
 
     JSON.parse(response.body)
-  rescue JSON::ParserError => e
-    Rails.logger.error "❌ Invalid JSON in ActivityPub object #{uri}: #{e.message}"
-    nil
-  rescue Net::OpenTimeout, Net::ReadTimeout => e
-    Rails.logger.error "❌ Timeout fetching ActivityPub object #{uri}: #{e.message}"
-    nil
   rescue StandardError => e
-    Rails.logger.error "❌ Failed to fetch ActivityPub object #{uri}: #{e.message}"
+    log_fetch_failure(uri, e)
     nil
   end
 
@@ -84,6 +78,15 @@ class ActivityPubHttpClient
   attr_reader :last_status
 
   private
+
+  # 相手のサーバの事情(応答が無い・壊れたJSONなど)はwarn、こちらの不具合はerrorで残す
+  def log_fetch_failure(uri, error)
+    message = "Failed to fetch ActivityPub object #{uri}: #{error.class}: #{error.message}"
+    case error
+    when JSON::ParserError, *OutboundHttp::NETWORK_ERRORS then Rails.logger.warn "⚠️ #{message}"
+    else Rails.logger.error "❌ #{message}"
+    end
+  end
 
   def record_status(uri, response)
     @last_status = response.code.to_i
@@ -233,7 +236,7 @@ class ActivityPubHttpClient
     @final_uri = uri
     JSON.parse(response.body)
   rescue StandardError => e
-    Rails.logger.error "❌ Failed to fetch signed ActivityPub object #{uri}: #{e.message}"
+    log_fetch_failure(uri, e)
     nil
   end
 
@@ -283,7 +286,7 @@ class ActivityPubHttpClient
 
     signature_params.join(',')
   rescue StandardError => e
-    Rails.logger.error "❌ Failed to generate GET signature: #{e.message}"
+    Rails.logger.error "❌ Failed to generate GET signature: #{e.class}: #{e.message}"
     nil
   end
 end

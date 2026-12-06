@@ -39,8 +39,12 @@ class WebFingerService
     return nil unless response&.success?
 
     JSON.parse(response.body)
+  rescue JSON::ParserError, *OutboundHttp::NETWORK_ERRORS => e
+    # 相手のサーバが応答しない・壊れた応答を返した
+    Rails.logger.warn "⚠️ WebFinger fetch failed for #{username}@#{domain}: #{e.class}: #{e.message}"
+    nil
   rescue StandardError => e
-    Rails.logger.error "WebFinger fetch failed for #{username}@#{domain}: #{e.message}"
+    Rails.logger.error "❌ WebFinger fetch failed for #{username}@#{domain}: #{e.class}: #{e.message}"
     nil
   end
 

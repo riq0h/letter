@@ -7,11 +7,12 @@ RSpec.describe SearchInteractor do
   let(:params) { { q: 'test query' } }
 
   describe '.search' do
-    it 'returns failure for empty query' do
+    # 入力の途中の空の検索は失敗ではない(MastodonのSearchServiceと同じく空の結果)
+    it 'returns empty results for an empty query' do
       result = described_class.search({ q: '' }, current_user)
 
-      expect(result).to be_failure
-      expect(result.error).to eq('Search query is required')
+      expect(result).to be_success
+      expect(result.results).to eq(accounts: [], statuses: [], hashtags: [])
     end
 
     it 'returns success for valid query' do

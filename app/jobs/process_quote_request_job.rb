@@ -114,6 +114,7 @@ class ProcessQuoteRequestJob < ApplicationJob
     result = InboxDelivery.new(payload, @quoted.actor).deliver(@requester.inbox_url)
     return unless result
 
-    Rails.logger.info "💬 Quote request #{@request['id']}: #{payload['type']} sent (#{result[:success] ? 'ok' : result[:error]})"
+    # 届かなかった理由は、ActivitySenderがwarnで残している
+    Rails.logger.info "💬 Quote request #{@request['id']}: #{payload['type']} #{result[:success] ? 'sent' : 'not delivered'}"
   end
 end

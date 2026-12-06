@@ -107,7 +107,7 @@ module ErrorResponseHelper
   # 汎用エラーハンドリング（JSONレスポンス付き）
   def handle_general_error(error, context = nil)
     log_prefix = context || self.class.name.demodulize.downcase.gsub('controller', '')
-    Rails.logger.error "#{log_prefix.capitalize} processing error: #{error.message}"
+    Rails.logger.error "#{log_prefix.capitalize} processing error: #{error.class}: #{error.message}"
     Rails.logger.error error.backtrace.first(5).join("\n")
     render json: { error: 'Internal server error' }, status: :internal_server_error
   end

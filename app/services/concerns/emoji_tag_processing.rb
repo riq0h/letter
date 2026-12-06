@@ -39,15 +39,23 @@ module EmojiTagProcessing
       # 保存してあるURLと違うときだけ更新する(表示用の image_url は取り込み済みの画像のURLを返すので、比べない)
       existing.update_remote_image_url!(icon_url)
     else
-      CustomEmoji.create!(
-        shortcode: shortcode,
-        domain: domain,
-        image_url: icon_url,
-        visible_in_picker: false,
-        disabled: false
-      )
+      create_remote_emoji(shortcode, domain, icon_url)
     end
+  rescue ActiveRecord::RecordInvalid => e
+    # ショートコードに使えない文字があるなど、相手のサーバの絵文字が保存できる形でなかった
+    Rails.logger.warn "⚠️ Ignored emoji tag :#{shortcode}: from #{domain}: #{e.message}"
   rescue StandardError => e
-    Rails.logger.error "Failed to process emoji tag :#{shortcode}: from #{domain}: #{e.message}"
+    Rails.logger.error "❌ Failed to process emoji tag :#{shortcode}: from #{domain}: #{e.class}: #{e.message}"
+  end
+
+  # 同じ絵文字を使った文書が同時に届くと、ほかの処理が先に作ることがある(一意の索引か検証に当たる)。
+  # そのときは、作られた絵文字を使う
+  def create_remote_emoji(shortcode, domain, icon_url)
+    CustomEmoji.create!(shortcode: shortcode, domain: domain, image_url: icon_url, visible_in_picker: false, disabled: false)
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    created = CustomEmoji.find_by(shortcode: shortcode, domain: domain)
+    raise unless created
+
+    created.update_remote_image_url!(icon_url)
   end
 end

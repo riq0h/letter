@@ -138,7 +138,7 @@ class RemoteEmojiCopyService
 
     local_emoji
   rescue StandardError => e
-    Rails.logger.error "Failed to create local copy of emoji :#{remote_emoji.shortcode}: #{e.message}"
+    Rails.logger.warn "Failed to create local copy of emoji :#{remote_emoji.shortcode}: #{e.class}: #{e.message}"
     raise "Failed to create local copy: #{e.message}"
   end
 
@@ -156,7 +156,8 @@ class RemoteEmojiCopyService
 
     response.body
   rescue StandardError => e
-    Rails.logger.error "Image download failed for #{image_url}: #{e.message}"
+    # 相手のサーバが画像を返さない・画像でないものを返した
+    Rails.logger.warn "Image download failed for #{image_url}: #{e.class}: #{e.message}"
     raise "画像のダウンロードに失敗しました: #{e.message}"
   end
 
@@ -167,7 +168,7 @@ class RemoteEmojiCopyService
 
     attach_image_file(emoji, image_data, filename, content_type, folder: folder)
   rescue StandardError => e
-    Rails.logger.error "Failed to attach image to emoji: #{e.message}"
+    Rails.logger.error "Failed to attach image to emoji: #{e.class}: #{e.message}"
     raise "画像の添付に失敗しました: #{e.message}"
   end
 

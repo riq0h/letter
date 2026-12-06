@@ -136,8 +136,12 @@ module Search
 
       actor_fetcher = ActorFetcher.new
       actor_fetcher.create_actor_from_data(data['id'], data)
+    rescue ActivityPub::ActorFetchError => e
+      # アカウントとして保存できない文書だった(相手のサーバの事情)
+      Rails.logger.warn "⚠️ アクター作成エラー: #{e.message}"
+      nil
     rescue StandardError => e
-      Rails.logger.error "アクター作成エラー: #{e.message}"
+      Rails.logger.error "❌ アクター作成エラー: #{e.class}: #{e.message}"
       nil
     end
 
@@ -159,7 +163,7 @@ module Search
       Rails.logger.warn "⚠️ Could not save fetched object #{data['id']}: #{e.record.errors.full_messages.join(', ')}"
       ActivityPubObject.find_by(ap_id: data['id'])
     rescue StandardError => e
-      Rails.logger.error "リモートオブジェクト作成エラー: #{e.message}"
+      Rails.logger.error "リモートオブジェクト作成エラー: #{e.class}: #{e.message}"
       Rails.logger.error e.backtrace.first(5).join("\n")
       nil
     end

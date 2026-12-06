@@ -52,7 +52,7 @@ module Rfc9421SignatureVerification
     Rails.logger.warn "RFC9421 signature verification failed: #{e.message}"
     false
   rescue StandardError => e
-    Rails.logger.error "RFC9421 signature verification failed: #{e.message}"
+    Rails.logger.error "RFC9421 signature verification failed: #{e.class}: #{e.message}"
     false
   end
 

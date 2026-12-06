@@ -91,7 +91,7 @@ class FeaturedCollectionFetcher
     Rails.logger.info "📌 Synced #{objects.size} featured items for #{actor.username}@#{actor.domain}"
     objects
   rescue StandardError => e
-    Rails.logger.error "❌ Failed to sync featured collection for #{actor.username}@#{actor.domain}: #{e.message}"
+    Rails.logger.error "❌ Failed to sync featured collection for #{actor.username}@#{actor.domain}: #{e.class}: #{e.message}"
     nil
   end
 

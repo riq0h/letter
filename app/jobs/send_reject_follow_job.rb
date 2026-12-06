@@ -15,7 +15,8 @@ class SendRejectFollowJob < ApplicationJob
     result = InboxDelivery.new(reject, local_actor).deliver(follower.inbox_url)
     return unless result
 
-    Rails.logger.info "🚫 Reject Follow sent to #{follower.ap_id} (#{result[:success] ? 'ok' : result[:error]})"
+    # 届かなかった理由は、ActivitySenderがwarnで残している
+    Rails.logger.info "🚫 Reject Follow #{result[:success] ? 'sent' : 'not delivered'} to #{follower.ap_id}"
   end
 
   private

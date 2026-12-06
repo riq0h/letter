@@ -61,7 +61,8 @@ module ActivityPubInboxProcessing
 
     result = CreateActivityOrganizer.call(@activity, @sender, delivered_to: delivered_to_actor)
 
-    Rails.logger.error "Create activity failed: #{result.error}" unless result.success?
+    # 失敗の詳細(こちらの不具合ならerror)はCreateActivityOrganizerが残している
+    Rails.logger.warn "⚠️ Create activity not processed: #{result.error}" unless result.success?
     # データベースのロックなどで取り込めなかったときは、相手に送り直してもらう(何も保存していない)
     return head :service_unavailable if result.retryable?
 
