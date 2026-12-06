@@ -27,7 +27,7 @@ module MediaSerializer
     [] # エラー時は常に空配列を返す
   end
 
-  # 単一メディアのシリアライズ（MediaController用公開メソッド）
+  # 単一メディアのシリアライズ(メディアAPIのコントローラが使う)
   def serialized_media_attachment(media)
     serialize_single_media_attachment(media)
   end

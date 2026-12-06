@@ -1,6 +1,0 @@
-<%- submit_btn_css ||= 'btn btn-link' %>
-<%= form_tag oauth_application_path(application), method: :delete do %>
-  <%= submit_tag t('doorkeeper.applications.buttons.destroy'),
-                 data: { confirm_message: t('doorkeeper.applications.confirmations.destroy') },
-                 class: submit_btn_css %>
-<% end %>

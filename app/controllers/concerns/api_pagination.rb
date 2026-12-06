@@ -19,7 +19,6 @@ module ApiPagination
   def set_pagination_headers(items = @paginated_items)
     links = pagination_links(items)
     response.headers['Link'] = links if links.present?
-    response.headers['X-Total-Count'] = total_count(items).to_s if include_total_count?
   end
 
   # Mastodonの Api::Pagination と同じ形のLink。next は max_id(最後の項目より古い側)、
@@ -91,16 +90,5 @@ module ApiPagination
     return default if params[:limit].blank?
 
     params[:limit].to_i.clamp(1, default * LIMIT_FACTOR)
-  end
-
-  def include_total_count?
-    # オプション: 一部のエンドポイントで総数ヘッダーを追加
-    false
-  end
-
-  def total_count(items)
-    return items.count if items.respond_to?(:count)
-
-    items.size
   end
 end

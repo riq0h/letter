@@ -241,10 +241,7 @@ module ApiScopesTable # rubocop:disable Metrics/ModuleLength
     'GET /api/v1/instance/extended_description',
     'GET /api/v1/custom_emojis',
     'GET /api/v2/instance',
-    'GET /api/v2/suggestions',
-    'GET /api/v2/trends/tags',
-    'GET /api/v2/trends/statuses',
-    'GET /api/v2/trends/links'
+    'GET /api/v2/suggestions'
   ].freeze
 
   ALL_SCOPES = %w[profile read write follow push admin:read admin:write].freeze

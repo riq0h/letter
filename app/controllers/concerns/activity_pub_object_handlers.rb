@@ -205,6 +205,4 @@ module ActivityPubObjectHandlers
 
     Rails.logger.info "📊 Poll updated with remote vote counts for object #{object.id}"
   end
-
-  # 可視性判定
 end

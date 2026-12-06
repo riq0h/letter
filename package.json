@@ -4,8 +4,6 @@
   "type": "module",
   "description": "General Letter Publication System based on ActivityPub",
   "scripts": {
-    "build:css": "tailwindcss -i ./app/assets/stylesheets/application.tailwind.css -o ./app/assets/stylesheets/application.css --watch",
-    "build:css:prod": "tailwindcss -i ./app/assets/stylesheets/application.tailwind.css -o ./app/assets/stylesheets/application.css --minify",
     "lint:js": "eslint app/javascript --fix",
     "lint:css": "prettier --write 'app/assets/stylesheets/**/*.css'",
     "prettier": "prettier --write 'app/javascript/**/*.js' 'app/assets/stylesheets/**/*.css'",

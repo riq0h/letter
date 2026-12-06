@@ -11,13 +11,6 @@ class ErrorsController < ApplicationController
     end
   end
 
-  def unprocessable_entity
-    respond_to do |format|
-      format.json { render json: { error: 'Unprocessable Entity' }, status: :unprocessable_content }
-      format.all { render plain: 'Unprocessable Entity', status: :unprocessable_content }
-    end
-  end
-
   def internal_server_error
     respond_to do |format|
       format.json { render json: { error: 'Internal Server Error' }, status: :internal_server_error }

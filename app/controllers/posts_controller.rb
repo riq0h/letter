@@ -25,8 +25,6 @@ class PostsController < ApplicationController
                             .includes(:actor)
                             .group_by(&:reaction)
                             .sort_by { |_, favs| -favs.size }
-
-    setup_meta_tags
   end
 
   # GET /@{username}/{id}/embed
@@ -59,43 +57,6 @@ class PostsController < ApplicationController
     return render json: { error: 'Object not found' }, status: :not_found unless @post.publicly_accessible?
 
     render json: ActivityPubObjectSerializer.new(@post).to_activitypub, content_type: 'application/activity+json'
-  end
-
-  def setup_meta_tags
-    title = truncate(@post.content_plaintext, length: 60)
-    description = truncate(@post.content_plaintext, length: 160)
-
-    configure_meta_tags(title, description)
-  end
-
-  def configure_meta_tags(title, description)
-    image_url = @post.ordered_media_attachments.first&.url || @actor.avatar_url
-
-    @meta_tags = {
-      title: title,
-      description: description,
-      og: build_og_tags(description, image_url),
-      twitter: build_twitter_tags(description, image_url)
-    }
-  end
-
-  def build_og_tags(description, image_url)
-    {
-      title: "#{@actor.display_name} (@#{@actor.username})",
-      description: description,
-      type: 'article',
-      url: @post.public_url,
-      image: image_url
-    }
-  end
-
-  def build_twitter_tags(description, image_url)
-    {
-      card: @post.ordered_media_attachments.any? ? 'summary_large_image' : 'summary',
-      title: "#{@actor.display_name} (@#{@actor.username})",
-      description: description,
-      image: image_url
-    }
   end
 
   def set_post
@@ -138,14 +99,5 @@ class PostsController < ApplicationController
 
   def render_not_found
     render plain: 'Not Found', status: :not_found
-  end
-
-  attr_writer :meta_tags
-
-  def truncate(text, options = {})
-    return '' if text.blank?
-
-    length = options[:length] || 30
-    text.length > length ? "#{text[0...length]}..." : text
   end
 end

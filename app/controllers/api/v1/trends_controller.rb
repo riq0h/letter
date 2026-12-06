@@ -9,8 +9,6 @@ module Api
       TRENDS_CACHE_TTL = 1.hour
       MAX_TRENDING_TAGS = 20
 
-      include StatusSerializationHelper
-      include AccountSerializer
       include TagSerializer
 
       before_action :doorkeeper_authorize!
@@ -64,8 +62,6 @@ module Api
                  .limit(MAX_TRENDING_TAGS)
                  .pluck(:tag_id)
       end
-
-      # AccountSerializer から継承されたメソッドを使用
     end
   end
 end

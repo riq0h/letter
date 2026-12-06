@@ -33,7 +33,6 @@ module StatusSerializationHelper
         .merge(interaction_data(status))
         .merge(content_data(status, shallow_quote: shallow_quote))
         .merge(metadata_data(status))
-        .merge(ensure_required_arrays)
     rescue StandardError => e
       Rails.logger.error "💥 Failed to serialize status #{status.id}: #{e.class}: #{e.message}"
       Rails.logger.error e.backtrace.first(5).join("\n") if e.backtrace
@@ -525,11 +524,6 @@ module StatusSerializationHelper
     return value if value.is_a?(Array)
 
     [value] # 単一の値を配列に変換
-  end
-
-  def ensure_required_arrays
-    # moshidonの@RequiredFieldに対応
-    {}
   end
 
   # APIで返す本文。最初に許可リストで無害化し(絵文字の<img>はショートコードに戻る)、

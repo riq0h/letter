@@ -13,11 +13,6 @@ Rails.application.routes.draw do
       # サジェスト (v2)
       get '/suggestions', to: 'suggestions#index'
 
-      # トレンド (v2)
-      get '/trends/tags', to: 'trends#tags'
-      get '/trends/statuses', to: 'trends#statuses'
-      get '/trends/links', to: 'trends#links'
-
       # 通知 (v2) - グループ化通知
       get '/notifications', to: 'notifications#index'
       get '/notifications/unread_count', to: 'notifications#unread_count'

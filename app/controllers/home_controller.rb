@@ -64,10 +64,6 @@ class HomeController < ApplicationController
     build_timeline_items_from_posts_and_reblogs(posts, reblogs)
   end
 
-  def find_post_by_id(id)
-    ActivityPubObject.find_by(id: id)
-  end
-
   def check_older_posts_available
     return false unless @posts.any?
 

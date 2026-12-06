@@ -8,10 +8,6 @@ Rails.application.routes.draw do
   # ヘルスチェックエンドポイント
   get 'up' => 'rails/health#show', :as => :rails_health_check
 
-  # PWAファイル
-  get 'service-worker' => 'rails/pwa#service_worker', :as => :pwa_service_worker
-  get 'manifest' => 'rails/pwa#manifest', :as => :pwa_manifest
-
   # ================================
   # 分割されたルートファイルを読み込み
   # ================================
@@ -41,6 +37,8 @@ Rails.application.routes.draw do
   # OAuth 2.0 Routes
   use_doorkeeper do
     controllers tokens: 'oauth/tokens', authorized_applications: 'oauth/authorized_applications'
+    # アプリの管理画面(/oauth/applications)は使わない
+    skip_controllers :applications
   end
 
   # ================================

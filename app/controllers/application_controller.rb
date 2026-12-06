@@ -84,10 +84,6 @@ class ApplicationController < ActionController::Base
     entries.sort_by { |_, quality, index| [quality, index] }.map(&:first).uniq
   end
 
-  def activitypub_content_type
-    'application/activity+json; charset=utf-8'
-  end
-
   # 一貫したbase_url取得（環境変数制御下）
   def activitypub_base_url
     Rails.application.config.activitypub.base_url

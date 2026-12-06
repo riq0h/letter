@@ -32,10 +32,6 @@ module Api
       current_user
     end
 
-    def require_authenticated_user!
-      render_authentication_required unless current_user
-    end
-
     def require_user!
       if current_user && !current_user.local?
         render_local_only
@@ -131,14 +127,6 @@ module Api
 
     def not_found
       render_not_found
-    end
-
-    def unprocessable_entity
-      render_validation_failed
-    end
-
-    def too_many_requests
-      render_rate_limited
     end
   end
 end

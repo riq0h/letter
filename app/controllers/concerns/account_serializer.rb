@@ -149,10 +149,6 @@ module AccountSerializer
     account.local? ? account.username : account.full_username
   end
 
-  def account_statuses_count(account)
-    account.statuses_count || 0
-  end
-
   def account_last_status_at(account)
     return @last_status_at_cache[account.id] if defined?(@last_status_at_cache) && @last_status_at_cache
 

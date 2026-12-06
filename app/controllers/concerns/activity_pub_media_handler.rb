@@ -82,7 +82,7 @@ module ActivityPubMediaHandler
   def build_media_attachment_attributes(object, attachment_data, url, media_type, file_name)
     # content_typeが空の場合、media_typeから推測
     content_type = attachment_data['mediaType']
-    if content_type.blank? || content_type == ''
+    if content_type.blank?
       content_type = case media_type
                      when 'video'
                        'video/mp4'
