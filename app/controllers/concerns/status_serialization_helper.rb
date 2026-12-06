@@ -23,7 +23,7 @@ module StatusSerializationHelper
   # 先読みしたものを置くインスタンス変数。1つのインスタンスで別々の出来事を直列化するときは、出来事ごとに捨てる
   PRELOADED_STATUS_DATA = %i[
     @reply_to_cache @reply_to_fallback_cache @favourited_ids @reblogged_ids @bookmarked_ids @pinned_ids @quoted_ids
-    @muted_account_ids @quote_cache @quotes_count_cache @link_preview_cache @mentions_cache @emoji_cache
+    @muted_conversation_keys @quote_cache @quotes_count_cache @link_preview_cache @mentions_cache @emoji_cache
     @account_emoji_cache @last_status_at_cache
   ].freeze
 
@@ -140,7 +140,7 @@ module StatusSerializationHelper
     @bookmarked_ids = current_user.bookmarks.where(object_id: status_ids).pluck(:object_id).to_set
     @pinned_ids = current_user.pinned_statuses.where(object_id: status_ids).pluck(:object_id).to_set
     @quoted_ids = current_user.quote_posts.where(quoted_object_id: status_ids).pluck(:quoted_object_id).to_set
-    @muted_account_ids = current_user.mutes.pluck(:target_actor_id).to_set
+    @muted_conversation_keys = current_user.conversation_mutes.pluck(:conversation_ap_id).to_set
   end
 
   def favourited_by_current_user?(status)
@@ -160,10 +160,10 @@ module StatusSerializationHelper
   def muted_by_current_user?(status)
     return false unless current_user
 
-    # アカウントミュートに基づく（会話ミュートは未実装）
-    return @muted_account_ids.include?(status.actor_id) if defined?(@muted_account_ids) && @muted_account_ids
+    # 投稿の属する会話をミュートしているか(Mastodonの muted と同じ)。作者のミュートは relationship の muting で返す
+    return @muted_conversation_keys.include?(status.conversation_key) if defined?(@muted_conversation_keys) && @muted_conversation_keys
 
-    current_user.muting?(status.actor)
+    current_user.muting_conversation?(status)
   end
 
   def bookmarked_by_current_user?(status)

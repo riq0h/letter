@@ -137,6 +137,7 @@ class Notification < ApplicationRecord
     # 通知APIはローカルユーザしか認証できないため、リモート宛は読まれることがない
     return nil unless attrs[:account]&.local?
     return nil if dropped?(attrs[:account], attrs[:from_account])
+    return nil if conversation_muted?(attrs)
 
     create!(attrs)
   rescue ActiveRecord::RecordNotUnique
@@ -154,6 +155,15 @@ class Notification < ApplicationRecord
 
     # ドメインブロックしたサーバの相手でも、フォローしている相手からの通知は受け取る
     sender.domain.present? && recipient.domain_blocking?(sender.domain.downcase) && !recipient.following.exists?(sender.id)
+  end
+
+  # 受信者がミュートした会話の投稿についての通知か(Mastodonの NotifyService の conversation_muted? と同じ)。
+  # 返信・お気に入り・ブースト・引用・投票の終了・編集のどれも、会話をミュートしていれば作らない
+  def self.conversation_muted?(attrs)
+    return false unless attrs[:activity_type] == 'ActivityPubObject'
+    return false unless attrs[:account].conversation_mutes.exists?
+
+    attrs[:account].muting_conversation?(ActivityPubObject.find_by(id: attrs[:activity_id]))
   end
 
   private

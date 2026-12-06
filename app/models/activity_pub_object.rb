@@ -329,6 +329,11 @@ class ActivityPubObject < ApplicationRecord
     current
   end
 
+  # 会話を表す値。conversation_ap_id が空の投稿では、保存時に付ける値(set_conversation_id)と同じ求め方をする
+  def conversation_key
+    conversation_ap_id.presence || in_reply_to_ap_id.presence || ap_id
+  end
+
   def conversation_thread
     return ActivityPubObject.where(id: id) if conversation_ap_id.blank?
 

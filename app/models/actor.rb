@@ -55,6 +55,7 @@ class Actor < ApplicationRecord
   has_many :muted_actors, through: :mutes, source: :target_actor
   has_many :muted_by, class_name: 'Mute', foreign_key: :target_actor_id, dependent: :destroy, inverse_of: :target_actor
   has_many :muting_actors, through: :muted_by, source: :actor
+  has_many :conversation_mutes, dependent: :delete_all
 
   # ドメインブロック
   has_many :domain_blocks, dependent: :destroy
@@ -308,6 +309,24 @@ class Actor < ApplicationRecord
     return false unless actor
 
     mutes.exists?(target_actor: actor)
+  end
+
+  # 会話のミュート(Mastodonの mute_conversation! / unmute_conversation! / muting_conversation? と同じ)。
+  # 会話は、その中の投稿で指定する
+  def mute_conversation!(status)
+    conversation_mutes.find_or_create_by!(conversation_ap_id: status.conversation_key)
+  rescue ActiveRecord::RecordNotUnique
+    conversation_mutes.find_by!(conversation_ap_id: status.conversation_key)
+  end
+
+  def unmute_conversation!(status)
+    conversation_mutes.where(conversation_ap_id: status.conversation_key).delete_all
+  end
+
+  def muting_conversation?(status)
+    return false unless status
+
+    conversation_mutes.exists?(conversation_ap_id: status.conversation_key)
   end
 
   def muted_by?(actor)

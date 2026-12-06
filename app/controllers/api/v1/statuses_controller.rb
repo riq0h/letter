@@ -266,17 +266,18 @@ module Api
       def mute
         return render_authentication_required unless current_user
 
-        # 会話ミュートはステータスのmutedフラグとして扱う
-        # conversation_mutes テーブルがない場合はステータスレベルで管理
-        @status_mutes ||= {}
-        render json: serialized_status(@status).merge(muted: true)
+        # 投稿の属する会話をミュートし、その会話の投稿についての通知を止める
+        # (Mastodonの Api::V1::Statuses::MutesController と同じ)
+        current_user.mute_conversation!(@status)
+        render json: serialized_status(@status)
       end
 
       # POST /api/v1/statuses/:id/unmute
       def unmute
         return render_authentication_required unless current_user
 
-        render json: serialized_status(@status).merge(muted: false)
+        current_user.unmute_conversation!(@status)
+        render json: serialized_status(@status)
       end
 
       # PUT /api/v1/statuses/:id

@@ -27,13 +27,29 @@ RSpec.describe 'Status entity fields' do
       expect(result[:muted]).to be(false)
     end
 
-    it 'sets muted to true when actor is muted' do
+    it 'sets muted to true when the conversation is muted' do
+      user.mute_conversation!(status)
+
+      result = controller_instance.send(:serialized_status, status)
+      expect(result[:muted]).to be(true)
+    end
+
+    it 'does not set muted for a status of a muted account (that is the muting of the relationship)' do
       muted_actor = create(:actor, local: true)
       muted_status = create(:activity_pub_object, :note, actor: muted_actor)
       create(:mute, actor: user, target_actor: muted_actor)
 
       result = controller_instance.send(:serialized_status, muted_status)
-      expect(result[:muted]).to be(true)
+      expect(result[:muted]).to be(false)
+    end
+
+    it 'uses the preloaded conversation mutes' do
+      other = create(:activity_pub_object, :note, actor: user)
+      user.mute_conversation!(status)
+      controller_instance.send(:preload_interaction_data, [status, other])
+
+      expect(controller_instance.send(:serialized_status, status)[:muted]).to be(true)
+      expect(controller_instance.send(:serialized_status, other)[:muted]).to be(false)
     end
 
     it 'includes filtered field as empty array' do
