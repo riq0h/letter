@@ -142,10 +142,11 @@ RSpec.describe LocalAccountDeletionService do
 
   it 'sends neither the deletion of each post nor the undoing of each block' do
     populate(account)
+    queued_before = enqueued_jobs.size
 
     described_class.new(account).call
 
-    expect(enqueued_jobs.pluck(:job)).not_to include(SendActivityJob, SendUnblockJob, SendPinnedStatusRemoveJob)
+    expect(enqueued_jobs.drop(queued_before).pluck(:job)).not_to include(SendActivityJob, SendUnblockJob, SendPinnedStatusRemoveJob)
     expect(Activity.where(activity_type: 'Delete')).to be_empty
   end
 
