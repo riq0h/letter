@@ -22,6 +22,10 @@ class SearchInteractor
     end
   end
 
+  # 既定の件数はMastodon(Api::V2::SearchController)と同じ20件。上限はMastodonの40件より広い80件
+  DEFAULT_LIMIT = 20
+  MAX_LIMIT = 80
+
   def self.search(params, current_user)
     new(params, current_user).search
   end
@@ -32,15 +36,24 @@ class SearchInteractor
     @remote_resolver = Search::RemoteResolverService.new
   end
 
-  # 検索を実行
+  # - URLは、このサーバのものか resolve のときに、指しているアカウントか投稿だけを返す
+  #   (MastodonのSearchServiceと同じ)
+  # - それ以外は、アカウント・投稿・ハッシュタグをそれぞれ検索語として探す
   def search
     return failure('Search query is required') if search_query.blank?
 
-    search_results = {
-      accounts: search_accounts,
-      statuses: search_statuses,
-      hashtags: search_hashtags
-    }
+    resource = url_query? ? url_resource : nil
+    search_results = if resource
+                       url_resource_results(resource)
+                     elsif url_query? && resolve_remote?
+                       empty_results
+                     else
+                       {
+                         accounts: account_searchable? ? search_accounts : [],
+                         statuses: status_searchable? ? search_local_statuses : [],
+                         hashtags: hashtag_searchable? ? search_hashtags : []
+                       }
+                     end
 
     success(search_results)
   rescue StandardError => e
@@ -60,105 +73,62 @@ class SearchInteractor
     Result.new(success: false, error: error)
   end
 
-  def search_accounts
-    return [] if search_query.blank?
-
-    accounts = []
-    accounts.concat(resolve_remote_accounts) if should_resolve_remote_accounts?
-    accounts.concat(search_domain_accounts) if should_search_domain_accounts?
-    accounts.concat(search_accounts_by_username) if should_search_local_accounts?
-    accounts.uniq(&:id)
+  def empty_results
+    { accounts: [], statuses: [], hashtags: [] }
   end
 
-  def search_statuses
-    return [] if search_query.blank?
-    return [] if account_query? || domain_query?
+  # URLの指すものが見つかったときは、それだけを結果にする。
+  # type の指定と種類が合わないとき、2ページ目以降のときは何も返さない
+  def url_resource_results(resource)
+    kind = resource.is_a?(Actor) ? :accounts : :statuses
+    results = empty_results
+    results[kind] = [resource] if (search_type.blank? || search_type == kind.to_s) && !search_offset.positive?
+    results
+  end
 
-    statuses = []
-    statuses.concat(resolve_remote_statuses) if should_resolve_remote_statuses?
-    statuses.concat(search_local_statuses) if should_search_local_statuses?
-    statuses.uniq(&:id)
+  # このサーバのURLは記録から探す。他サーバのURLは、resolve のときだけ取りに行く
+  def url_resource
+    if local_url_query?
+      local_url_resource
+    elsif resolve_remote?
+      remote_resolver.resolve_remote_url(search_query)
+    end
+  end
+
+  def local_url_resource
+    path = search_query.delete_prefix(Rails.application.config.activitypub.base_url)
+    if (match = path.match(/\A\/(?:users\/|@)([^\/?#]+)\/?\z/))
+      Actor.find_handle(match[1])
+    else
+      ActivityPubObject.find_by(ap_id: search_query, local: true)
+    end
+  end
+
+  def search_accounts
+    AccountSearchService.new(current_user, remote_resolver: remote_resolver)
+                        .call(search_query, limit: result_limit, offset: search_offset, resolve: resolve_remote?,
+                                            following: params[:following].to_s == 'true')
   end
 
   def search_hashtags
-    return [] if search_query.blank?
-    return [] if %w[accounts statuses].include?(search_type)
+    tag_query = Tag.normalize(search_query.delete_prefix('#'))
+    return [] if tag_query.blank?
 
-    tag_query = search_query.gsub(/^#/, '')
-    Tag.where("name LIKE ? ESCAPE '\\'", "%#{ActiveRecord::Base.sanitize_sql_like(tag_query)}%")
-       .order(usage_count: :desc)
-       .limit(hashtag_limit)
+    # 名前の前方一致(MastodonのTag.search_forと同じ)。名前は小文字で保存されていて、一意索引で探せる
+    Tag.where(name: tag_query...(tag_query + AccountSearchService::RANGE_END))
+       .order(usage_count: :desc, name: :asc)
+       .offset(search_offset)
+       .limit(result_limit)
        .to_a
   end
 
-  def resolve_remote_accounts
-    return [] if search_query.blank?
-    return [] unless resolve_remote? && account_query?
-
-    remote_account = remote_resolver.resolve_remote_account(search_query)
-    remote_account ? [remote_account] : []
-  end
-
-  def search_domain_accounts
-    return [] if search_query.blank?
-    return [] unless domain_query?
-
-    remote_resolver.search_domain_accounts(search_query, offset: params[:offset].to_i, limit: account_limit)
-  end
-
-  def resolve_remote_statuses
-    return [] if search_query.blank?
-    return [] unless resolve_remote? && url_query?
-
-    remote_status = remote_resolver.resolve_remote_status(search_query)
-    remote_status ? [remote_status] : []
-  end
-
-  def search_accounts_by_username
-    return [] if search_query.blank?
-    return [] unless should_search_local_accounts?
-
-    results = []
-
-    # @username単体での完全一致検索
-    if local_username_query?
-      username = search_query.gsub(/^@/, '')
-      exact_matches = Actor.where(username: username)
-      results.concat(exact_matches)
-    end
-
-    # ローカルドメインのURL形式での検索
-    if local_url_query?
-      username = extract_username_from_local_url
-      if username
-        exact_matches = Actor.where(username: username, local: true)
-        results.concat(exact_matches)
-      end
-    end
-
-    # ローカルアカウントの部分一致検索
-    sanitized_query = ActiveRecord::Base.sanitize_sql_like(clean_search_query)
-    partial_matches = Actor.where(local: true)
-                           .where("username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\'",
-                                  "%#{sanitized_query}%", "%#{sanitized_query}%")
-                           .limit(account_limit)
-
-    results.concat(partial_matches)
-    results.uniq(&:id).take(account_limit)
-  end
-
   def search_local_statuses
-    return [] if search_query.blank?
-    return [] unless should_search_local_statuses?
-    # ハッシュタグクエリはスキップ（投稿検索でハッシュタグ文字は問題を起こすため）
-    return [] if search_query.start_with?('#')
-
     search_query_obj = SearchQuery.new(
       query: search_query,
       since_time: parse_time(params[:since]),
       until_time: parse_time(params[:until]),
-      limit: status_limit,
-      offset: params[:offset].to_i,
+      limit: result_limit,
+      offset: search_offset,
       current_user: current_user
     )
 
@@ -173,91 +143,52 @@ class SearchInteractor
     end
   end
 
-  def should_resolve_remote_accounts?
-    resolve_remote? && account_query?
+  def account_searchable?
+    type_allows?('accounts')
   end
 
-  def should_resolve_remote_statuses?
-    resolve_remote? && url_query?
+  # アカウントの表記(@ を含む1語)と # で始まる語は、投稿の本文として探さない
+  def status_searchable?
+    type_allows?('statuses') && !search_query.start_with?('#') &&
+      !(search_query.include?('@') && !search_query.match?(/[[:space:]]/))
   end
 
-  def should_search_local_accounts?
-    %w[statuses hashtags].exclude?(search_type)
+  def hashtag_searchable?
+    type_allows?('hashtags')
   end
 
-  def should_search_local_statuses?
-    %w[accounts hashtags].exclude?(search_type)
+  def type_allows?(type)
+    search_type.blank? || search_type == type
   end
 
   def search_query
-    params[:q].to_s.strip
+    @search_query ||= params[:q].to_s.strip
   end
 
   def search_type
     params[:type]&.to_s
   end
 
+  # 種類を指定しない検索は、常に先頭から返す(Mastodonと同じ)
+  def search_offset
+    search_type.blank? ? 0 : [params[:offset].to_i, 0].max
+  end
+
   def resolve_remote?
-    params[:resolve] == 'true' && current_user
-  end
-
-  def account_query?
-    AccountIdentifier.account_query?(search_query)
-  end
-
-  def domain_query?
-    AccountIdentifier.domain_query?(search_query)
-  end
-
-  def should_search_domain_accounts?
-    domain_query?
+    params[:resolve].to_s == 'true' && current_user.present?
   end
 
   def url_query?
-    search_query.match?(/^https?:\/\//)
-  end
-
-  def local_username_query?
-    search_query.start_with?('@') && search_query.count('@') == 1
+    AccountIdentifier.url_query?(search_query)
   end
 
   def local_url_query?
-    return false unless url_query?
-
-    local_base_url = Rails.application.config.activitypub.base_url
-    search_query.start_with?(local_base_url)
+    base_url = Rails.application.config.activitypub.base_url
+    search_query == base_url || search_query.start_with?("#{base_url}/")
   end
 
-  def extract_username_from_local_url
-    return nil unless local_url_query?
-
-    # ローカルURL形式 /users/username から username を抽出
-    return unless search_query =~ /\/users\/([^\/]+)$/
-
-    ::Regexp.last_match(1)
-  end
-
-  def clean_search_query
-    search_query.gsub(/^@/, '')
-  end
-
-  def account_limit
-    search_limit_for(%w[statuses hashtags])
-  end
-
-  def status_limit
-    search_limit_for(%w[accounts hashtags])
-  end
-
-  def hashtag_limit
-    search_limit_for(%w[accounts statuses])
-  end
-
-  def search_limit_for(excluded_types)
-    return 0 if excluded_types.include?(search_type)
-
-    clamped = [params[:limit].to_i, 40].min
-    clamped.positive? ? clamped : 20
+  def result_limit
+    AccountSearchService.clamp_limit(params[:limit], default: DEFAULT_LIMIT, max: MAX_LIMIT)
   end
 
   def parse_time(time_param)

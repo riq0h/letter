@@ -5,6 +5,8 @@
 class AccountIdentifier
   attr_reader :username, :domain
 
+  HANDLE_RE = /\A(?:acct:|@)?([a-z0-9_]+(?:[.-]+[a-z0-9_]+)*)@([[:word:]]+(?:[.-]+[[:word:]]+)*)\z/i
+
   def initialize(username, domain = nil)
     @username = username&.strip
     @domain = domain&.strip&.downcase
@@ -107,23 +109,18 @@ class AccountIdentifier
     [username, domain].hash
   end
 
-  # クエリ文字列がアカウント形式かどうかを判定
-  def self.account_query?(query)
-    return false if query.blank?
+  # user@domain がそろった表記(先頭の @ や acct: は付いていてもよい)ならAccountIdentifierを返す。
+  # ユーザ名だけ、ドメインだけ、URL、空白を含む文字列は nil。
+  # ドメインは、語を . か - の並びでつないだもの(xn--… のようなPunycodeを含む)
+  def self.parse_handle(string)
+    match = HANDLE_RE.match(string.to_s.strip)
+    return nil unless match
 
-    # URL形式のユーザプロファイルもアカウントクエリとして扱う
-    return true if query.match?(/^https?:\/\/[^\/]+\/users\/[^\/]+$/)
-
-    query.match?(/^@?[\w.-]+@[\w.-]+\.\w+$/) ||
-      query.start_with?('@') ||
-      domain_query?(query)
+    new(match[1], match[2])
   end
 
-  # ドメイン形式のクエリかどうかを判定
-  def self.domain_query?(query)
-    return false if query.blank?
-
-    # domain.com形式（@やusernameなし）
-    query.match?(/^[\w.-]+\.\w+$/) && query.exclude?('@')
+  # http(s) のURLかどうか。URLはアカウントの表記(user@domain)とは別に、取得して種類を確かめる
+  def self.url_query?(string)
+    string.to_s.match?(/\Ahttps?:\/\/\S+\z/)
   end
 end

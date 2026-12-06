@@ -8,17 +8,20 @@ module Search
     include ActivityPubVisibilityHelper
     include ActivityPubHelper
     include ActivityPubUtilityHelpers
-    include SsrfProtection
 
     def initialize
       @web_finger_service = WebFingerService.new
     end
 
+    # user@domain の表記(WebFinger)か、アカウントのURLから、他サーバのアカウントを取得する
     def resolve_remote_account(query)
-      return nil unless account_query?(query)
+      return resolve_remote_url(query, only: :account) if url_query?(query)
+
+      identifier = AccountIdentifier.parse_handle(query)
+      return nil unless identifier
 
       begin
-        actor_data = @web_finger_service.fetch_actor_data(query)
+        actor_data = @web_finger_service.fetch_actor_data(identifier.to_s)
         return nil unless actor_data
 
         create_actor_from_data(actor_data)
@@ -28,43 +31,28 @@ module Search
       end
     end
 
-    def search_domain_accounts(domain, offset: 0, limit: 20)
-      return [] unless domain_query?(domain)
+    # URLを取得し、文書の種類に応じてアカウント(Actor)か投稿(ActivityPubObject)を返す
+    # (MastodonのResolveURLServiceと同じ)。プロフィールのURL(/@name)のように文書のidと違うURLでもよい。
+    # only: に :account か :status を渡すと、その種類の文書だけを保存して返す
+    def resolve_remote_url(url, only: nil, fetch_quote: true)
+      return nil unless url_query?(url)
 
-      accounts = []
+      begin
+        known = known_resource(url)
+        return permitted_resource(known, only) if known
 
-      # 既存のローカルデータベースから検索
-      existing_accounts = Actor.where(domain: domain)
-                               .where(local: false)
-                               .order(updated_at: :desc)
-                               .offset(offset)
-                               .limit([limit, 40].min)
-      accounts.concat(existing_accounts)
+        data = fetch_activitypub_object(url)
+        return nil unless data.is_a?(Hash) && data['id'].is_a?(String)
 
-      # 最初のページでアカウント数が少ない場合のみリモートから発見を試行
-      if offset.zero? && accounts.length < limit
-        remote_accounts = discover_remote_domain_accounts(domain)
-        accounts.concat(remote_accounts)
+        if ActorFetcher.actor_type?(data['type'])
+          create_actor_from_data(data) unless only == :status
+        elsif only != :account
+          ActivityPubObject.find_by(ap_id: data['id']) || create_remote_object(data, fetch_quote: fetch_quote)
+        end
+      rescue StandardError => e
+        Rails.logger.warn "リモートURL解決エラー: #{e.message}"
+        nil
       end
-
-      accounts.uniq(&:id).take(limit)
-    end
-
-    def discover_remote_domain_accounts(domain)
-      return [] if domain.blank?
-
-      discovered_accounts = []
-
-      # 1. インスタンス情報からユーザを発見
-      discovered_accounts.concat(fetch_instance_directory(domain))
-
-      # 2. よく知られたアカウントを試す
-      discovered_accounts.concat(try_common_usernames(domain))
-
-      discovered_accounts.uniq(&:id).take(10)
-    rescue StandardError => e
-      Rails.logger.warn "ドメインアクター発見エラー (#{domain}): #{e.message}"
-      []
     end
 
     # fetch_quote: false のときは、取得した投稿が引用している未知の投稿を取りに行かない
@@ -113,6 +101,17 @@ module Search
     end
 
     private
+
+    # 文書のidとして知っているアカウントか投稿
+    def known_resource(url)
+      Actor.find_by(ap_id: url) || ActivityPubObject.find_by(ap_id: url)
+    end
+
+    def permitted_resource(resource, only)
+      return resource if only.nil?
+
+      resource if resource.is_a?(only == :account ? Actor : ActivityPubObject)
+    end
 
     # 作者が expected_actor_uri で、DM でない文書か(DM はピン留めにしないので、保存もしない)
     def pinnable_document?(data, expected_actor_uri)
@@ -182,82 +181,8 @@ module Search
       actor
     end
 
-    def account_query?(query)
-      AccountIdentifier.account_query?(query)
-    end
-
-    def domain_query?(query)
-      AccountIdentifier.domain_query?(query)
-    end
-
     def url_query?(query)
-      query.match?(/^https?:\/\//)
-    end
-
-    def fetch_instance_directory(domain)
-      return [] if domain.blank?
-
-      begin
-        url = "https://#{domain}/api/v1/directory"
-        return [] unless validate_url_for_ssrf!(url)
-
-        response = OutboundHttp.get(url, headers: { 'Accept' => 'application/json',
-                                                    'User-Agent' => InstanceConfig.user_agent(:activitypub) },
-                                         open_timeout: 3, read_timeout: 5)
-        return [] unless response.code == 200
-
-        directory_data = JSON.parse(response.body)
-        return [] unless directory_data.is_a?(Array)
-
-        directory_data.take(5).filter_map do |account_data|
-          next unless account_data['username'] && account_data['acct']
-
-          create_actor_from_directory_data(account_data, domain)
-        end
-      rescue StandardError
-        []
-      end
-    end
-
-    def try_common_usernames(domain)
-      return [] if domain.blank?
-
-      common_usernames = %w[riq0h admin info news announce bot moderator support]
-      discovered = []
-
-      common_usernames.each do |username|
-        break if discovered.length >= 3
-
-        account = try_resolve_account("#{username}@#{domain}")
-        discovered << account if account
-      end
-
-      discovered
-    end
-
-    def create_actor_from_directory_data(account_data, domain)
-      username = account_data['username']
-      return nil unless username
-
-      # 既存アクターをチェック
-      existing_actor = Actor.find_by(username: username, domain: domain)
-      return existing_actor if existing_actor
-
-      # WebFingerで完全なプロフィールを取得
-      try_resolve_account("#{username}@#{domain}")
-    end
-
-    def try_resolve_account(acct)
-      return nil if acct.blank?
-
-      begin
-        actor_data = @web_finger_service.fetch_actor_data(acct)
-        return nil unless actor_data
-
-        create_actor_from_data(actor_data)
-      rescue StandardError
-        nil
-      end
+      AccountIdentifier.url_query?(query)
     end
   end
 end

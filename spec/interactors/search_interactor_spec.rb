@@ -139,14 +139,14 @@ RSpec.describe SearchInteractor do
 
       before do
         allow(Search::RemoteResolverService).to receive(:new).and_return(remote_resolver)
-        allow(remote_resolver).to receive(:resolve_remote_status).and_return(nil)
+        allow(remote_resolver).to receive(:resolve_remote_url).and_return(nil)
       end
 
-      it 'attempts to resolve remote status' do
+      it 'attempts to resolve the URL' do
         result = interactor.search
 
         expect(result).to be_success
-        expect(remote_resolver).to have_received(:resolve_remote_status)
+        expect(remote_resolver).to have_received(:resolve_remote_url).with('https://example.com/status/123')
       end
     end
   end

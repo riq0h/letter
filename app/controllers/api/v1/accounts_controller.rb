@@ -190,13 +190,13 @@ module Api
       def search
         return render_authentication_required unless current_user
 
-        query = params[:q].to_s.strip
-        limit = [params.fetch(:limit, 40).to_i, 80].min
-        resolve = params[:resolve] == 'true'
-
-        return render json: [] if query.blank?
-
-        accounts = search_accounts(query, limit, resolve: resolve)
+        accounts = AccountSearchService.new(current_user).call(
+          params[:q],
+          limit: AccountSearchService.clamp_limit(params[:limit]),
+          offset: params[:offset],
+          resolve: params[:resolve].to_s == 'true',
+          following: params[:following].to_s == 'true'
+        )
         render json: accounts.map { |account| serialized_account(account) }
       end
 
@@ -325,23 +325,6 @@ module Api
           # ブロックした相手からの通知も消す(Mastodonと同じ)
           Notification.where(account: current_user, from_account: @account).delete_all
         end
-      end
-
-      def search_accounts(query, limit, resolve: false)
-        # ローカル検索を実行
-        sanitized_query = ActiveRecord::Base.sanitize_sql_like(query)
-        local_accounts = Actor.where(
-          "username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\'",
-          "%#{sanitized_query}%", "%#{sanitized_query}%"
-        ).limit(limit)
-
-        # resolveがtrueで、ローカル結果が少ない場合はWebFinger解決を試行
-        if resolve && local_accounts.count < limit && query.include?('@')
-          remote_account = resolve_remote_account(query)
-          local_accounts = [remote_account] + local_accounts.to_a if remote_account && local_accounts.exclude?(remote_account)
-        end
-
-        local_accounts
       end
 
       # 他サーバのアカウントの投稿数・フォロー数・フォロワー数は、古くなっていればジョブで読み直す

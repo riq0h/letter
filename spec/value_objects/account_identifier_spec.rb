@@ -156,43 +156,34 @@ RSpec.describe AccountIdentifier do
     end
   end
 
-  describe '.account_query?' do
-    it 'returns true for @username@domain format' do
-      expect(described_class.account_query?('@alice@example.com')).to be true
+  describe '.parse_handle' do
+    it 'parses @username@domain and username@domain' do
+      expect(described_class.parse_handle('@alice@remote.example')).to eq(described_class.new('alice', 'remote.example'))
+      expect(described_class.parse_handle('alice@remote.example')).to eq(described_class.new('alice', 'remote.example'))
+      expect(described_class.parse_handle('acct:alice@remote.example')).to eq(described_class.new('alice', 'remote.example'))
     end
 
-    it 'returns true for username@domain format' do
-      expect(described_class.account_query?('alice@example.com')).to be true
+    it 'parses a domain with consecutive hyphens' do
+      expect(described_class.parse_handle('alice@xn--abc.example')).to eq(described_class.new('alice', 'xn--abc.example'))
+      expect(described_class.parse_handle('@alice@a--b.remote.example')).to eq(described_class.new('alice', 'a--b.remote.example'))
     end
 
-    it 'returns true for @username only' do
-      expect(described_class.account_query?('@alice')).to be true
-    end
-
-    it 'returns true for domain format' do
-      expect(described_class.account_query?('example.com')).to be true
-    end
-
-    it 'returns false for regular text' do
-      expect(described_class.account_query?('hello world')).to be false
-    end
-
-    it 'returns false for empty string' do
-      expect(described_class.account_query?('')).to be false
+    it 'returns nil for a username alone, a domain alone, a URL and plain text' do
+      expect(described_class.parse_handle('@alice')).to be_nil
+      expect(described_class.parse_handle('remote.example')).to be_nil
+      expect(described_class.parse_handle('https://remote.example/@alice')).to be_nil
+      expect(described_class.parse_handle('hello alice@remote.example')).to be_nil
+      expect(described_class.parse_handle('')).to be_nil
     end
   end
 
-  describe '.domain_query?' do
-    it 'returns true for domain.com format' do
-      expect(described_class.domain_query?('example.com')).to be true
-    end
-
-    it 'returns false when containing @' do
-      expect(described_class.domain_query?('alice@example.com')).to be false
-    end
-
-    it 'returns false when not domain format' do
-      expect(described_class.domain_query?('example')).to be false
+  describe '.url_query?' do
+    it 'is true only for http(s) URLs' do
+      expect(described_class.url_query?('https://remote.example/@alice')).to be true
+      expect(described_class.url_query?('http://remote.example/users/alice')).to be true
+      expect(described_class.url_query?('remote.example')).to be false
+      expect(described_class.url_query?('node.js')).to be false
+      expect(described_class.url_query?('see https://remote.example/')).to be false
     end
   end
 
