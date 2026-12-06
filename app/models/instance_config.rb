@@ -22,14 +22,9 @@ class InstanceConfig < ApplicationRecord
   validates :value, presence: true
   validates :config_key, uniqueness: true
 
-  # デフォルト値
+  # 未設定のときの値。画面・API・NodeInfo・設定画面は、どれも get を通してこの値を使う
   DEFAULTS = {
-    'instance_name' => 'letter',
-    'instance_description' => '',
-    'instance_contact_email' => '',
-    'instance_maintainer' => '',
-    'blog_footer' => '',
-    'background_color' => '#ffffff',
+    'background_color' => '#fdfbfb',
     # タイムラインAPIのlimit下限(認証ユーザのみ)。Moshidon等limit=20固定の
     # クライアントでも1回の読み込み件数をこの値まで引き上げる。0で無効
     'timeline_limit_floor' => '0',
@@ -46,6 +41,16 @@ class InstanceConfig < ApplicationRecord
     'tag_history_retention_days' => '0',
     # 失敗したジョブの記録(RetentionCleanupJob)
     'failed_job_retention_days' => '0'
+  }.freeze
+
+  # 名前・説明・連絡先・管理者・フッターの未設定のときの値は、設定ファイルの値
+  # (config/initializers/activitypub.rb。連絡先と管理者は環境変数 CONTACT_EMAIL・MAINTAINER_NAME)
+  CONFIG_FILE_DEFAULTS = {
+    'instance_name' => :instance_name,
+    'instance_description' => :instance_description,
+    'instance_contact_email' => :instance_contact_email,
+    'instance_maintainer' => :instance_maintainer,
+    'blog_footer' => :blog_footer
   }.freeze
 
   MEDIA_CACHE_RETENTION_RANGE = (1..365)
@@ -76,11 +81,16 @@ class InstanceConfig < ApplicationRecord
     days.clamp(MEDIA_CACHE_RETENTION_RANGE).days
   end
 
-  # 設定値を取得するクラスメソッド
+  # 設定値。保存した値が無ければ、未設定のときの値(default_value)
   def self.get(key)
     Rails.cache.fetch("instance_config:#{key}", expires_in: 1.hour) do
       find_by(config_key: key)&.value
-    end || DEFAULTS[key.to_s]
+    end.presence || default_value(key)
+  end
+
+  def self.default_value(key)
+    config_name = CONFIG_FILE_DEFAULTS[key.to_s]
+    config_name ? Rails.application.config.public_send(config_name).to_s : DEFAULTS[key.to_s]
   end
 
   # 設定値を設定するクラスメソッド。空の値は、記録を消して既定値に戻す

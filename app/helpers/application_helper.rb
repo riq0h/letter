@@ -13,9 +13,9 @@ module ApplicationHelper
     '#'
   end
 
+  # 背景色。未設定のときの色は InstanceConfig が決める(設定画面に出す値と同じ)
   def background_color
-    stored_config = load_instance_config
-    stored_config['background_color'] || '#fdfbfb'
+    InstanceConfig.get('background_color')
   end
 
   def embed_code(post)
@@ -29,14 +29,5 @@ module ApplicationHelper
       </div>
       <script async src="#{script_url}"></script>
     HTML
-  end
-
-  private
-
-  def load_instance_config
-    InstanceConfig.all_as_hash
-  rescue StandardError => e
-    Rails.logger.error "Failed to load config from database: #{e.message}"
-    {}
   end
 end

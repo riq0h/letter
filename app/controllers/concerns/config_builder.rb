@@ -6,46 +6,21 @@ module ConfigBuilder
   private
 
   def build_base_config
-    stored_config = build_stored_config_hash
-    build_instance_config_hash(stored_config).merge(build_activitypub_config)
+    build_instance_config_hash.merge(build_activitypub_config)
   end
 
-  def build_stored_config_hash
-    InstanceConfig.all_as_hash
-  rescue StandardError => e
-    Rails.logger.error "Failed to load config from database: #{e.message}"
-    {}
-  end
-
-  def build_instance_config_hash(stored_config)
+  # 設定画面に出す値。保存した値が無ければ、ほかの画面・API・NodeInfo と同じ未設定のときの値(InstanceConfig.get)。
+  # 画面だけの既定値を出すと、一度保存したときにその値が保存されてしまう
+  def build_instance_config_hash
     {
-      instance_name: get_config_value('instance_name', stored_config),
-      instance_description: get_config_value('instance_description', stored_config),
-      instance_contact_email: get_config_value('instance_contact_email', stored_config),
-      instance_maintainer: get_config_value('instance_maintainer', stored_config),
-      accent_color: get_config_value('accent_color', stored_config),
-      background_color: get_config_value('background_color', stored_config),
-      blog_footer: get_config_value('blog_footer', stored_config)
+      instance_name: InstanceConfig.get('instance_name'),
+      instance_description: InstanceConfig.get('instance_description'),
+      instance_contact_email: InstanceConfig.get('instance_contact_email'),
+      instance_maintainer: InstanceConfig.get('instance_maintainer'),
+      accent_color: '#1d4ed8',
+      background_color: InstanceConfig.get('background_color'),
+      blog_footer: InstanceConfig.get('blog_footer')
     }
-  end
-
-  def get_config_value(key, stored_config)
-    case key
-    when 'accent_color'
-      stored_config[key] || '#1d4ed8'
-    when 'background_color'
-      stored_config[key] || '#fdfbfb'
-    when 'instance_name'
-      stored_config[key] || 'letter'
-    when 'instance_description', 'blog_footer'
-      stored_config[key] || 'General Letter Publication System based on ActivityPub'
-    when 'instance_contact_email'
-      stored_config[key] || 'admin@localhost'
-    when 'instance_maintainer'
-      stored_config[key] || 'letter Administrator'
-    else
-      stored_config[key]
-    end
   end
 
   def build_activitypub_config

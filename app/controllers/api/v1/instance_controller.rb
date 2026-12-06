@@ -48,7 +48,7 @@ module Api
         config = InstanceConfig.find_by(config_key: 'instance_description')
         render json: {
           updated_at: (config&.updated_at || Time.current).iso8601,
-          content: InstanceConfig.get('instance_description') || ''
+          content: InstanceConfig.get('instance_description')
         }
       end
 
@@ -76,10 +76,11 @@ module Api
         {
           domain: local_domain,
           uri: local_domain,
-          title: InstanceConfig.get('instance_name') || 'letter',
-          short_description: InstanceConfig.get('instance_description') || 'General Letter Publication System based on ActivityPub',
-          description: InstanceConfig.get('instance_description') || 'General Letter Publication System based on ActivityPub',
-          email: InstanceConfig.get('instance_contact_email') || Rails.application.config.instance_contact_email || '',
+          # 設定の値と、未設定のときの値は InstanceConfig.get が決める(v2・NodeInfo・画面と同じ)
+          title: InstanceConfig.get('instance_name'),
+          short_description: InstanceConfig.get('instance_description'),
+          description: InstanceConfig.get('instance_description'),
+          email: InstanceConfig.get('instance_contact_email'),
           # クライアントはこの文字列でAPI機能を出し分ける(4.5未満だと引用UI等が無効化される)。
           # 4.5互換API(公式引用・grouped notifications等)を実装しているため4.5.0を名乗る
           version: '4.5.0 (compatible; letter 0.1)',

@@ -66,7 +66,8 @@ Rails.application.configure do
   config.application_name = 'letter'
   config.instance_name = 'letter'
   config.instance_description = 'General Letter Publication System based on ActivityPub'
-  config.instance_contact_email = ENV.fetch('CONTACT_EMAIL', 'admin@localhost')
+  # 連絡先が無ければ空にする(instance API・NodeInfo に、届かないアドレスを載せない)
+  config.instance_contact_email = ENV.fetch('CONTACT_EMAIL', '')
   config.instance_maintainer = ENV.fetch('MAINTAINER_NAME', 'letter Administrator')
   config.blog_footer = 'General Letter Publication System based on ActivityPub'
 

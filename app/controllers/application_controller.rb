@@ -39,21 +39,13 @@ class ApplicationController < ActionController::Base
     current_user.present?
   end
 
+  # 設定の値と、未設定のときの値は InstanceConfig.get が決める(API・NodeInfo・設定画面と同じ)
   def blog_title
-    stored_config = load_instance_config
-    stored_config['instance_name'] || Rails.application.config.instance_name || 'letter'
+    InstanceConfig.get('instance_name')
   end
 
   def blog_footer
-    stored_config = load_instance_config
-    stored_config['blog_footer'] || Rails.application.config.blog_footer || 'General Letter Publication System based on ActivityPub'
-  end
-
-  def load_instance_config
-    InstanceConfig.all_as_hash
-  rescue StandardError => e
-    Rails.logger.error "Failed to load config from database: #{e.message}"
-    {}
+    InstanceConfig.get('blog_footer')
   end
 
   # 認証必須ページの保護
