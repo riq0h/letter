@@ -18,8 +18,4 @@ class List < ApplicationRecord
   def remove_member!(member_actor)
     list_memberships.find_by(actor: member_actor)&.destroy
   end
-
-  def includes_member?(member_actor)
-    list_memberships.exists?(actor: member_actor)
-  end
 end

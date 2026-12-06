@@ -102,7 +102,6 @@ class ActivityPubObject < ApplicationRecord
   # 自分のサーバの投稿を数えるときの範囲。部分インデックス idx_objects_local_counts(local = 1 の行だけを持つ)を
   # 明示する。プランナに任せると object_type が先頭の索引を選び、他サーバの投稿まですべて読むことがある
   scope :local_for_counts, -> { local.from(Arel.sql('"objects" INDEXED BY "idx_objects_local_counts"')) }
-  scope :articles, -> { by_type('Article') }
   scope :with_media, -> { joins(:media_attachments) }
   # 今も添付が載っている投稿(編集で添付をすべて外した投稿は、外した添付が付いたままなので除く)
   scope :with_current_media, lambda {
@@ -154,9 +153,6 @@ class ActivityPubObject < ApplicationRecord
   scope :tagged_with_none, lambda { |tag_ids|
     where('NOT EXISTS (SELECT 1 FROM object_tags WHERE object_tags.object_id = objects.id AND object_tags.tag_id IN (?))', Array(tag_ids))
   }
-
-  # 会話関係
-  scope :in_conversation, ->(conversation_id) { where(conversation_ap_id: conversation_id) }
 
   # 自分のサーバの投稿数(インスタンス情報・NodeInfo・管理画面の統計で使う)
   def self.local_status_count
@@ -228,10 +224,6 @@ class ActivityPubObject < ApplicationRecord
     ActivityPubContentProcessor.new(self).public_url
   end
 
-  def activitypub_url
-    ap_id
-  end
-
   # === ActivityPub関連メソッド ===
 
   def local?
@@ -293,18 +285,6 @@ class ActivityPubObject < ApplicationRecord
 
   # === コンテンツ関連メソッド ===
 
-  def note?
-    object_type == 'Note'
-  end
-
-  def article?
-    object_type == 'Article'
-  end
-
-  def media?
-    ordered_media_attachments.any?
-  end
-
   # 投稿に今載っている添付を、載せる順に返す(MastodonのStatus#ordered_media_attachmentsと同じ)。
   # 編集で外した添付は投稿に付いたまま残るので、表示や配送にはmedia_attachmentsではなくこちらを使う。
   # 順番の記録が無い投稿(他サーバの投稿など)は、付いている添付すべてをidの順に返す
@@ -321,10 +301,6 @@ class ActivityPubObject < ApplicationRecord
 
   def edited?
     edited_at.present?
-  end
-
-  def edits_count
-    status_edits.count
   end
 
   # 会話のcontext(FEP-7888)で扱うスレッドの深さ。根へたどるのも(thread_root)、
@@ -372,10 +348,6 @@ class ActivityPubObject < ApplicationRecord
     ctx.is_a?(String) && ctx.start_with?('http') ? ctx : nil
   end
 
-  def quotes_count
-    quotes_of_this.count
-  end
-
   def quoted?
     quote_posts.any?
   end
@@ -394,35 +366,15 @@ class ActivityPubObject < ApplicationRecord
     transaction { enqueue_send_activity(build_update_activity, inboxes) }
   end
 
-  def root_conversation
-    return self unless reply?
-
-    current = self
-    current = current.in_reply_to while current.in_reply_to.present?
-    current
-  end
-
   # 会話を表す値。conversation_ap_id が空の投稿では、保存時に付ける値(set_conversation_id)と同じ求め方をする
   def conversation_key
     conversation_ap_id.presence || in_reply_to_ap_id.presence || ap_id
-  end
-
-  def conversation_thread
-    return ActivityPubObject.where(id: id) if conversation_ap_id.blank?
-
-    ActivityPubObject.in_conversation(conversation_ap_id).recent
   end
 
   # === ActivityPub JSON-LD出力 ===
 
   def to_activitypub
     ActivityPubObjectSerializer.new(self).to_activitypub
-  end
-
-  # === 表示用メソッド ===
-
-  def display_content
-    ActivityPubContentProcessor.new(self).display_content
   end
 
   # ピン留めとしてだけ取り込んでいた投稿を、通常の投稿にする(作者本人からCreateが届いたとき)。
@@ -633,20 +585,6 @@ class ActivityPubObject < ApplicationRecord
 
   def unlink_from_conversation
     Conversation.find_by(id: conversation_id)&.remove_status!(self)
-  end
-
-  # === ActivityPub ヘルパーメソッド ===
-
-  def build_audience_list(type)
-    ActivityBuilders::AudienceBuilder.new(self).build(type)
-  end
-
-  def build_attachment_list
-    ActivityBuilders::AttachmentBuilder.new(self).build
-  end
-
-  def build_tag_list
-    ActivityBuilders::TagBuilder.new(self).build
   end
 
   # === バリデーション・コールバックヘルパー ===

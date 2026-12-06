@@ -53,24 +53,6 @@ RSpec.describe AccountIdentifier do
     end
   end
 
-  describe '.new_from_mention' do
-    it 'creates from mention format' do
-      identifier = described_class.new_from_mention('alice@example.com')
-      expect(identifier.username).to eq('alice')
-      expect(identifier.domain).to eq('example.com')
-    end
-
-    it 'creates from local mention without @' do
-      identifier = described_class.new_from_mention('alice')
-      expect(identifier.username).to eq('alice')
-      expect(identifier.domain).to be_nil
-    end
-
-    it 'returns nil for empty string' do
-      expect(described_class.new_from_mention('')).to be_nil
-    end
-  end
-
   describe '#local?' do
     it 'returns true when domain is absent' do
       identifier = described_class.new('alice')
@@ -116,18 +98,6 @@ RSpec.describe AccountIdentifier do
     it 'returns username only for local user' do
       identifier = described_class.new('alice')
       expect(identifier.to_s).to eq('alice')
-    end
-  end
-
-  describe '#full_acct' do
-    it 'returns account name with @' do
-      identifier = described_class.new('alice', 'example.com')
-      expect(identifier.full_acct).to eq('@alice@example.com')
-    end
-
-    it 'returns with @ even for local user' do
-      identifier = described_class.new('alice')
-      expect(identifier.full_acct).to eq('@alice')
     end
   end
 

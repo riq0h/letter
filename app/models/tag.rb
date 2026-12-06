@@ -27,9 +27,6 @@ class Tag < ApplicationRecord
   validates :name, format: { with: HASHTAG_NAME_RE }
 
   before_validation :normalize_name
-
-  scope :trending, -> { where(trending: true) }
-  scope :popular, -> { order(usage_count: :desc) }
   scope :recent, -> { order(updated_at: :desc) }
 
   # MastodonのHashtagNormalizerと同じく、全角・半角をそろえて小文字にし、タグに使えない文字を落とす

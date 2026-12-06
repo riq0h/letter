@@ -34,14 +34,6 @@ class Relay < ApplicationRecord
     state == 'idle'
   end
 
-  def enable!
-    update!(state: 'accepted')
-  end
-
-  def disable!
-    update!(state: 'idle')
-  end
-
   def reject!
     update!(state: 'rejected')
   end

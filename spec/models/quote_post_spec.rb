@@ -81,38 +81,5 @@ RSpec.describe QuotePost, type: :model do
         expect(auth.interaction_target_id).to eq(quoted_object.ap_id)
       end
     end
-
-    describe '#to_activitypub' do
-      let(:json) { quote_post.to_activitypub }
-
-      it 'includes FEP-044f context' do
-        context = json['@context']
-        expect(context).to be_an(Array)
-        expect(context[0]).to eq('https://www.w3.org/ns/activitystreams')
-
-        extensions = context[1]
-        expect(extensions['quote']['@id']).to eq('https://w3id.org/fep/044f#quote')
-        expect(extensions['quoteAuthorization']['@id']).to eq('https://w3id.org/fep/044f#quoteAuthorization')
-      end
-
-      it 'includes all quote properties for compatibility' do
-        expect(json['quote']).to eq(quoted_object.ap_id)
-        expect(json['quoteUrl']).to eq(quoted_object.ap_id)
-        expect(json['quoteUri']).to eq(quoted_object.ap_id)
-        expect(json['_misskey_quote']).to eq(quoted_object.ap_id)
-      end
-
-      it 'includes quote authorization URL' do
-        expect(json['quoteAuthorization']).to eq(quote_post.quote_authorization_url)
-      end
-
-      it 'includes interaction policy' do
-        expect(json['interactionPolicy']).to eq(quote_post.interaction_policy)
-      end
-
-      it 'has correct type' do
-        expect(json['type']).to eq('Note')
-      end
-    end
   end
 end

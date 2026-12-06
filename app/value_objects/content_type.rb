@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-# MIMEタイプの検出を行うValueObject
-# ファイル拡張子からMIMEタイプを決定し、サポートされているメディアタイプを管理
+# ファイル名の拡張子からMIMEタイプを決め、MIMEタイプから拡張子を引くValueObject
 class ContentType
   MIME_TYPES = {
     # 画像
@@ -30,21 +29,6 @@ class ContentType
     '.weba' => 'audio/webm',
     '.m4a' => 'audio/mp4'
   }.freeze
-
-  SUPPORTED_IMAGE_TYPES = %w[
-    image/jpeg image/png image/gif image/webp
-    image/heic image/heif image/avif
-  ].freeze
-
-  SUPPORTED_VIDEO_TYPES = %w[
-    video/mp4 video/webm video/quicktime video/ogg
-  ].freeze
-
-  SUPPORTED_AUDIO_TYPES = %w[
-    audio/mpeg audio/mp3 audio/ogg audio/vorbis
-    audio/wave audio/wav audio/x-wav audio/x-pn-wave
-    audio/flac audio/opus audio/webm audio/mp4
-  ].freeze
 
   # MIMEタイプ→拡張子の逆引きマッピング
   EXTENSION_FOR_MIME = {
@@ -84,70 +68,14 @@ class ContentType
     new(mime_type, filename)
   end
 
-  # MIMEタイプから直接作成
-  def self.from_mime_type(mime_type)
-    new(mime_type)
-  end
-
-  # MIMEタイプが画像かどうか
-  def image?
-    SUPPORTED_IMAGE_TYPES.include?(mime_type)
-  end
-
-  # MIMEタイプが動画かどうか
-  def video?
-    SUPPORTED_VIDEO_TYPES.include?(mime_type)
-  end
-
-  # MIMEタイプが音声かどうか
-  def audio?
-    SUPPORTED_AUDIO_TYPES.include?(mime_type)
-  end
-
-  # サポートされているメディアタイプかどうか
-  def supported?
-    image? || video? || audio?
-  end
-
   # 文字列表現
   def to_s
     mime_type
   end
 
-  # 等価性の判定
-  def ==(other)
-    return false unless other.is_a?(ContentType)
-
-    mime_type == other.mime_type
-  end
-
-  alias eql? ==
-
-  delegate :hash, to: :mime_type
-
   # MIMEタイプから拡張子を取得（ドットなし）
   def self.extension_for(mime_type, fallback: 'bin')
     EXTENSION_FOR_MIME[mime_type] || fallback
-  end
-
-  # サポートされているすべてのMIMEタイプを取得
-  def self.supported_mime_types
-    SUPPORTED_IMAGE_TYPES + SUPPORTED_VIDEO_TYPES + SUPPORTED_AUDIO_TYPES
-  end
-
-  # 画像のMIMEタイプを取得
-  def self.supported_image_types
-    SUPPORTED_IMAGE_TYPES
-  end
-
-  # 動画のMIMEタイプを取得
-  def self.supported_video_types
-    SUPPORTED_VIDEO_TYPES
-  end
-
-  # 音声のMIMEタイプを取得
-  def self.supported_audio_types
-    SUPPORTED_AUDIO_TYPES
   end
 
   class << self

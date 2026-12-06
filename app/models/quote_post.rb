@@ -28,20 +28,6 @@ class QuotePost < ApplicationRecord
   after_create_commit :request_quote_approval, if: :needs_remote_approval?
 
   scope :recent, -> { order(created_at: :desc) }
-  scope :shallow, -> { where(shallow_quote: true) }
-  scope :deep, -> { where(shallow_quote: false) }
-  scope :public_quotes, -> { where(visibility: 'public') }
-
-  # Shallow Quote: 引用元のポストを単純に再共有（追加テキストなし）
-  def shallow_quote?
-    shallow_quote
-  end
-
-  # Deep Quote: 引用元のポストに追加のコメント/テキストを付けて共有
-  def deep_quote?
-    !shallow_quote
-  end
-
   delegate :local?, to: :actor
 
   # 引用許可ポリシーを設定（デフォルトは全員許可）
@@ -140,72 +126,7 @@ class QuotePost < ApplicationRecord
     save!
   end
 
-  # ActivityPub JSON-LD representation
-  def to_activitypub
-    base_data.merge(quote_properties).tap do |json|
-      json['content'] = quote_text if deep_quote? && quote_text.present?
-      json['quoteAuthorization'] = quote_authorization_url if quote_authorization_url.present?
-      json['interactionPolicy'] = interaction_policy if interaction_policy.present?
-    end.compact
-  end
-
   private
-
-  def base_data
-    {
-      '@context' => fep044f_context,
-      'id' => ap_id,
-      'type' => 'Note',
-      'actor' => actor.ap_id,
-      'published' => created_at.iso8601,
-      'to' => build_audience_list(:to),
-      'cc' => build_audience_list(:cc)
-    }
-  end
-
-  def quote_properties
-    return {} unless quoted_object
-
-    {
-      'quote' => quoted_object.ap_id,
-      'quoteUrl' => quoted_object.ap_id,
-      'quoteUri' => quoted_object.ap_id,
-      '_misskey_quote' => quoted_object.ap_id
-    }
-  end
-
-  def fep044f_context
-    [
-      'https://www.w3.org/ns/activitystreams',
-      {
-        'quote' => {
-          '@id' => 'https://w3id.org/fep/044f#quote',
-          '@type' => '@id'
-        },
-        'quoteAuthorization' => {
-          '@id' => 'https://w3id.org/fep/044f#quoteAuthorization',
-          '@type' => '@id'
-        },
-        'gts' => 'https://gotosocial.org/ns#',
-        'interactionPolicy' => {
-          '@id' => 'gts:interactionPolicy',
-          '@type' => '@id'
-        },
-        'canQuote' => {
-          '@id' => 'gts:canQuote',
-          '@type' => '@id'
-        },
-        'automaticApproval' => {
-          '@id' => 'gts:automaticApproval',
-          '@type' => '@id'
-        }
-      }
-    ]
-  end
-
-  def build_audience_list(type)
-    ActivityBuilders::AudienceBuilder.new(self).build(type)
-  end
 
   # 他サーバの投稿を引用したときは、作者のサーバに承認を求める(FEP-044f。Mastodon 4.5以降)
   def needs_remote_approval?

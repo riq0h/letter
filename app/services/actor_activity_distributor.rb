@@ -8,13 +8,6 @@ class ActorActivityDistributor
     @actor = actor
   end
 
-  def follow!(target_actor_or_uri)
-    target_actor = resolve_target_actor(target_actor_or_uri)
-    return nil unless target_actor
-
-    Follow.create!(actor: actor, target_actor: target_actor)
-  end
-
   def unfollow!(target_actor_or_uri)
     target_actor = resolve_target_actor(target_actor_or_uri)
     return unless target_actor

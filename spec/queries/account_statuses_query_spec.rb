@@ -79,22 +79,6 @@ RSpec.describe AccountStatusesQuery do
     end
   end
 
-  describe '#exclude_pinned' do
-    let!(:included_status) { create(:activity_pub_object, :note, actor: account) }
-    let!(:excluded_status) { create(:activity_pub_object, :note, actor: account) }
-
-    it 'excludes specified status ids' do
-      result = query.exclude_pinned([excluded_status.id]).call
-      expect(result).not_to include(excluded_status)
-      expect(result).to include(included_status)
-    end
-
-    it 'returns all when empty array passed' do
-      result = query.exclude_pinned([]).call
-      expect(result).to include(included_status, excluded_status)
-    end
-  end
-
   describe '#ordered' do
     let!(:older_status) { create(:activity_pub_object, :note, actor: account, published_at: 2.hours.ago) }
     let!(:newer_status) { create(:activity_pub_object, :note, actor: account, published_at: 1.hour.ago) }

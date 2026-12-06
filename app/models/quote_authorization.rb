@@ -33,24 +33,4 @@ class QuoteAuthorization < ApplicationRecord
       'interactionTarget' => interaction_target_id
     }
   end
-
-  # 引用の妥当性を検証
-  def self.validate_quote(quoting_object_ap_id, quoted_object_ap_id, quote_authorization_url)
-    return false if quote_authorization_url.blank?
-
-    begin
-      # QuoteAuthorizationを取得
-      auth = find_by(ap_id: quote_authorization_url)
-      return false unless auth
-
-      # 4つの要素を検証
-      auth.ap_id == quote_authorization_url &&
-        auth.interacting_object_id == quoting_object_ap_id &&
-        auth.interaction_target_id == quoted_object_ap_id &&
-        auth.actor == ActivityPubObject.find_by(ap_id: quoted_object_ap_id)&.actor
-    rescue StandardError => e
-      Rails.logger.error "Quote validation failed: #{e.message}"
-      false
-    end
-  end
 end

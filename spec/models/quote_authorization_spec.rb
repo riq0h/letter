@@ -53,42 +53,4 @@ RSpec.describe QuoteAuthorization, type: :model do
       expect(json['interactionTarget']).to eq('https://example.com/posts/789')
     end
   end
-
-  describe '.validate_quote' do
-    let(:actor) { create(:actor) }
-    let(:quoted_object) { create(:activity_pub_object, actor: actor) }
-    let(:quote_post) { create(:quote_post, quoted_object: quoted_object) }
-    let(:quote_authorization) { quote_post.quote_authorization }
-
-    context 'with valid authorization' do
-      it 'returns true for valid quote' do
-        result = described_class.validate_quote(
-          quote_post.object.ap_id,
-          quoted_object.ap_id,
-          quote_authorization.ap_id
-        )
-        expect(result).to be true
-      end
-    end
-
-    context 'with invalid authorization' do
-      it 'returns false for non-existent authorization' do
-        result = described_class.validate_quote(
-          quote_post.ap_id,
-          quoted_object.ap_id,
-          'https://invalid.example/auth/123'
-        )
-        expect(result).to be false
-      end
-
-      it 'returns false for blank authorization URL' do
-        result = described_class.validate_quote(
-          quote_post.ap_id,
-          quoted_object.ap_id,
-          ''
-        )
-        expect(result).to be false
-      end
-    end
-  end
 end

@@ -73,10 +73,5 @@ RSpec.describe CustomEmoji do
       html = EmojiPresenter.present_with_emojis(':smile:')
       expect(html).to include('referrerpolicy="no-referrer"')
     end
-
-    it 'EmojiFormatter renders custom emoji img with referrerpolicy' do
-      html = EmojiFormatter.emojify(':smile:', custom_emojis: { 'smile' => emoji })
-      expect(html).to include('referrerpolicy')
-    end
   end
 end

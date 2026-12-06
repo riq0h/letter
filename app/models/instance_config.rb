@@ -147,27 +147,6 @@ class InstanceConfig < ApplicationRecord
     Rails.cache.delete('nodeinfo:2.1')
   end
 
-  # 外部データソースからの設定移行
-  def self.import_from_hash(data_hash)
-    return false unless data_hash.is_a?(Hash)
-
-    begin
-      transaction do
-        data_hash.each do |key, value|
-          next unless ALLOWED_KEYS.include?(key.to_s)
-
-          set(key, value)
-        end
-      end
-
-      Rails.logger.info 'Successfully imported instance configuration'
-      true
-    rescue StandardError => e
-      Rails.logger.error "Failed to import instance config: #{e.message}"
-      false
-    end
-  end
-
   APPLICATION_NAME = 'letter'
   APPLICATION_VERSION = '0.1'
   REPOSITORY_URL = 'https://github.com/riq0h/letter'

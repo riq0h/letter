@@ -128,14 +128,5 @@ class WebPushSubscription < ApplicationRecord
     def subscription_expiry_threshold
       subscription_expiry_duration.ago
     end
-
-    def cleanup_expired_subscriptions!
-      expired_count = expired.count
-      if expired_count.positive?
-        Rails.logger.info "🧹 Cleaning up #{expired_count} expired WebPush subscriptions"
-        expired.delete_all
-      end
-      expired_count
-    end
   end
 end

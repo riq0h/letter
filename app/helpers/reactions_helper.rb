@@ -13,7 +13,7 @@ module ReactionsHelper
     emoji = CustomEmoji.enabled.remote.where(shortcode: shortcode, domain: domains).first ||
             CustomEmoji.enabled.remote.find_by(shortcode: shortcode)
     # 表示契機: 未キャッシュ(古い既存レコード等)ならR2取り込みを予約する。
-    # 他の表示経路(to_activitypub/EmojiPresenter/EmojiFormatter)と同じ扱い
+    # 他の表示経路(to_activitypub/EmojiPresenter)と同じ扱い
     emoji&.request_remote_image_cache
     emoji
   end

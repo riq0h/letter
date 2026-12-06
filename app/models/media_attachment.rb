@@ -41,9 +41,6 @@ class MediaAttachment < ApplicationRecord
   MAX_AUDIO_SIZE = 250.megabytes
   MAX_DOCUMENT_SIZE = 100.megabytes
 
-  # 浮動小数点比較用の許容範囲
-  FLOAT_TOLERANCE = 0.01
-
   # 新しい投稿に載せられない添付が指定された(MastodonのPostStatusService#validate_media!が上げる
   # Mastodon::ValidationErrorに当たる)
   class Unattachable < StandardError; end
@@ -92,15 +89,6 @@ class MediaAttachment < ApplicationRecord
   # Active Storage統合
   has_one_attached :file
   has_one_attached :thumbnail
-
-  # カスタムアップロードメソッド（フォルダ構造対応）
-  def attach_file_with_folder(io:, filename:, content_type:)
-    attach_to_storage(file, io: io, filename: filename, content_type: content_type, folder: 'img')
-  end
-
-  def attach_thumbnail_with_folder(io:, filename:, content_type: 'image/jpeg')
-    attach_to_storage(thumbnail, io: io, filename: filename, content_type: content_type, folder: 'thumb')
-  end
 
   # === スコープ ===
   scope :images, -> { where(media_type: 'image') }
@@ -188,21 +176,6 @@ class MediaAttachment < ApplicationRecord
     File.extname(file_name).downcase.delete('.')
   end
 
-  def human_file_size
-    return '0 B' if file_size.zero?
-
-    units = %w[B KB MB GB TB]
-    size = file_size.to_f
-    unit_index = 0
-
-    while size >= 1024 && unit_index < units.length - 1
-      size /= 1024
-      unit_index += 1
-    end
-
-    "#{size.round(1)} #{units[unit_index]}"
-  end
-
   def preview_url
     if thumbnail.attached?
       storage_url_for(thumbnail)
@@ -233,49 +206,7 @@ class MediaAttachment < ApplicationRecord
     (width.to_f / height).round(2)
   end
 
-  def landscape?
-    return false unless aspect_ratio
-
-    aspect_ratio > 1.0
-  end
-
-  def portrait?
-    return false unless aspect_ratio
-
-    aspect_ratio < 1.0
-  end
-
-  def square?
-    return false unless aspect_ratio
-
-    # 浮動小数点の安全な比較
-    (aspect_ratio - 1.0).abs < FLOAT_TOLERANCE
-  end
-
-  # === ActivityPub関連メソッド ===
-
-  def activitypub_document
-    {
-      type: 'Document',
-      mediaType: content_type,
-      url: url, # Active StorageのURLまたはremote_urlを使用
-      name: description.presence || display_name,
-      width: width,
-      height: height
-    }.tap do |doc|
-      doc[:summary] = description if description.present?
-    end
-  end
-
   private
-
-  def attach_to_storage(attachment, io:, filename:, content_type:, folder:)
-    if BlobStorage.s3_enabled?
-      attachment.attach(create_storage_blob(io: io, filename: filename, content_type: content_type, folder: folder))
-    else
-      attachment.attach(io: io, filename: filename, content_type: content_type)
-    end
-  end
 
   def storage_url_for(attachment)
     BlobStorage.public_url(attachment)
@@ -288,16 +219,6 @@ class MediaAttachment < ApplicationRecord
     return unless file.attached? || self.class.bluesky_video_url?(remote_url)
 
     GenerateVideoThumbnailJob.perform_later(id)
-  end
-
-  # ローカルストレージのファイルパス（MediaController用）
-  def storage_path
-    return nil unless file.attached?
-
-    # Active Storageのblobキーを使用してファイルパスを生成
-    # ローカルストレージサービス使用時のパス形式: xx/xx/xxxxxxxxxxxxxxxxxxxx
-    blob_key = file.blob.key
-    "#{blob_key[0, 2]}/#{blob_key[2, 2]}/#{blob_key}"
   end
 
   def set_defaults

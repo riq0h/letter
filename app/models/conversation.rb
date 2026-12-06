@@ -54,14 +54,6 @@ class Conversation < ApplicationRecord
     end
   end
 
-  def other_participants(current_actor)
-    participants.where.not(id: current_actor.id)
-  end
-
-  def includes_actor?(actor)
-    participants.include?(actor)
-  end
-
   # === クラスメソッド ===
 
   # 参加者の組み合わせが同じ会話を探し、無ければ作る。同じアカウントが重ねて渡されても1人と数える。

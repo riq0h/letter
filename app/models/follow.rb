@@ -57,14 +57,6 @@ class Follow < ApplicationRecord
     !accepted
   end
 
-  def local_follow?
-    actor.local?
-  end
-
-  def remote_follow?
-    !actor.local?
-  end
-
   # この言語の投稿をホームに出すか(Mastodonの FeedManager#filter_from_home と同じ)。
   # 言語を選んでいないフォローと、言語の分からない投稿は、すべて出す
   def wants_language?(language)
@@ -107,18 +99,6 @@ class Follow < ApplicationRecord
   end
 
   # === ActivityPub関連メソッド ===
-
-  def activitypub_url
-    ap_id
-  end
-
-  def follow_activity_url
-    follow_activity_ap_id
-  end
-
-  def accept_activity_url
-    accept_activity_ap_id
-  end
 
   def create_accept_activity
     activity = Activity.create!(

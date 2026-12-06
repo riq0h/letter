@@ -58,13 +58,6 @@ class AccountStatusesQuery
                                         column: ActivityPubObject.arel_table[:id])
   end
 
-  def exclude_pinned(pinned_ids)
-    return self if pinned_ids.empty?
-
-    @relation = @relation.where.not(id: pinned_ids)
-    self
-  end
-
   def with_includes
     @relation = @relation.includes(ActivityPubObject::STATUS_INCLUDES)
     self

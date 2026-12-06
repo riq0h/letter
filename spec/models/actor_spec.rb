@@ -89,14 +89,6 @@ RSpec.describe Actor, type: :model do
     end
   end
 
-  describe '#webfinger_subject' do
-    it 'returns correct webfinger subject for local actor' do
-      actor = create(:actor, username: 'testuser', local: true)
-      expected = "acct:testuser@#{Rails.application.config.activitypub.domain}"
-      expect(actor.webfinger_subject).to eq(expected)
-    end
-  end
-
   describe '#public_url' do
     it 'returns API-style URL for local actor (client compatibility)' do
       actor = create(:actor, username: 'testuser', local: true)
@@ -277,38 +269,6 @@ RSpec.describe Actor, type: :model do
     end
   end
 
-  describe 'ActivityPub generation' do
-    let(:actor) { create(:actor) }
-    let(:target_actor) { create(:actor, :remote) }
-
-    describe '#generate_follow_activity' do
-      it 'generates Follow activity JSON' do
-        follow_id = 'https://example.com/follows/123'
-        activity = actor.generate_follow_activity(target_actor, follow_id)
-
-        expect(activity).to include(
-          'type' => 'Follow',
-          'actor' => actor.ap_id,
-          'object' => target_actor.ap_id
-        )
-        expect(activity['@context']).to be_an(Array)
-        expect(activity['@context'].first).to eq('https://www.w3.org/ns/activitystreams')
-        expect(activity['id']).to be_present
-      end
-    end
-
-    describe '#generate_accept_activity' do
-      it 'generates Accept activity JSON' do
-        follow = create(:follow, actor: target_actor, target_actor: actor)
-        activity = actor.generate_accept_activity(follow)
-
-        expect(activity['type']).to eq('Accept')
-        expect(activity['actor']).to eq(actor.ap_id)
-        expect(activity['object']['type']).to eq('Follow')
-      end
-    end
-  end
-
   describe 'activity distribution' do
     let(:actor) { create(:actor) }
     let(:target_actor) { create(:actor, :remote) }
@@ -369,15 +329,15 @@ RSpec.describe Actor, type: :model do
 
     describe '#parse_actor_data' do
       it 'parses raw_data when it is a String' do
-        json_data = '{"preferredUsername": "testuser"}'
-        actor.raw_data = json_data
+        actor.raw_data = '{"preferredUsername": "testuser"}'
 
-        allow(actor).to receive(:parse_raw_data_string).with(json_data).and_return({ 'preferredUsername' => 'testuser' })
+        expect(actor.send(:parse_actor_data)).to eq({ 'preferredUsername' => 'testuser' })
+      end
 
-        result = actor.send(:parse_actor_data)
+      it 'returns nil when raw_data is not JSON' do
+        actor.raw_data = '{invalid json}'
 
-        expect(actor).to have_received(:parse_raw_data_string).with(json_data)
-        expect(result).to eq({ 'preferredUsername' => 'testuser' })
+        expect(actor.send(:parse_actor_data)).to be_nil
       end
 
       it 'returns raw_data when it is already a Hash' do
@@ -388,17 +348,6 @@ RSpec.describe Actor, type: :model do
         result = actor.send(:parse_actor_data)
 
         expect(result).to eq(hash_data)
-      end
-
-      it 'handles JSON parsing errors gracefully' do
-        invalid_json = '{invalid json}'
-        actor.raw_data = invalid_json
-
-        allow(actor).to receive(:parse_raw_data_string).with(invalid_json).and_raise(JSON::ParserError)
-
-        expect do
-          actor.send(:parse_actor_data)
-        end.to raise_error(JSON::ParserError)
       end
 
       it 'returns nil when raw_data is nil' do
@@ -413,24 +362,10 @@ RSpec.describe Actor, type: :model do
   describe 'key delegation' do
     let(:actor) { create(:actor) }
 
-    describe '#public_key_object' do
-      it 'successfully calls ActorKeyManager for public key object' do
-        result = actor.public_key_object
-        expect(result).not_to be_nil
-      end
-    end
-
     describe '#private_key_object' do
       it 'successfully calls ActorKeyManager for private key object' do
         result = actor.private_key_object
         expect(result).not_to be_nil
-      end
-    end
-
-    describe '#public_key_id' do
-      it 'successfully calls ActorKeyManager for public key ID' do
-        result = actor.public_key_id
-        expect(result).to be_a(String)
       end
     end
   end
@@ -508,22 +443,6 @@ RSpec.describe Actor, type: :model do
 
       it 'handles nil input gracefully' do
         expect(actor.muting?(nil)).to be false
-      end
-    end
-
-    describe '#muted_by?' do
-      it 'returns true when actor is muted by the other actor' do
-        create(:mute, actor: other_actor, target_actor: actor)
-
-        expect(actor.muted_by?(other_actor)).to be true
-      end
-
-      it 'returns false when not muted by the other actor' do
-        expect(actor.muted_by?(other_actor)).to be false
-      end
-
-      it 'handles nil input gracefully' do
-        expect(actor.muted_by?(nil)).to be false
       end
     end
 

@@ -49,7 +49,7 @@ RSpec.describe 'Editing a status with media', type: :request do
     edit(media_ids: [])
 
     expect(response.parsed_body['media_attachments']).to eq([])
-    expect(status.reload.media?).to be(false)
+    expect(status.reload.ordered_media_attachments).to be_empty
     expect(MediaAttachment.where(id: [first.id, second.id]).pluck(:object_id)).to eq([status.id, status.id])
 
     get "/api/v1/statuses/#{status.id}/history", headers: headers

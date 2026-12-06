@@ -14,14 +14,6 @@ class Block < ApplicationRecord
   after_create :send_block_activity, if: :should_send_block_activity?
   after_destroy :send_unblock_activity, if: :should_send_unblock_activity?
 
-  def local_block?
-    actor.local?
-  end
-
-  def remote_block?
-    !actor.local?
-  end
-
   def unblock!
     destroy
   end

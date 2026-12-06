@@ -64,29 +64,6 @@ class RemoteEmojiCopyService
     results
   end
 
-  # コピー時のショートコード競合解決
-  def copy_with_rename(remote_emoji, new_shortcode = nil)
-    return { success: false, error: 'ローカル絵文字はコピーできません' } if remote_emoji.local?
-
-    # 新しいショートコードが指定されていない場合は自動生成
-    shortcode = new_shortcode || generate_unique_shortcode(remote_emoji.shortcode)
-
-    # ショートコードの重複チェック
-    return { success: false, error: "ショートコード ':#{shortcode}:' は既に使用されています" } if CustomEmoji.local.exists?(shortcode: shortcode)
-
-    begin
-      local_emoji = create_local_copy(remote_emoji, shortcode)
-      @copied_emojis << local_emoji
-
-      { success: true, emoji: local_emoji }
-    rescue StandardError => e
-      error_message = "コピーに失敗しました: #{e.message}"
-      @failed_copies << { emoji: remote_emoji, error: error_message }
-
-      { success: false, error: error_message }
-    end
-  end
-
   attr_reader :copied_emojis, :failed_copies
 
   # リモート絵文字の画像を、その絵文字自身にローカルキャッシュ(R2)として添付する。
@@ -206,18 +183,5 @@ class RemoteEmojiCopyService
       content_type: content_type,
       folder: folder
     )
-  end
-
-  def generate_unique_shortcode(base_shortcode)
-    counter = 1
-    loop do
-      candidate = "#{base_shortcode}_#{counter}"
-      return candidate unless CustomEmoji.local.exists?(shortcode: candidate)
-
-      counter += 1
-
-      # 無限ループ防止
-      raise 'Could not generate unique shortcode' if counter > 1000
-    end
   end
 end

@@ -4,7 +4,7 @@ class CustomEmoji < ApplicationRecord
   include RemoteLocalHelper
   include BlobStorage
 
-  # ショートコード検出用正規表現（EmojiFormatterから参照）。
+  # ショートコード検出用正規表現(EmojiPresenterなどが使う)。
   # Misskeyは1文字の絵文字名(:a: など)も使うため1文字から認める(Mastodonは2文字以上)。
   # 画像に置き換えるのは実在する絵文字だけなので、本文中の「a:b:c」のような文字列は変わらない
   SHORTCODE_RE_FRAGMENT = '[a-zA-Z0-9_-]+'
@@ -42,7 +42,6 @@ class CustomEmoji < ApplicationRecord
   scope :enabled, -> { where(disabled: false) }
   scope :visible, -> { where(visible_in_picker: true) }
   scope :alphabetical, -> { order(:shortcode) }
-  scope :by_domain, ->(domain) { where(domain: domain) }
 
   # ファイルアップロード
   has_one_attached :image
@@ -217,29 +216,9 @@ class CustomEmoji < ApplicationRecord
       false
     end
 
-    def search(query)
-      return none if query.blank?
-
-      where('shortcode LIKE ?', "%#{sanitize_sql_like(query)}%")
-        .enabled
-        .alphabetical
-        .limit(20)
-    end
-
     def by_shortcodes(shortcodes)
       where(shortcode: shortcodes, domain: nil)
         .enabled
-    end
-
-    def from_text(text)
-      return {} if text.blank?
-
-      shortcodes = text.scan(SCAN_RE).flatten.uniq
-
-      return {} if shortcodes.empty?
-
-      emojis = by_shortcodes(shortcodes)
-      emojis.index_by(&:shortcode)
     end
   end
 end

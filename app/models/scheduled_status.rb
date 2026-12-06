@@ -2,7 +2,6 @@
 
 class ScheduledStatus < ApplicationRecord
   belongs_to :actor
-  has_many_attached :media_attachments
 
   # 予約できるのは、これより先の時刻(Mastodonと同じ)。定期の確認(ScheduledStatusesSchedulerJob)は、
   # ここまでに公開の時刻が来る予約を拾う

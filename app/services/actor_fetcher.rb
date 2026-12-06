@@ -16,10 +16,6 @@ class ActorFetcher
     Array(type).find { |t| ACTOR_TYPES.include?(t) }
   end
 
-  def initialize
-    @timeout = 15
-  end
-
   def fetch_and_create(actor_uri)
     return nil unless validate_url_for_ssrf!(actor_uri)
 

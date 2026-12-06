@@ -61,12 +61,6 @@ module Letter
         Time.at(timestamp_ms / 1000, timestamp_ms % 1000, :millisecond).utc
       end
 
-      # Snowflake IDからシーケンス番号を抽出
-      def extract_sequence(snowflake_id)
-        id = snowflake_id.to_i
-        id & SEQUENCE_MASK
-      end
-
       # 時刻を、エポックからのミリ秒に変換する。エポックより前の時刻は負の値になる
       def timestamp_to_ms(timestamp)
         case timestamp

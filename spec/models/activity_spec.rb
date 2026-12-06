@@ -52,28 +52,6 @@ RSpec.describe Activity, type: :model do
       expect(described_class.remote).not_to include(local_activity)
     end
 
-    it '.processed returns only processed activities' do
-      # after_createコールバックを回避して明示的に作成
-      processed_activity = create(:activity)
-      unprocessed_activity = create(:activity)
-      unprocessed_activity.update_column(:processed, false)
-
-      processed_activities = described_class.processed
-      expect(processed_activities).to include(processed_activity)
-      expect(processed_activities).not_to include(unprocessed_activity)
-    end
-
-    it '.unprocessed returns only unprocessed activities' do
-      # after_createコールバックを回避して明示的に作成
-      processed_activity = create(:activity)
-      unprocessed_activity = create(:activity)
-      unprocessed_activity.update_column(:processed, false)
-
-      unprocessed_activities = described_class.unprocessed
-      expect(unprocessed_activities).to include(unprocessed_activity)
-      expect(unprocessed_activities).not_to include(processed_activity)
-    end
-
     it '.delivered returns only delivered activities' do
       delivered_activity = create(:activity, delivered_at: Time.current)
       undelivered_activity = create(:activity, delivered_at: nil)
@@ -153,95 +131,6 @@ RSpec.describe Activity, type: :model do
 
       it 'returns nil' do
         expect(activity.target_object).to be_nil
-      end
-    end
-  end
-
-  describe '#processed?' do
-    it 'returns true when processed is true' do
-      activity = build(:activity, processed: true)
-      expect(activity.processed?).to be true
-    end
-
-    it 'returns false when processed is false' do
-      activity = build(:activity, processed: false)
-      expect(activity.processed?).to be false
-    end
-  end
-
-  describe '#mark_as_processed!' do
-    let(:activity) { create(:activity, processed: false, processed_at: nil) }
-
-    it 'marks activity as processed' do
-      activity.mark_as_processed!
-
-      expect(activity.reload.processed).to be true
-      expect(activity.processed_at).to be_present
-    end
-  end
-
-  describe '#process_activity!' do
-    let(:activity) { build(:activity, processed: false) }
-
-    context 'when already processed' do
-      it 'returns early without processing' do
-        activity.processed = true
-        activity.save!
-
-        # 既に処理済みの場合は何もしない
-        allow(activity).to receive(:mark_as_processed!)
-        activity.process_activity!
-        expect(activity).not_to have_received(:mark_as_processed!)
-      end
-    end
-
-    context 'when integrating with process flow' do
-      it 'processes activity and marks as processed when successful' do
-        # 手動処理が必要なActivityを作成
-        manual_activity = build(:activity, processed: false, local: true, activity_type: 'Delete')
-        manual_activity.save!
-
-        # 処理前の状態を確認
-        expect(manual_activity.processed).to be false
-        expect(manual_activity.processed_at).to be_nil
-
-        # ActivityProcessorが実際に呼ばれることを確認
-        expect do
-          manual_activity.process_activity!
-        end.not_to raise_error
-
-        # 処理後は処理済みマークがつく
-        expect(manual_activity.reload.processed).to be true
-        expect(manual_activity.processed_at).to be_present
-      end
-
-      it 'marks activity as processed independently' do
-        activity.save!
-
-        # mark_as_processed!メソッドの動作を独立してテスト
-        activity.mark_as_processed!
-
-        expect(activity.reload.processed).to be true
-        expect(activity.processed_at).to be_present
-        expect(activity.processed_at).to be_within(1.second).of(Time.current)
-      end
-
-      it 'does not reprocess already processed activities' do
-        activity.save!
-        activity.mark_as_processed!
-
-        # すでに処理済みの場合は早期リターンする
-        original_processed_at = activity.processed_at
-
-        sleep(0.01) # 時刻の差を作る
-
-        # 既に処理済みなので早期リターンし、例外は発生しない
-        expect do
-          activity.process_activity!
-        end.not_to raise_error
-
-        # processed_atは変更されない
-        expect(activity.reload.processed_at).to eq(original_processed_at)
       end
     end
   end
@@ -358,52 +247,10 @@ RSpec.describe Activity, type: :model do
         expect(activity.id).to be_present
       end
     end
-
-    describe 'after_create callback auto-processing' do
-      it 'automatically processes Create activities' do
-        activity = build(:activity, activity_type: 'Create', local: true)
-        allow(activity).to receive(:process_activity!)
-        activity.save!
-        expect(activity).to have_received(:process_activity!)
-      end
-
-      it 'does not automatically process Follow activities' do
-        activity = build(:activity, :follow, local: true)
-        allow(activity).to receive(:process_activity!)
-        activity.save!
-        expect(activity).not_to have_received(:process_activity!)
-      end
-    end
   end
 
   describe 'private methods' do
     let(:activity) { build(:activity) }
-
-    describe '#should_auto_process?' do
-      it 'returns true for local Create activities' do
-        activity.activity_type = 'Create'
-        activity.local = true
-        expect(activity.send(:should_auto_process?)).to be true
-      end
-
-      it 'returns true for local Accept activities' do
-        activity.activity_type = 'Accept'
-        activity.local = true
-        expect(activity.send(:should_auto_process?)).to be true
-      end
-
-      it 'returns false for remote activities' do
-        activity.activity_type = 'Create'
-        activity.local = false
-        expect(activity.send(:should_auto_process?)).to be false
-      end
-
-      it 'returns false for non-auto-process types' do
-        activity.activity_type = 'Follow'
-        activity.local = true
-        expect(activity.send(:should_auto_process?)).to be false
-      end
-    end
 
     describe '#find_target_by_ap_id' do
       let(:target_object) { create(:activity_pub_object) }

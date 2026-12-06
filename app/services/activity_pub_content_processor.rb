@@ -37,20 +37,6 @@ class ActivityPubContentProcessor
     []
   end
 
-  def display_content
-    return content_plaintext if content.blank?
-    return content_plaintext unless sensitive?
-
-    summary.presence || 'Sensitive content'
-  end
-
-  def content_plaintext
-    return '' if content.blank?
-
-    # HTMLタグを除去してプレーンテキストを取得
-    ActionController::Base.helpers.strip_tags(content)
-  end
-
   # 自分の投稿の本文から、メンション・ハッシュタグを記録し、リンクにして保存する。
   # 記録は本文から作り直し、編集で本文から消えたメンション・ハッシュタグは外す(MastodonのUpdateStatusServiceが
   # ProcessMentionsService・ProcessHashtagsServiceを呼び直すのと同じ)。
@@ -136,9 +122,6 @@ class ActivityPubContentProcessor
       # usernameがDID形式でない場合は、それをBlueskyハンドルとして使用
       return username
     end
-
-    # preferredUsernameがあれば使用
-    return actor.preferred_username if actor.respond_to?(:preferred_username) && actor.preferred_username.present?
 
     nil
   end

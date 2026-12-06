@@ -17,13 +17,6 @@ class Notification < ApplicationRecord
     end
   end
 
-  # ステータス関連の通知の場合、対象のActivityPubObjectを返す
-  def target_object
-    return nil unless activity_type == 'ActivityPubObject'
-
-    ActivityPubObject.find_by(id: activity_id)
-  end
-
   # 消えた投稿・フォロー(フォローリクエスト)を指す通知を消す(Mastodonは通知を元の活動と一緒に消す)
   def self.remove_for_activity!(activity_type, activity_id)
     remove_all!(where(activity_type: activity_type, activity_id: activity_id.to_s))

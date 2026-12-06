@@ -21,10 +21,6 @@ class FollowInteractor
     new(actor).follow(target_actor_uri_or_actor, options)
   end
 
-  def self.unfollow(actor, target_actor_uri_or_actor)
-    new(actor).unfollow(target_actor_uri_or_actor)
-  end
-
   def initialize(actor)
     @actor = actor
   end
@@ -51,21 +47,6 @@ class FollowInteractor
     success(follow)
   rescue StandardError => e
     Rails.logger.error "Follow operation failed: #{e.message}"
-    failure(e.message)
-  end
-
-  # アクターのフォローを解除
-  def unfollow(target_actor_uri_or_actor)
-    target_actor = resolve_target_actor(target_actor_uri_or_actor)
-    return failure('Target actor not found') unless target_actor
-
-    follow = Follow.find_by(actor: @actor, target_actor: target_actor)
-    return failure('Follow relationship not found') unless follow
-
-    follow.unfollow!
-    success(follow)
-  rescue StandardError => e
-    Rails.logger.error "Unfollow operation failed: #{e.message}"
     failure(e.message)
   end
 

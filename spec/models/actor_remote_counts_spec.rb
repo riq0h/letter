@@ -102,14 +102,5 @@ RSpec.describe Actor do
 
       expect(remote.reload.posts_count).to eq(1200)
     end
-
-    it 'keeps the number when a Create activity of the account is processed' do
-      note = create(:activity_pub_object, :note, :remote, actor: remote, visibility: 'public')
-      activity = create(:activity, actor: remote, activity_type: 'Create', object_ap_id: note.ap_id, local: false)
-
-      ActivityProcessor.new(activity).process!
-
-      expect(remote.reload.posts_count).to eq(1201)
-    end
   end
 end

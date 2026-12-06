@@ -71,67 +71,17 @@ RSpec.describe MediaAttachment, type: :model do
     end
   end
 
-  describe '#human_file_size' do
-    it 'returns formatted file size' do
-      media_attachment.file_size = 1024
-      expect(media_attachment.human_file_size).to eq('1.0 KB')
-    end
-
-    it 'handles larger sizes' do
-      media_attachment.file_size = 1_048_576
-      expect(media_attachment.human_file_size).to eq('1.0 MB')
-    end
-  end
-
   describe 'aspect ratio methods' do
     context 'when width and height are present' do
       let(:landscape_media) { build(:media_attachment, width: 1920, height: 1080) }
       let(:portrait_media) { build(:media_attachment, width: 1080, height: 1920) }
       let(:square_media) { build(:media_attachment, width: 1080, height: 1080) }
 
-      it '#landscape? returns true for landscape images' do
-        expect(landscape_media.landscape?).to be true
-        expect(portrait_media.landscape?).to be false
-        expect(square_media.landscape?).to be false
-      end
-
-      it '#portrait? returns true for portrait images' do
-        expect(portrait_media.portrait?).to be true
-        expect(landscape_media.portrait?).to be false
-        expect(square_media.portrait?).to be false
-      end
-
-      it '#square? returns true for square images' do
-        expect(square_media.square?).to be true
-        expect(landscape_media.square?).to be false
-        expect(portrait_media.square?).to be false
-      end
-
       it '#aspect_ratio calculates correctly' do
         expect(landscape_media.aspect_ratio).to be_within(0.01).of(1.78)
         expect(portrait_media.aspect_ratio).to be_within(0.01).of(0.56)
         expect(square_media.aspect_ratio).to eq(1.0)
       end
-    end
-  end
-
-  describe '#activitypub_document' do
-    before do
-      media_attachment.remote_url = 'https://example.com/image.jpg'
-      media_attachment.content_type = 'image/jpeg'
-      media_attachment.description = 'Test description'
-    end
-
-    it 'returns ActivityPub document representation' do
-      document = media_attachment.activitypub_document
-
-      expect(document).to include(
-        type: 'Document',
-        url: 'https://example.com/image.jpg',
-        mediaType: 'image/jpeg'
-      )
-      expect(document[:name]).to be_present
-      expect(document[:summary]).to be_present
     end
   end
 

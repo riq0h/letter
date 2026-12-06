@@ -22,8 +22,6 @@ class Activity < ApplicationRecord
   # === スコープ ===
   scope :local, -> { where(local: true) }
   scope :remote, -> { where(local: false) }
-  scope :processed, -> { where(processed: true) }
-  scope :unprocessed, -> { where(processed: false) }
   scope :delivered, -> { where.not(delivered_at: nil) }
   scope :undelivered, -> { where(delivered_at: nil) }
   scope :recent, -> { order(published_at: :desc) }
@@ -38,7 +36,6 @@ class Activity < ApplicationRecord
   # === コールバック ===
   before_validation :set_defaults, on: :create
   before_validation :generate_snowflake_id, on: :create
-  after_create :process_activity!, if: :should_auto_process?
 
   # === ActivityPub関連メソッド ===
 
@@ -51,28 +48,6 @@ class Activity < ApplicationRecord
     return find_target_by_ap_id if target_ap_id.present?
 
     nil
-  end
-
-  # === 処理メソッド ===
-
-  def mark_as_processed!
-    update!(processed: true, processed_at: Time.current)
-  end
-
-  def process_activity!
-    return if processed?
-
-    processor = ActivityProcessor.new(self)
-    processor.process!
-
-    mark_as_processed!
-  rescue StandardError => e
-    Rails.logger.error "Failed to process activity #{id}: #{e.message}"
-    raise
-  end
-
-  def processed?
-    processed
   end
 
   # === タイプ判定メソッド ===
@@ -117,10 +92,6 @@ class Activity < ApplicationRecord
     return if id.present?
 
     self.id = Letter::Snowflake.generate.to_s
-  end
-
-  def should_auto_process?
-    local? && %w[Create Accept].include?(activity_type)
   end
 
   def find_target_by_ap_id

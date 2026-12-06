@@ -43,23 +43,6 @@ class AccountIdentifier
     new(parts[0], parts[1])
   end
 
-  # メンション形式（@username）から生成
-  def self.new_from_mention(mention)
-    return nil if mention.blank?
-
-    parts = mention.split('@', 2)
-    return nil if parts.empty?
-
-    new(parts[0], parts[1])
-  end
-
-  # Actorオブジェクトから生成
-  def self.new_from_account(account)
-    return nil unless account
-
-    new(account.username, account.domain)
-  end
-
   # ローカルアカウントかどうか
   def local?
     domain.nil?
@@ -89,11 +72,6 @@ class AccountIdentifier
   # Mastodon互換のacct形式
   def acct
     to_s
-  end
-
-  # フルアカウント名（@付き）
-  def full_acct
-    "@#{self}"
   end
 
   # 等価性の判定

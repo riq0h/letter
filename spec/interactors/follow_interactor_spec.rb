@@ -90,33 +90,6 @@ RSpec.describe FollowInteractor do
     end
   end
 
-  describe '.unfollow' do
-    let!(:follow) { create(:follow, actor: actor, target_actor: target_actor) }
-
-    it 'unfollows an actor successfully' do
-      result = described_class.unfollow(actor, target_actor)
-
-      expect(result).to be_success
-      expect(result.follow).to eq(follow)
-    end
-
-    it 'returns failure when follow relationship not found' do
-      other_actor = create(:actor)
-
-      result = described_class.unfollow(actor, other_actor)
-
-      expect(result).to be_failure
-      expect(result.error).to eq('Follow relationship not found')
-    end
-
-    it 'returns failure when target actor not found' do
-      result = described_class.unfollow(actor, 'nonexistent@example.com')
-
-      expect(result).to be_failure
-      expect(result.error).to eq('Target actor not found')
-    end
-  end
-
   describe '#follow' do
     subject(:interactor) { described_class.new(actor) }
 

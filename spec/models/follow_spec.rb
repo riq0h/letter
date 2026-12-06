@@ -52,13 +52,6 @@ RSpec.describe Follow, type: :model do
     end
   end
 
-  describe 'type methods' do
-    it '#local_follow? returns true for local follows' do
-      local_follow = create(:follow, :local, :accepted)
-      expect(local_follow.local_follow?).to be true
-    end
-  end
-
   describe '#accept!' do
     it 'sets accepted to true' do
       test_follow = create(:follow)
@@ -79,18 +72,6 @@ RSpec.describe Follow, type: :model do
     it 'destroys the follow record' do
       test_follow = create(:follow, :accepted)
       expect { test_follow.unfollow! }.to change(described_class, :count).by(-1)
-    end
-  end
-
-  describe 'URL methods' do
-    it '#activitypub_url returns the AP ID' do
-      follow.ap_id = 'https://example.com/follows/123'
-      expect(follow.activitypub_url).to eq('https://example.com/follows/123')
-    end
-
-    it '#follow_activity_url returns the follow activity URL' do
-      follow.follow_activity_ap_id = 'https://example.com/activities/456'
-      expect(follow.follow_activity_url).to eq('https://example.com/activities/456')
     end
   end
 

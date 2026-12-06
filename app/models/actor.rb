@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Actor < ApplicationRecord
-  include UrlBuildable
-
   has_secure_password validations: false
 
   attribute :settings, :json, default: -> { {} }
@@ -49,12 +47,10 @@ class Actor < ApplicationRecord
   has_many :blocks, dependent: :destroy
   has_many :blocked_actors, through: :blocks, source: :target_actor
   has_many :blocked_by, class_name: 'Block', foreign_key: :target_actor_id, dependent: :destroy, inverse_of: :target_actor
-  has_many :blocking_actors, through: :blocked_by, source: :actor
 
   has_many :mutes, dependent: :destroy
   has_many :muted_actors, -> { merge(Mute.active) }, through: :mutes, source: :target_actor
   has_many :muted_by, class_name: 'Mute', foreign_key: :target_actor_id, dependent: :destroy, inverse_of: :target_actor
-  has_many :muting_actors, through: :muted_by, source: :actor
   has_many :conversation_mutes, dependent: :delete_all
 
   # ドメインブロック
@@ -191,12 +187,6 @@ class Actor < ApplicationRecord
     shared_inbox_url.presence || inbox_url
   end
 
-  # WebFinger識別子
-  def webfinger_subject
-    local_domain = Rails.application.config.activitypub.domain
-    "acct:#{username}@#{domain || local_domain}"
-  end
-
   # プロフィールのページのURL。このサーバのアカウントはAPI形式(/users/名前)。他サーバのアカウントは、
   # 文書の url がアカウントと同じホストのときだけそれを返す(MastodonのActivityPub::ProcessAccountService#url と同じ。
   # 別のホストを指すものは信用しない)
@@ -216,43 +206,8 @@ class Actor < ApplicationRecord
     local? ? username : "#{username}@#{domain}"
   end
 
-  # キー管理
-  def public_key_object
-    ActorKeyManager.new(self).public_key_object
-  end
-
   def private_key_object
     ActorKeyManager.new(self).private_key_object
-  end
-
-  def public_key_id
-    ActorKeyManager.new(self).public_key_id
-  end
-
-  # アクティビティ生成
-  def generate_follow_activity(target_actor, follow_id)
-    {
-      '@context' => Rails.application.config.activitypub.context_url,
-      'type' => 'Follow',
-      'id' => "#{ap_id}#follows/#{follow_id}",
-      'actor' => ap_id,
-      'object' => target_actor.ap_id
-    }
-  end
-
-  def generate_accept_activity(follow)
-    {
-      '@context' => Rails.application.config.activitypub.context_url,
-      'type' => 'Accept',
-      'id' => "#{ap_id}#accepts/follows/#{follow.id}",
-      'actor' => ap_id,
-      'object' => {
-        'type' => 'Follow',
-        'id' => follow.follow_activity_ap_id,
-        'actor' => follow.actor.ap_id,
-        'object' => ap_id
-      }
-    }
   end
 
   # ActivityPub JSON-LD representation
@@ -340,22 +295,10 @@ class Actor < ApplicationRecord
     conversation_mutes.exists?(conversation_ap_id: status.conversation_key)
   end
 
-  def muted_by?(actor)
-    return false unless actor
-
-    muted_by.exists?(actor: actor)
-  end
-
   def domain_blocking?(domain)
     return false unless domain
 
     domain_blocks.exists?(domain: domain)
-  end
-
-  def domain_blocked_by?(actor_domain)
-    return false unless actor_domain && domain.present?
-
-    DomainBlock.exists?(domain: domain)
   end
 
   # Mastodon互換のacctメソッド
@@ -474,26 +417,10 @@ class Actor < ApplicationRecord
     Rails.logger.warn "Failed to extract #{field_name} URL for #{username}@#{domain}: #{error.message}"
   end
 
-  # raw_data文字列をパース（JSON形式またはRuby Hash形式に対応）
+  # raw_dataの文字列をJSONとして読む。JSONでなければnilを返す
   def parse_raw_data_string(data_string)
-    # まずJSONとしてパースを試行
-    begin
-      return JSON.parse(data_string)
-    rescue JSON::ParserError
-      # JSONでない場合は、Ruby Hash文字列として安全にパースを試行
-      # evalの代わりにYAMLを使用して安全にパース
-      begin
-        if data_string.start_with?('{') && data_string.end_with?('}')
-          # Ruby Hash文字列をYAML形式に変換してパース
-          # ただし、これも完全に安全ではないため、JSON以外は受け付けない方針とする
-          Rails.logger.warn "Non-JSON data_string received: #{data_string[0..100]}..."
-          return nil
-        end
-      rescue StandardError => e
-        Rails.logger.error "Failed to parse data_string: #{e.message}"
-      end
-    end
-
+    JSON.parse(data_string)
+  rescue JSON::ParserError
     nil
   end
 

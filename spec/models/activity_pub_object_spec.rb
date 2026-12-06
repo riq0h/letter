@@ -69,10 +69,6 @@ RSpec.describe ActivityPubObject, type: :model do
       expect(note_objects).to include(note, local_object)
       expect(note_objects).not_to include(article)
     end
-
-    it '.articles returns only Article objects' do
-      expect(described_class.articles).to contain_exactly(article)
-    end
   end
 
   describe 'visibility methods' do
@@ -98,21 +94,6 @@ RSpec.describe ActivityPubObject, type: :model do
   end
 
   describe 'content methods' do
-    it '#note? returns true for Note objects' do
-      object = build(:activity_pub_object, object_type: 'Note')
-      expect(object.note?).to be true
-    end
-
-    it '#article? returns true for Article objects' do
-      object = build(:activity_pub_object, :article)
-      expect(object.article?).to be true
-    end
-
-    it '#media? returns true for objects with media' do
-      object = create(:activity_pub_object, :with_media)
-      expect(object.media?).to be true
-    end
-
     it '#reply? returns true for reply objects' do
       object = build(:activity_pub_object, :reply)
       expect(object.reply?).to be true
@@ -185,24 +166,6 @@ RSpec.describe ActivityPubObject, type: :model do
     end
   end
 
-  describe '#display_content' do
-    it 'returns content_plaintext for normal content' do
-      object = build(:activity_pub_object, content: '<p>Hello world</p>')
-      object.send(:extract_plaintext)
-      expect(object.display_content).to eq('Hello world')
-    end
-
-    it 'returns summary for sensitive content' do
-      object = build(:activity_pub_object, :sensitive, summary: 'Warning: sensitive')
-      expect(object.display_content).to eq('Warning: sensitive')
-    end
-
-    it 'returns default message for sensitive content without summary' do
-      object = build(:activity_pub_object, sensitive: true, summary: nil)
-      expect(object.display_content).to eq('Sensitive content')
-    end
-  end
-
   describe 'callbacks' do
     describe 'before_save callbacks' do
       let(:object) { build(:activity_pub_object, content: '<p>Hello <strong>world</strong></p>') }
@@ -256,14 +219,6 @@ RSpec.describe ActivityPubObject, type: :model do
   describe 'content processing' do
     let(:object) { create(:activity_pub_object) }
 
-    describe '#display_content' do
-      it 'successfully calls ActivityPubContentProcessor to get display content' do
-        expect do
-          object.display_content
-        end.not_to raise_error
-      end
-    end
-
     describe '#process_text_content' do
       it 'successfully calls ActivityPubContentProcessor to process text content' do
         expect do
@@ -282,43 +237,6 @@ RSpec.describe ActivityPubObject, type: :model do
   end
 
   describe 'type checking methods' do
-    describe '#note?' do
-      it 'returns true for Note objects' do
-        object = build(:activity_pub_object, object_type: 'Note')
-        expect(object.note?).to be true
-      end
-
-      it 'returns false for non-Note objects' do
-        object = build(:activity_pub_object, :article)
-        expect(object.note?).to be false
-      end
-    end
-
-    describe '#article?' do
-      it 'returns true for Article objects' do
-        object = build(:activity_pub_object, :article)
-        expect(object.article?).to be true
-      end
-
-      it 'returns false for non-Article objects' do
-        object = build(:activity_pub_object, object_type: 'Note')
-        expect(object.article?).to be false
-      end
-    end
-
-    describe '#media?' do
-      it 'returns true when object has media attachments' do
-        object = create(:activity_pub_object)
-        create(:media_attachment, object: object, actor: object.actor)
-        expect(object.media?).to be true
-      end
-
-      it 'returns false when object has no media attachments' do
-        object = create(:activity_pub_object)
-        expect(object.media?).to be false
-      end
-    end
-
     describe '#reply?' do
       it 'returns true when in_reply_to_ap_id is present' do
         object = build(:activity_pub_object, in_reply_to_ap_id: 'https://example.com/post/123')
@@ -347,41 +265,6 @@ RSpec.describe ActivityPubObject, type: :model do
   describe 'counting methods' do
     let(:object) { create(:activity_pub_object) }
 
-    describe '#edits_count' do
-      it 'returns count of status edits' do
-        object = create(:activity_pub_object)
-
-        # 実際のStatusEditレコードを作成
-        3.times do |i|
-          create(:status_edit, object: object, content: "Edit #{i + 1}")
-        end
-
-        expect(object.edits_count).to eq(3)
-      end
-
-      it 'returns 0 when no edits exist' do
-        object = create(:activity_pub_object)
-        expect(object.edits_count).to eq(0)
-      end
-    end
-
-    describe '#quotes_count' do
-      it 'returns count of quotes of this object' do
-        object = create(:activity_pub_object)
-        other_object = create(:activity_pub_object)
-
-        # このオブジェクトを引用するQuotePostを作成
-        create(:quote_post, quoted_object: object, object: other_object)
-
-        expect(object.quotes_count).to eq(1)
-      end
-
-      it 'returns 0 when no quotes exist' do
-        object = create(:activity_pub_object)
-        expect(object.quotes_count).to eq(0)
-      end
-    end
-
     describe '#quoted?' do
       it 'returns true when object has quote posts' do
         object = create(:activity_pub_object)
@@ -396,41 +279,6 @@ RSpec.describe ActivityPubObject, type: :model do
       it 'returns false when object has no quote posts' do
         object = create(:activity_pub_object)
         expect(object.quoted?).to be false
-      end
-    end
-  end
-
-  describe 'conversation methods' do
-    let(:root_object) { create(:activity_pub_object) }
-
-    describe '#root_conversation' do
-      it 'returns self for root objects' do
-        expect(root_object.root_conversation).to eq(root_object)
-      end
-
-      it 'returns self when not a reply' do
-        object = create(:activity_pub_object, in_reply_to_ap_id: nil)
-        expect(object.root_conversation).to eq(object)
-      end
-    end
-
-    describe '#conversation_thread' do
-      it 'returns relation with self when conversation_ap_id is blank' do
-        thread = root_object.conversation_thread
-        expect(thread).to be_an(ActiveRecord::Relation)
-        expect(thread.to_a).to include(root_object)
-      end
-
-      it 'returns conversation objects when conversation_ap_id is present' do
-        conversation_id = 'conv123'
-        object1 = create(:activity_pub_object, conversation_ap_id: conversation_id)
-        object2 = create(:activity_pub_object, conversation_ap_id: conversation_id)
-        object3 = create(:activity_pub_object, conversation_ap_id: 'other_conv')
-
-        thread = object1.conversation_thread
-        expect(thread).to be_an(ActiveRecord::Relation)
-        expect(thread.to_a).to include(object1, object2)
-        expect(thread.to_a).not_to include(object3)
       end
     end
   end
@@ -489,20 +337,6 @@ RSpec.describe ActivityPubObject, type: :model do
   end
 
   describe 'url and identification methods' do
-    describe '#activitypub_url' do
-      it 'returns the ActivityPub ID' do
-        object = create(:activity_pub_object, ap_id: 'https://example.com/objects/123')
-
-        expect(object.activitypub_url).to eq('https://example.com/objects/123')
-      end
-
-      it 'returns nil when ap_id is not set' do
-        object = build(:activity_pub_object, ap_id: nil)
-
-        expect(object.activitypub_url).to be_nil
-      end
-    end
-
     describe '#local?' do
       it 'returns true for local objects' do
         object = create(:activity_pub_object, local: true)

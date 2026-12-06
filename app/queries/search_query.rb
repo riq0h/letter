@@ -30,37 +30,6 @@ class SearchQuery
     end
   end
 
-  def timeline(max_id: nil, min_id: nil)
-    base_query = ActivityPubObject.joins(:actor)
-                                  .where(object_type: 'Note')
-                                  .where(local: true)
-                                  .where(visibility: 'public')
-
-    base_query = base_query.where(objects: { id: ...max_id }) if max_id.present?
-    base_query = base_query.where('objects.id > ?', min_id) if min_id.present?
-    base_query.order('objects.id DESC').limit(limit)
-  end
-
-  def user_posts(actor_id, max_id: nil)
-    base_query = ActivityPubObject.where(actor_id: actor_id)
-                                  .where(object_type: 'Note')
-                                  .where(visibility: %w[public unlisted])
-
-    base_query = base_query.where(objects: { id: ...max_id }) if max_id.present?
-    base_query.order('objects.id DESC').limit(limit)
-  end
-
-  def posts_in_time_range(start_time, end_time)
-    start_id = time_to_snowflake_id(start_time)
-    end_id = time_to_snowflake_id(end_time)
-
-    ActivityPubObject.where('objects.id BETWEEN ? AND ?', start_id, end_id)
-                     .where(object_type: 'Note')
-                     .where(local: true)
-                     .order('objects.id DESC')
-                     .limit(limit)
-  end
-
   def user_posts_search(target_actor_id)
     return [] if query.blank?
 
