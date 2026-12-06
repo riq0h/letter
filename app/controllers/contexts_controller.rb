@@ -9,7 +9,8 @@ class ContextsController < ApplicationController
   skip_before_action :verify_authenticity_token
 
   MAX_ITEMS = 500
-  MAX_DEPTH = 5
+  # 返信を集める深さ。投稿がこのcontextを名乗る範囲(根から何段下までか)と同じにする
+  MAX_DEPTH = ActivityPubObject::THREAD_DEPTH_LIMIT
 
   def show
     root = ActivityPubObject.find_by(id: params[:id], local: true)

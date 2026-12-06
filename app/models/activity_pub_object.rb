@@ -327,7 +327,11 @@ class ActivityPubObject < ApplicationRecord
     status_edits.count
   end
 
-  # thread_root で返信先を根の方へたどる再帰クエリ。10段までたどり、たどり着いたいちばん遠い投稿を返す
+  # 会話のcontext(FEP-7888)で扱うスレッドの深さ。根へたどるのも(thread_root)、
+  # 根から返信を集めるのも(ContextsController)、この段数まで
+  THREAD_DEPTH_LIMIT = 10
+
+  # thread_root で返信先を根の方へたどる再帰クエリ。THREAD_DEPTH_LIMIT 段までたどり、たどり着いたいちばん遠い投稿を返す
   # (返信先が循環していても、段数で止まる)
   THREAD_ROOT_SQL = <<~SQL.squish
     WITH RECURSIVE chain(id, in_reply_to_ap_id, depth) AS (
@@ -335,7 +339,7 @@ class ActivityPubObject < ApplicationRecord
       UNION ALL
       SELECT objects.id, objects.in_reply_to_ap_id, chain.depth + 1
       FROM chain JOIN objects ON objects.ap_id = chain.in_reply_to_ap_id
-      WHERE chain.depth < 10
+      WHERE chain.depth < #{THREAD_DEPTH_LIMIT}
     )
     SELECT objects.* FROM chain JOIN objects ON objects.id = chain.id ORDER BY chain.depth DESC LIMIT 1
   SQL

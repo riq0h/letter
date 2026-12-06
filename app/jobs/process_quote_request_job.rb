@@ -109,11 +109,11 @@ class ProcessQuoteRequestJob < ApplicationJob
     }
   end
 
-  # 相手の一時的な不調で届かなければ、RedeliverActivityJobで送り直す
+  # 配送を止めているサーバの扱い・成否の記録・送り直しは、ほかの配送と同じ(InboxDelivery)
   def respond(payload)
-    result = ActivitySender.new.send_activity(activity: payload, target_inbox: @requester.inbox_url,
-                                              signing_actor: @quoted.actor)
+    result = InboxDelivery.new(payload, @quoted.actor).deliver(@requester.inbox_url)
+    return unless result
+
     Rails.logger.info "💬 Quote request #{@request['id']}: #{payload['type']} sent (#{result[:success] ? 'ok' : result[:error]})"
-    RedeliverActivityJob.schedule(payload, @requester.inbox_url, @quoted.actor) if UnavailableServer.delivery_failure?(result)
   end
 end

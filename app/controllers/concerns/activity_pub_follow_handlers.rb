@@ -213,6 +213,7 @@ module ActivityPubFollowHandlers
     # 対象オブジェクトを検索
     target_object = ActivityPubObject.find_by(ap_id: liked_object_id)
     return unless target_object
+    return if undoing_unrecorded_reaction?(object, target_object)
 
     ActiveRecord::Base.transaction do
       # Favouriteレコードを検索して削除
@@ -232,6 +233,21 @@ module ActivityPubFollowHandlers
         Rails.logger.info "💔 Like activity removed: #{activity.id}"
       end
     end
+  end
+
+  # Pleroma・Akkomaは1つの投稿に絵文字リアクションをいくつも送るが、ふぁぼとして記録するのは最初の1つだけ
+  # (ActivityPubLikeHandlers)。取り消すLike・EmojiReactのIDが、記録したふぁぼ・LikeのIDと違えば、記録して
+  # いないリアクションの取り消しなので何も消さない。取り消すもののIDが無ければ、送り主のふぁぼを消す
+  def undoing_unrecorded_reaction?(object, target_object)
+    undone_id = object['id'].presence
+    return false unless undone_id
+
+    recorded_ids = [Favourite.where(actor: @sender, object: target_object).pick(:ap_id),
+                    target_object.activities.where(actor: @sender, activity_type: 'Like').pick(:ap_id)].compact
+    return false if recorded_ids.empty? || recorded_ids.include?(undone_id)
+
+    Rails.logger.info "💔 Undo of an unrecorded reaction #{undone_id}: keeping the favourite"
+    true
   end
 
   def handle_undo_announce(object)

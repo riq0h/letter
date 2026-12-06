@@ -9,8 +9,8 @@ class RemoteMediaDownloadJob < ApplicationJob
   # 同じメディアのジョブが重なると、同じファイルを2回取り込んで添付が2つできるので、1本ずつ流す
   limits_concurrency to: 1, key: ->(media_attachment_id) { media_attachment_id }, duration: 1.hour
 
-  # 取り込む大きさの上限。動画・音声と、それ以外で分ける(Mastodonは99MBと16MB)
-  MAX_VIDEO_SIZE = 300.megabytes
+  # 取り込む大きさの上限。動画・音声と、画像で分ける。Mastodonは99MBと16MB。そのおよそ2倍
+  MAX_VIDEO_SIZE = 200.megabytes
   MAX_IMAGE_SIZE = 30.megabytes
   # 次のデータが届くのを待つ時間。合計の時間では打ち切らない
   DOWNLOAD_TIMEOUT = 60
@@ -19,8 +19,9 @@ class RemoteMediaDownloadJob < ApplicationJob
     media = MediaAttachment.find_by(id: media_attachment_id)
     return if media.nil? || media.file.attached?
     return if media.remote_url.blank?
-    # 扱えない形式のファイルは保存せず、元のURLへのリンクのままにする(Mastodonと同じ)
-    return unless media.supported_format?
+    # 取り込むのは画像・動画・音声だけ。PDFなどの文書や扱えない形式のファイルは保存せず、
+    # 元のURLへのリンクのままにする(Mastodonは種類の分からない添付を取り込まない)
+    return unless media.supported_format? && MediaAttachment::SUPPORTED_MIME_TYPES.key?(media.media_type)
     return unless validate_url_for_ssrf!(media.remote_url)
 
     download_and_attach(media)
