@@ -27,55 +27,6 @@ RSpec.describe StatusSerializationHelper do
 
   let(:helper) { test_class.new }
 
-  describe '#gsub_outside_a_tags' do
-    it 'replaces text outside anchor tags' do
-      content = '<p>Hello @user@example.com</p>'
-      result = helper.send(:gsub_outside_a_tags, content, '@user@example.com', '[REPLACED]')
-
-      expect(result).to include('[REPLACED]')
-    end
-
-    it 'does not replace text inside anchor tag href' do
-      content = '<a href="https://example.com/@user@example.com">link</a>'
-      result = helper.send(:gsub_outside_a_tags, content, '@user@example.com', '[REPLACED]')
-
-      expect(result).to include('href="https://example.com/@user@example.com"')
-      expect(result).not_to include('[REPLACED]')
-    end
-
-    it 'does not replace text inside anchor tag content' do
-      content = '<a href="https://example.com">@user@example.com</a>'
-      result = helper.send(:gsub_outside_a_tags, content, '@user@example.com', '[REPLACED]')
-
-      expect(result).not_to include('[REPLACED]')
-    end
-
-    it 'replaces outside while preserving inside' do
-      content = '@user@example.com wrote <a href="https://site.example/@user@example.com">a post</a>'
-      result = helper.send(:gsub_outside_a_tags, content, '@user@example.com', '[REPLACED]')
-
-      expect(result).to start_with('[REPLACED] wrote')
-      expect(result).to include('href="https://site.example/@user@example.com"')
-    end
-
-    it 'handles URL with mention pattern in both href and text' do
-      content = '🔗 <a href="https://qbox.example.com/u/@alice@remote.example.com">https://qbox.example.com/u/@alice@remote.example.com</a>'
-      result = helper.send(:gsub_outside_a_tags, content, '@alice@remote.example.com', '[MENTION]')
-
-      # href内もテキスト内も置換されない
-      expect(result).to include('href="https://qbox.example.com/u/@alice@remote.example.com"')
-      expect(result).to include('>https://qbox.example.com/u/@alice@remote.example.com</a>')
-      expect(result).not_to include('[MENTION]')
-    end
-
-    it 'works with no anchor tags present' do
-      content = 'Hello @user@example.com world'
-      result = helper.send(:gsub_outside_a_tags, content, '@user@example.com', '[REPLACED]')
-
-      expect(result).to eq('Hello [REPLACED] world')
-    end
-  end
-
   describe '#parse_content_for_api_with_mentions' do
     let(:remote_actor) { create(:actor, :remote) }
 

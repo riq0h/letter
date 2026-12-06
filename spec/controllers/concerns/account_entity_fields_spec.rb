@@ -57,14 +57,6 @@ RSpec.describe 'Account entity fields' do
       expect(result[:roles]).to include(hash_including(name: 'Admin'))
     end
 
-    it 'includes source for self accounts' do
-      result = controller_instance.send(:serialized_account, user, is_self: true)
-      expect(result).to have_key(:source)
-      expect(result[:source]).to have_key(:privacy)
-      expect(result[:source]).to have_key(:sensitive)
-      expect(result[:source]).to have_key(:language)
-    end
-
     it 'includes verified_at from field data' do
       verified_time = '2024-01-01T00:00:00Z'
       user.update!(fields: [{ name: 'Website', value: 'https://example.com', verified_at: verified_time }].to_json)

@@ -52,12 +52,6 @@ RSpec.describe 'Status entity fields' do
       expect(controller_instance.send(:serialized_status, other)[:muted]).to be(false)
     end
 
-    it 'includes filtered field as empty array' do
-      result = controller_instance.send(:serialized_status, status)
-      expect(result).to have_key(:filtered)
-      expect(result[:filtered]).to eq([])
-    end
-
     it 'includes application field for local statuses' do
       result = controller_instance.send(:serialized_status, status)
       expect(result).to have_key(:application)

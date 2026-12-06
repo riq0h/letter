@@ -58,10 +58,9 @@ RSpec.describe AccountSerializer do
   end
 
   it 'does not reuse accounts where nothing was preloaded' do
-    allow(harness).to receive(:account_fields).and_call_original
+    harness.send(:serialized_account, author)
+    author.update!(display_name: 'renamed')
 
-    2.times { harness.send(:serialized_account, author) }
-
-    expect(harness).to have_received(:account_fields).twice
+    expect(harness.send(:serialized_account, author)[:display_name]).to eq('renamed')
   end
 end
