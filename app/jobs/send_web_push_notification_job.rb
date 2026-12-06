@@ -24,12 +24,24 @@ class SendWebPushNotificationJob < ApplicationJob
     # 送り直しのときに通知が消えていれば送らない(MastodonのWeb::PushNotificationWorker#performと同じ)
     return if executions > 1 && notification_gone?(options[:notification_id])
 
-    WebPushDelivery.deliver_to_subscription(subscription, notification_type, title, body, options)
+    WebPushDelivery.deliver_to_subscription(subscription, notification_type, title, body, with_icon(options))
   rescue WebPushDelivery::TemporaryFailure => e
     retry_later(subscription_id, e)
   end
 
   private
+
+  # アイコンを決めて options に入れる。取り込んでいない相手のアバターは、元のURLに届くかの確認
+  # (相手のサーバへのHEAD)を伴うことがあるので、通知を作る処理ではなくここで行う。
+  # icon が渡されていれば、それをそのまま使う
+  def with_icon(options)
+    icon_actor_id = options[:icon_actor_id]
+    options = options.except(:icon_actor_id)
+    return options if options[:icon].present? || icon_actor_id.blank?
+
+    from_actor = Actor.find_by(id: icon_actor_id)
+    from_actor ? options.merge(icon: WebPushDelivery.notification_icon(from_actor)) : options
+  end
 
   def notification_gone?(notification_id)
     notification_id.present? && !Notification.exists?(id: notification_id)

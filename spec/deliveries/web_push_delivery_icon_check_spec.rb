@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-# 通知のアイコン。取り込んでいない相手のアバターは、プッシュ通知を実際に送るときに、元のURLに届くかを確かめてから決める
+# 通知のアイコン。取り込んでいない相手のアバターは、プッシュ通知を送るジョブの中で、元のURLに届くかを確かめてから決める
 RSpec.describe WebPushDelivery do
   include ActiveJob::TestHelper
 
@@ -30,14 +30,29 @@ RSpec.describe WebPushDelivery do
     end
   end
 
-  # 積まれたプッシュ通知のジョブに渡ったアイコン
-  def sent_icons
+  def push_jobs
     enqueued_jobs.select { |job| job['job_class'] == 'SendWebPushNotificationJob' }
-                 .map { |job| job['arguments'].last['icon'] }
+  end
+
+  # 積まれたプッシュ通知のジョブを実行し、送る内容に入ったアイコンを返す
+  def sent_icons
+    icons = []
+    allow(described_class).to receive(:deliver_to_subscription) { |*args| icons << args.last[:icon] }
+    perform_enqueued_jobs(only: SendWebPushNotificationJob)
+    icons
   end
 
   context 'when the recipient has a subscription that takes the notification' do
-    before { subscribe }
+    let!(:subscription) { subscribe }
+
+    it 'does not ask the other server while the notification is being made' do
+      answer_head_with(200)
+
+      described_class.deliver_follow_notification(follower, recipient, 1)
+
+      expect(OutboundHttp).not_to have_received(:request)
+      expect(push_jobs.size).to eq(1)
+    end
 
     it 'uses the fallback icon when the avatar has never been checked and its URL is dead' do
       answer_head_with(404)
@@ -58,16 +73,6 @@ RSpec.describe WebPushDelivery do
       expect(PrefetchRemoteAvatarJob).not_to have_been_enqueued
     end
 
-    it 'asks once even when several subscriptions take the notification' do
-      subscribe(endpoint: 'https://push.example/send/second')
-      answer_head_with(200)
-
-      described_class.deliver_follow_notification(follower, recipient, 1)
-
-      expect(sent_icons).to eq([avatar_source, avatar_source])
-      expect(OutboundHttp).to have_received(:request).once
-    end
-
     it 'still sends the notification when the check itself fails' do
       allow(store).to receive(:write).and_raise(StandardError, 'cache unavailable')
       answer_head_with(200)
@@ -76,42 +81,33 @@ RSpec.describe WebPushDelivery do
 
       expect(sent_icons.size).to eq(1)
     end
+
+    it 'sends with the default icon when the sender is gone by the time the job runs' do
+      answer_head_with(200)
+      described_class.deliver_follow_notification(follower, recipient, 1)
+      follower.destroy!
+
+      expect(sent_icons).to eq([nil])
+      expect(OutboundHttp).not_to have_received(:request)
+    end
+
+    it 'uses the icon given to a job as it is, without asking the other server' do
+      answer_head_with(404)
+      SendWebPushNotificationJob.perform_later(subscription.id, 'follow', 'Title', 'Body',
+                                               { notification_id: 1, icon: 'https://media.remote.example/queued.png' })
+
+      expect(sent_icons).to eq(['https://media.remote.example/queued.png'])
+      expect(OutboundHttp).not_to have_received(:request)
+    end
   end
 
   context 'when no push will be sent' do
-    before { answer_head_with(200) }
-
-    it 'does not ask the other server when the recipient has no subscription' do
-      described_class.deliver_follow_notification(follower, recipient, 1)
-
-      expect(OutboundHttp).not_to have_received(:request)
-      expect(SendWebPushNotificationJob).not_to have_been_enqueued
-    end
-
-    it 'does not ask the other server when the alert for this type is off' do
+    it 'enqueues nothing when the alert for this type is off' do
       subscribe(alerts: { 'follow' => false })
 
       described_class.deliver_follow_notification(follower, recipient, 1)
 
-      expect(OutboundHttp).not_to have_received(:request)
-      expect(SendWebPushNotificationJob).not_to have_been_enqueued
-    end
-  end
-
-  describe 'the order of the streaming event and the push' do
-    it 'publishes the notification to streaming before the push asks about the avatar' do
-      subscribe
-      events = []
-      allow(StreamingEvent).to receive(:publish_notification) { events << :streaming }
-      allow(OutboundHttp).to receive(:request) do
-        events << :avatar_check
-        instance_double(OutboundHttp::Response, code: 200)
-      end
-
-      Notification.create!(account: recipient, from_account: follower, activity_type: 'Follow',
-                           activity_id: '1', notification_type: 'follow')
-
-      expect(events).to eq(%i[streaming avatar_check])
+      expect(push_jobs).to be_empty
     end
   end
 end

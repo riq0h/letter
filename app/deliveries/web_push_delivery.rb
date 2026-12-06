@@ -34,7 +34,8 @@ class WebPushDelivery
 
     from_actor = options[:from_actor]
     job_options = options.except(:from_actor)
-    icon_resolved = job_options.key?(:icon) || from_actor.nil?
+    # アイコンはジョブが送る直前に決める(相手のサーバへの確認を伴うことがあるので、ここでは待たない)
+    job_options = job_options.merge(icon_actor_id: from_actor.id) if from_actor && !job_options.key?(:icon)
 
     actor.web_push_subscriptions.active.includes(:access_token).find_each do |subscription|
       # 期限切れチェック
@@ -54,12 +55,6 @@ class WebPushDelivery
 
       # 通知を受け取る相手の制限(全員/フォロー中/フォロワー/なし)
       next if from_actor && !subscription.should_receive_notification_from?(from_actor, actor, notification_type)
-
-      # アイコンは、送る購読が1つでもあると分かってから一度だけ求める(相手のサーバへの確認を伴うことがある)
-      unless icon_resolved
-        job_options = job_options.merge(icon: notification_icon(from_actor))
-        icon_resolved = true
-      end
 
       SendWebPushNotificationJob.perform_later(subscription.id, notification_type, title, body, job_options)
     end
@@ -183,28 +178,29 @@ class WebPushDelivery
     )
   end
 
+  # 通知のアイコン。通知は後から描き直されないので、取り込んでいないアバターは元のURLに届くかを
+  # 確かめてから決める(新しい結果があれば問い合わせない)。届かなければ既定の画像になる。
+  # 相手のサーバを待つことがあるので、通知を作る処理からではなく、送るジョブから呼ぶ
+  def self.notification_icon(from_actor)
+    begin
+      ActorImageProcessor.new(from_actor).check_remote_avatar
+    rescue StandardError => e
+      Rails.logger.debug { "Avatar check skipped for push icon of actor #{from_actor.id}: #{e.message}" }
+    end
+    from_actor.avatar_url
+  end
+
   class << self
     private
 
     # 通知オプションの構築。from_actorは通知を起こした相手で、アイコンと受け取る相手の制限に使う
-    # (アイコンは deliver_to_actor が、実際に送るときに求める)
+    # (アイコンは SendWebPushNotificationJob が、実際に送るときに求める)
     def build_notification_options(notification_id, url_path, from_actor)
       {
         notification_id: notification_id,
         url: build_notification_url(url_path),
         from_actor: from_actor
       }
-    end
-
-    # 通知のアイコン。通知は後から描き直されないので、取り込んでいないアバターは元のURLに届くかを
-    # ここで確かめてから決める(新しい結果があれば問い合わせない)。届かなければ既定の画像になる
-    def notification_icon(from_actor)
-      begin
-        ActorImageProcessor.new(from_actor).check_remote_avatar
-      rescue StandardError => e
-        Rails.logger.debug { "Avatar check skipped for push icon of actor #{from_actor.id}: #{e.message}" }
-      end
-      from_actor.avatar_url
     end
 
     # 通知URLの構築
