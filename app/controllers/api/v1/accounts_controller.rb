@@ -166,9 +166,14 @@ module Api
         # 省略時や空のときは通知もミュートする(Mastodonと同じ)。フォームやクエリの "false"・"0" は偽と読む
         notifications_value = ActiveModel::Type::Boolean.new.cast(params[:notifications])
         notifications = notifications_value.nil? || notifications_value
+        # duration は秒数。0や省略は無期限(Mastodonの MuteService と同じ)
+        duration = params[:duration].to_s.to_i
         mute = current_user.mutes.find_or_initialize_by(target_actor: @account)
         mute.notifications = notifications
+        mute.expires_at = duration.positive? ? duration.seconds.from_now : nil
         mute.save!
+        # 期限が来たら消す(Mastodonの DeleteMuteWorker と同じ)
+        DeleteExpiredMutesJob.set(wait_until: mute.expires_at + 1.second).perform_later if mute.expires_at
 
         render json: serialized_relationship(@account)
       end

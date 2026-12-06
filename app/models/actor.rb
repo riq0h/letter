@@ -52,7 +52,7 @@ class Actor < ApplicationRecord
   has_many :blocking_actors, through: :blocked_by, source: :actor
 
   has_many :mutes, dependent: :destroy
-  has_many :muted_actors, through: :mutes, source: :target_actor
+  has_many :muted_actors, -> { merge(Mute.active) }, through: :mutes, source: :target_actor
   has_many :muted_by, class_name: 'Mute', foreign_key: :target_actor_id, dependent: :destroy, inverse_of: :target_actor
   has_many :muting_actors, through: :muted_by, source: :actor
   has_many :conversation_mutes, dependent: :delete_all
@@ -305,10 +305,15 @@ class Actor < ApplicationRecord
     blocked_by.exists?(actor: actor)
   end
 
+  # 期限を過ぎていないミュート
+  def active_mutes
+    mutes.active
+  end
+
   def muting?(actor)
     return false unless actor
 
-    mutes.exists?(target_actor: actor)
+    active_mutes.exists?(target_actor: actor)
   end
 
   # 会話のミュート(Mastodonの mute_conversation! / unmute_conversation! / muting_conversation? と同じ)。

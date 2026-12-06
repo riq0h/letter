@@ -54,8 +54,11 @@ class ProcessAccountMoveJob < ApplicationJob
     Block.where(target_actor: old).includes(:actor).find_each do |block|
       block.actor.blocks.find_or_create_by!(target_actor: target) if block.actor&.local?
     end
-    Mute.where(target_actor: old).includes(:actor).find_each do |mute|
-      mute.actor.mutes.find_or_create_by!(target_actor: target) if mute.actor&.local?
+    Mute.active.where(target_actor: old).includes(:actor).find_each do |mute|
+      next unless mute.actor&.local?
+
+      mute.actor.mutes.create_with(notifications: mute.notifications, expires_at: mute.expires_at)
+          .find_or_create_by!(target_actor: target)
     end
   end
 

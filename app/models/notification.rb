@@ -151,7 +151,7 @@ class Notification < ApplicationRecord
   def self.dropped?(recipient, sender)
     return false if sender.nil? || sender == recipient
     return true if recipient.blocking?(sender)
-    return true if recipient.mutes.exists?(target_actor: sender, notifications: true)
+    return true if recipient.active_mutes.exists?(target_actor: sender, notifications: true)
 
     # ドメインブロックしたサーバの相手でも、フォローしている相手からの通知は受け取る
     sender.domain.present? && recipient.domain_blocking?(sender.domain.downcase) && !recipient.following.exists?(sender.id)

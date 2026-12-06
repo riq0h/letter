@@ -9,4 +9,8 @@ class Mute < ApplicationRecord
 
   validates :actor_id, uniqueness: { scope: :target_actor_id }
   validates :ap_id, presence: true, uniqueness: true
+
+  # 期限(expires_at)は無期限ならNULL。期限を過ぎたミュートは、消す前でも効かせない
+  scope :active, -> { where(expires_at: nil).or(where('mutes.expires_at > ?', Time.current)) }
+  scope :expired, -> { where(mutes: { expires_at: ..Time.current }) }
 end

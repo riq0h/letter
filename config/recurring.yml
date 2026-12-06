@@ -26,6 +26,12 @@ production:
     queue: low_priority
     schedule: at 5:10am every day
 
+  # 期限を過ぎたミュートの削除。ミュートしたときに期限の時刻のジョブも積むので、その取りこぼしを拾う
+  delete_expired_mutes:
+    class: DeleteExpiredMutesJob
+    queue: low_priority
+    schedule: at 5:20am every day
+
   # 公開の時刻が近い予約投稿を拾い、公開するジョブを積む(Mastodonと同じ5分おき)。
   # ほかのタスクと同時に登録しないよう、毎時3分から5分おきにする
   scheduled_statuses_scheduler:
