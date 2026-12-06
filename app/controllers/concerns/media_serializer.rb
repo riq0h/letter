@@ -43,7 +43,7 @@ module MediaSerializer
       id: media.id.to_s,
       type: mastodon_media_type(media.media_type),
       url: resolved_url,
-      preview_url: resolved_preview.presence || (media.image? ? resolved_url : ''),
+      preview_url: resolved_preview.presence || (media.image? ? resolved_url : nil),
       remote_url: media.remote_url.to_s,
       meta: build_media_meta(media),
       description: media.description.to_s,
@@ -66,12 +66,14 @@ module MediaSerializer
     media&.remote_url || ''
   end
 
+  # 縮小版(サムネイル)のURL。サムネイルの無い動画・音声は、ファイルそのものを画像として読ませないよう
+  # nil にする(取り込みの後にサムネイルができれば、そのURLを返す)
   def resolve_preview_url(media)
     if media.thumbnail.attached?
       media.preview_url
     elsif media.file.attached? && media.image?
       media.url
-    elsif media.remote_url.present?
+    elsif media.remote_url.present? && media.image?
       media_proxy_small_url(media.proxy_param)
     end
   rescue StandardError

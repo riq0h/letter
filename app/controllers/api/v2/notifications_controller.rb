@@ -84,13 +84,13 @@ module Api
 
         notifications.where(id: target_ids).destroy_all if target_ids.any?
 
-        head :ok
+        render_empty
       end
 
       # POST /api/v2/notifications/clear
       def clear
         current_user.notifications.delete_all
-        head :ok
+        render_empty
       end
 
       # GET /api/v2/notifications/unread_count

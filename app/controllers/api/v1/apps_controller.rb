@@ -27,38 +27,44 @@ module Api
 
       private
 
+      # redirect_uris は文字列(改行区切りで複数)でも文字列の配列でもよい(Mastodonと同じ)。
+      # 配列は、Doorkeeperが改行でつないで保存する
       def application_params
-        client_name = params[:client_name]
-        redirect_uris = params[:redirect_uris]
+        permitted = params.permit(:client_name, :scopes, :website, :redirect_uris, redirect_uris: [])
+        client_name = permitted[:client_name]
+        redirect_uris = permitted[:redirect_uris]
+        redirect_uris = redirect_uris.compact_blank if redirect_uris.is_a?(Array)
 
         raise ActionController::ParameterMissing, 'client_name and redirect_uris are required' if client_name.blank? || redirect_uris.blank?
 
         {
           name: client_name,
           redirect_uri: redirect_uris,
-          scopes: params[:scopes] || 'read',
-          website: params[:website]
+          scopes: permitted[:scopes] || 'read',
+          website: permitted[:website]
         }
       end
 
+      # 登録したアプリ(MastodonのCredentialApplication)。client_secret は無期限(client_secret_expires_at が0)
       def serialized_application(application)
+        serialized_credential_application(application).merge(
+          client_id: application.uid,
+          client_secret: application.secret,
+          client_secret_expires_at: 0
+        )
+      end
+
+      # verify_credentials用: client_secretを含めない(MastodonのApplication)。
+      # vapid_key はMastodonが返さなくなった古い項目で、古いクライアントのために残す。鍵が無ければnull
+      def serialized_credential_application(application)
         {
           id: application.id.to_s,
           name: application.name,
-          website: application.website,
+          website: application.website.presence,
+          scopes: application.scopes.to_a,
+          redirect_uris: application.redirect_uri.to_s.split,
           redirect_uri: application.redirect_uri,
-          client_id: application.uid,
-          client_secret: application.secret,
-          vapid_key: vapid_public_key || 'not_configured'
-        }
-      end
-
-      # verify_credentials用: client_secretを含めない（Mastodon API仕様準拠）
-      def serialized_credential_application(application)
-        {
-          name: application.name,
-          website: application.website,
-          vapid_key: vapid_public_key || 'not_configured'
+          vapid_key: vapid_public_key
         }
       end
     end

@@ -86,7 +86,10 @@ class ActivityPubContentProcessor
       # bsky.brid.gyの場合はBlueskyの実際のURLに変換
       return convert_bsky_bridge_url(object.ap_id) if object.ap_id.include?('bsky.brid.gy')
 
-      return object.ap_id
+      # 他サーバの投稿は、文書の url(人が開くページ)を返し、無ければ ap_id を返す
+      # (MastodonのActivityPub::TagManager#url_for と同じ)。古い記録には、配列やLinkを文字にした url が
+      # 残っているので、http(s)のURLとして読めるときだけ使う
+      return ActivityPubOrigin.http_url(object.url) || object.ap_id
     end
 
     return nil unless object.actor&.username

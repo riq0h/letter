@@ -20,6 +20,9 @@ class CustomEmoji < ApplicationRecord
   # ファイル名の空白をそのまま送るサーバがあり、ブラウザは空白を含むURLも読み込めるので、空白は受け付ける
   UNSAFE_URL_CHARACTERS = /["'<>\\`\x00-\x1F\x7F]/
 
+  # GET /api/v1/custom_emojis の応答のキャッシュ。載せるのはこのサーバの絵文字だけなので、消すのもその変更のときだけ
+  API_CACHE_KEY = 'api:v1:custom_emojis'
+
   # バリデーション
   validates :shortcode, presence: true, format: { with: /\A[a-zA-Z0-9_-]+\z/ }
   # ショートコードは検証の前に小文字にそろえる(normalize_shortcode)ので、そのまま比べる。
@@ -163,7 +166,8 @@ class CustomEmoji < ApplicationRecord
   def update_cache
     Rails.cache.delete('custom_emojis')
     Rails.cache.delete("custom_emojis:#{domain}")
-    Rails.cache.delete('api:v1:custom_emojis')
+    # 他サーバの絵文字は一覧に載らないので、受信のたびに一覧のキャッシュを作り直さない
+    Rails.cache.delete(API_CACHE_KEY) if local?
   end
 
   class << self

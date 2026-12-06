@@ -97,6 +97,9 @@ class InstanceConfig < ApplicationRecord
     Rails.cache.delete('instance_config:all')
     Rails.cache.delete('api:v1:instance')
     Rails.cache.delete('api:v2:instance')
+    # NodeInfoの文書にもインスタンス名・説明などを載せている(NodeinfoController)
+    Rails.cache.delete('nodeinfo:2.0')
+    Rails.cache.delete('nodeinfo:2.1')
   end
 
   # 外部データソースからの設定移行

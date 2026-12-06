@@ -227,6 +227,13 @@ module StatusSerializationHelper
     'accepted'
   end
 
+  # 投稿が引用を含むか。タイムラインではpreload_quote_dataで読んだものを使う
+  def quoting?(status)
+    return @quote_cache.key?(status.id) if defined?(@quote_cache) && @quote_cache
+
+    status.quote_posts.exists?
+  end
+
   # 引用された数。タイムラインではpreload_quote_dataの一括カウントを使いN+1を避ける
   def quotes_count_for(status)
     return @quotes_count_cache[status.id] || 0 if defined?(@quotes_count_cache) && @quotes_count_cache
@@ -251,8 +258,10 @@ module StatusSerializationHelper
     result
   end
 
+  # 引用を含む投稿にはカードを付けない(Mastodonの FetchLinkCardService と同じ。引用とカードが並ばない)
   def serialize_preview_card(status)
     return nil if status.content.blank?
+    return nil if quoting?(status)
 
     # キャッシュがあればそれを使用
     if defined?(@link_preview_cache) && @link_preview_cache
@@ -270,7 +279,9 @@ module StatusSerializationHelper
       url: link_preview.url,
       title: link_preview.title || '',
       description: link_preview.description || '',
-      type: link_preview.preview_type || 'link',
+      # カードはOGPから作るので、種類はいつも link(Mastodonの PreviewCard.type は link・photo・video・rich のどれかで、
+      # OGPから作ったカードは link)。保存した preview_type は og:type の値(website・article など)なので使わない
+      type: 'link',
       author_name: '',
       author_url: '',
       provider_name: link_preview.site_name || '',

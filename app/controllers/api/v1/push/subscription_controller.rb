@@ -45,7 +45,7 @@ module Api
             auth_key: normalize_base64(subscription_params[:keys][:auth]),
             data: {
               alerts: extract_alerts,
-              policy: params.dig(:data, :policy) || 'all'
+              policy: WebPushSubscription.normalize_policy(params.dig(:data, :policy))
             }.to_json
           )
 
@@ -62,7 +62,7 @@ module Api
           if @subscription
             current_data = @subscription.data_hash
             current_data['alerts'] = extract_alerts
-            current_data['policy'] = params.dig(:data, :policy) if params.dig(:data, :policy).present?
+            current_data['policy'] = WebPushSubscription.normalize_policy(params.dig(:data, :policy)) if params.dig(:data, :policy).present?
             @subscription.data_hash = current_data
 
             retries = 0
@@ -85,13 +85,10 @@ module Api
         end
 
         # DELETE /api/v1/push/subscription
+        # このトークンの購読を消す。購読が無くても成功を返す(Mastodonと同じ。ログアウトのたびに呼ぶクライアントがある)
         def destroy
-          if @subscription
-            @subscription.destroy
-            render json: {}
-          else
-            render_not_found('Push subscription')
-          end
+          WebPushSubscription.where(access_token_id: doorkeeper_token.id).destroy_all
+          render_empty
         end
 
         private
@@ -142,9 +139,12 @@ module Api
           {
             id: subscription.id.to_s,
             endpoint: subscription.endpoint,
+            # 通知はいつも従来の形式(aesgcm)で暗号化して送る。RFC 8291の形式(aes128gcm)は送らないので、
+            # クライアントが standard を求めても false と返す(Mastodonの WebPushSubscription の standard)
+            standard: false,
             alerts: subscription.alerts,
             server_key: vapid_public_key,
-            policy: subscription.data_hash['policy'] || 'all',
+            policy: subscription.policy,
             expires_at: subscription.expires_at.iso8601,
             days_until_expiry: subscription.days_until_expiry
           }

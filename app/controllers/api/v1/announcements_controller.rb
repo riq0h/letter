@@ -17,7 +17,7 @@ module Api
       # POST /api/v1/announcements/:id/dismiss
       def dismiss
         # スタブ実装：常に成功として扱う
-        head :ok
+        render_empty
       end
     end
   end

@@ -80,6 +80,11 @@ module Api
       doorkeeper_authorize!(*) if request.authorization.present? || doorkeeper_token
     end
 
+    # 返すものの無い操作の応答。本文は空のJSON({})にする(Mastodonの render_empty と同じ)
+    def render_empty
+      render json: {}, status: :ok
+    end
+
     # 異なるトークン形式を処理するためDoorkeeperのトークンメソッドをオーバーライド
     def doorkeeper_token
       return @doorkeeper_token if defined?(@doorkeeper_token)

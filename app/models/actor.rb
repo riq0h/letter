@@ -195,9 +195,11 @@ class Actor < ApplicationRecord
     "acct:#{username}@#{domain || local_domain}"
   end
 
-  # パブリック HTML URL (クライアント向けにはAPI形式)
+  # プロフィールのページのURL。このサーバのアカウントはAPI形式(/users/名前)。他サーバのアカウントは、
+  # 文書の url がアカウントと同じホストのときだけそれを返す(MastodonのActivityPub::ProcessAccountService#url と同じ。
+  # 別のホストを指すものは信用しない)
   def public_url
-    return nil unless local?
+    return remote_profile_url unless local?
 
     base_url = Rails.application.config.activitypub.base_url
     "#{base_url}/users/#{username}"
@@ -435,6 +437,15 @@ class Actor < ApplicationRecord
   end
 
   private
+
+  def remote_profile_url
+    return nil if raw_data.blank?
+
+    url = RemoteObjectConversion.page_url(parse_actor_data&.dig('url'))
+    url if url && ActivityPubOrigin.same_host?(url, ap_id)
+  rescue StandardError
+    nil
+  end
 
   def store_shared_inbox_url
     self[:shared_inbox_url] = parse_actor_data&.dig('endpoints', 'sharedInbox').presence

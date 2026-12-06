@@ -57,14 +57,14 @@ module Api
         current_user.notifications.delete_all
         # マーカーも削除して整合性を保つ
         current_user.markers.for_timeline('notifications').destroy_all
-        head :ok
+        render_empty
       end
 
       # POST /api/v1/notifications/:id/dismiss
       def dismiss
         update_marker_if_needed(@notification)
         @notification.destroy!
-        head :ok
+        render_empty
       end
 
       private

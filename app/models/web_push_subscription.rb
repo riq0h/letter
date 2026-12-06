@@ -15,6 +15,9 @@ class WebPushSubscription < ApplicationRecord
   # 送信先が通知を保持する時間(TTLヘッダ)。Mastodonは48時間。端末がしばらくつながらなくても届くよう、やや寛容に
   PUSH_TTL = 96.hours
 
+  # 通知を受け取る相手の範囲(Mastodonの data[policy] と同じ値)
+  POLICIES = %w[all followed follower none].freeze
+
   # 送信先(中継サーバなど)が「もう届かない」と判断したときに購読を消せるよう、送信ごとに解除用URLを付ける。
   # 送信先が届けるのを諦めた後でも呼べるよう、有効期間はTTLの倍にする
   generates_token_for :unsubscribe, expires_in: PUSH_TTL * 2
@@ -55,15 +58,12 @@ class WebPushSubscription < ApplicationRecord
   end
 
   def policy
-    data_hash['policy'] || 'all'
+    self.class.normalize_policy(data_hash['policy'])
   end
 
   def policy=(new_policy)
-    valid_policies = %w[all followed follower none]
-    policy_value = valid_policies.include?(new_policy.to_s) ? new_policy.to_s : 'all'
-
     current_data = data_hash
-    current_data['policy'] = policy_value
+    current_data['policy'] = self.class.normalize_policy(new_policy)
     self.data_hash = current_data
   end
 
@@ -111,6 +111,11 @@ class WebPushSubscription < ApplicationRecord
   end
 
   class << self
+    # 通知を受け取る相手の範囲。知らない値と空の値は、すべての相手('all')にする
+    def normalize_policy(value)
+      POLICIES.include?(value.to_s) ? value.to_s : 'all'
+    end
+
     # 通知設定は文字列("true"/"false")で送ってくるクライアントもあるので、真偽値として読む
     def alert_enabled?(value)
       ActiveModel::Type::Boolean.new.cast(value) == true

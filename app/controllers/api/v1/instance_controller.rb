@@ -54,9 +54,9 @@ module Api
 
       # GET /api/v1/instance (DEPRECATED - use v2/instance instead)
       def show
-        # 非推奨警告をレスポンスヘッダに追加
-        response.headers['Deprecation'] = 'true'
-        response.headers['Sunset'] = 'Tue, 31 Dec 2024 23:59:59 GMT'
+        # 非推奨になった日をRFC 9745の形で示す(Mastodonの deprecate_api '2022-11-14' と同じ)。
+        # 廃止の予定は無いので、Sunset は付けない(Mastodonと同じ)
+        response.headers['Deprecation'] = "@#{Date.new(2022, 11, 14).to_datetime.to_i}"
         response.headers['Link'] = '</api/v2/instance>; rel="successor-version"'
 
         render json: Rails.cache.fetch('api:v1:instance', expires_in: 5.minutes) { instance_info }

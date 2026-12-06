@@ -18,8 +18,8 @@ Rails.application.routes.draw do
   get '/.well-known/nodeinfo', to: 'well_known#nodeinfo'
 
   # NodeInfo
-  get '/nodeinfo/2.0', to: 'nodeinfo#show'
-  get '/nodeinfo/2.1', to: 'nodeinfo#show'
+  get '/nodeinfo/2.0', to: 'nodeinfo#show', defaults: { version: '2.0' }
+  get '/nodeinfo/2.1', to: 'nodeinfo#show', defaults: { version: '2.1' }
 
   # FEP-7888: 会話contextコレクション
   get '/contexts/:id', to: 'contexts#show', as: :context_collection

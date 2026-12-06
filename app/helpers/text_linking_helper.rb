@@ -58,13 +58,20 @@ module TextLinkingHelper
 
   # リンク(<a>)か、リンクになっていない素のURL(ローカル投稿など)
   LINK_OR_BARE_URL = /(<a\b[^>]*>.*?<\/a>)|(https?:\/\/[^\s<>＜＞"']+)/mi
+  # 引用を理解しないサーバ向けに引用元を示す「RE: URL」の段落(Mastodon 4.5の quote-inline)。中のリンクは引用元なので、
+  # リンクのプレビューにしない(引用と同じ投稿のカードが並ぶ)
+  QUOTE_INLINE_BLOCK = /<(p|span)\b[^>]*\bclass="[^"]*\bquote-inline\b[^"]*"[^>]*>.*?<\/\1>/mi
+  # ハッシュタグとメンションのリンク(マイクロフォーマット)。プレビューにしない(Mastodonの FetchLinkCardService#skip_link? と同じ)
+  NON_PREVIEW_LINK_CLASS = /\b(?:hashtag|mention|u-url|h-card)\b/i
+  # プレビューにしないサイト。サブドメインも含む
+  NON_PREVIEW_DOMAINS = %w[bsky.app bsky.social bsky.brid.gy].freeze
 
   # 本文中のURLを出てくる順に返す。リンクはリンク先(href)を使う。
   # リンクの表示文字列は「https://example.com/long-artic...」のように途中で切られていることがあるので使わない
   def extract_urls_from_content(content)
     return [] if content.blank?
 
-    urls = content.scan(LINK_OR_BARE_URL).filter_map do |link, bare_url|
+    urls = content.gsub(QUOTE_INLINE_BLOCK, '').scan(LINK_OR_BARE_URL).filter_map do |link, bare_url|
       link ? preview_link_target(link) : bare_url
     end
 
@@ -83,13 +90,13 @@ module TextLinkingHelper
       # 有効なTLDを持つドメインか確認（例: "www." のような不完全なドメインを除外）
       return false unless uri.host.match?(/\.[a-z]{2,}\z/i)
 
-      # Blueskyドメインは除外
-      bluesky_domains = ['bsky.app', 'bsky.social', 'bsky.brid.gy']
-      return false if bluesky_domains.any? { |domain| uri.host&.include?(domain) }
+      # Blueskyのドメイン(とそのサブドメイン)は除外
+      host = uri.host.downcase
+      return false if NON_PREVIEW_DOMAINS.any? { |domain| host == domain || host.end_with?(".#{domain}") }
 
-      # ActivityPubのユーザリンク（メンション）は除外
-      # /users/username や /@username 形式のパスを除外
-      return false if /^\/(users\/|@)/.match?(uri.path)
+      # クラスの付いていないメンションのリンクに備えて、アカウントのページ(/users/username・/@username)だけを除外する。
+      # その下のページ(/@author/記事 や 投稿のページ)は除外しない
+      return false if /\A\/(?:users\/[^\/]+|@[^\/]+)\/?\z/.match?(uri.path)
 
       # ハッシュタグリンクは除外
       # /tags/hashtag 形式のパスを除外
@@ -108,10 +115,12 @@ module TextLinkingHelper
 
   private
 
-  # ハッシュタグのリンクはプレビューの対象にしない
+  # ハッシュタグとメンションのリンク(classが hashtag・mention・u-url・h-card のもの、relが tag のもの)は
+  # プレビューの対象にしない
   def preview_link_target(link)
     opening_tag = link[/\A<a\b[^>]*>/i]
-    return if opening_tag.include?('hashtag')
+    return if opening_tag[/\bclass=["']([^"']*)["']/i, 1]&.match?(NON_PREVIEW_LINK_CLASS)
+    return if opening_tag[/\brel=["']([^"']*)["']/i, 1]&.split&.include?('tag')
 
     href = opening_tag[/href=["']([^"']+)["']/i, 1]
     href unless href.nil? || href.start_with?('/tags/')

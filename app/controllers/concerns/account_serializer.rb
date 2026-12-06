@@ -199,12 +199,13 @@ module AccountSerializer
     end
   end
 
+  # 既定の画像も絶対URLで返す。相対URLは、クライアントが自分のオリジンで読もうとして壊れる
   def default_avatar_url
-    '/icon.png'
+    "#{Rails.application.config.activitypub.base_url}/icon.png"
   end
 
   def default_header_url
-    '/icon.png'
+    DefaultHeaderImage.url
   end
 
   def format_text_for_api(text)

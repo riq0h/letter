@@ -91,10 +91,17 @@ module ErrorResponseHelper
     when String
       render json: { error: object_or_message }, status: :unprocessable_content
     when nil
-      render json: { error: 'Validation failed', details: current_user.errors.full_messages }, status: :unprocessable_content
+      render_validation_messages(current_user.errors.full_messages)
     else
-      render json: { error: 'Validation failed', details: object_or_message.errors.full_messages }, status: :unprocessable_content
+      render_validation_messages(object_or_message.errors.full_messages)
     end
+  end
+
+  # クライアントは error だけを表示するので、理由も error に入れる
+  # (Mastodonの ActiveRecord::RecordInvalid の応答と同じ「Validation failed: 理由, 理由」)。details は残す
+  def render_validation_messages(messages)
+    error = messages.empty? ? 'Validation failed' : "Validation failed: #{messages.join(', ')}"
+    render json: { error: error, details: messages }, status: :unprocessable_content
   end
 
   # 汎用エラーハンドリング（JSONレスポンス付き）

@@ -47,7 +47,7 @@ module Api
       # DELETE /api/v1/scheduled_statuses/:id
       def destroy
         @scheduled_status.destroy!
-        head :ok
+        render_empty
       end
 
       private

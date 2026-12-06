@@ -15,6 +15,8 @@ class MediaProxyController < ApplicationController
   end
 
   # GET /media_proxy/:id/small
+  # 縮小版は画像として読まれる。サムネイルの無い動画・音声は、ファイルそのものへ転送せずに404を返し、
+  # 取り込み(サムネイルも作る)を予約する
   def small
     media = proxyable_media
     return head :not_found unless media
@@ -23,8 +25,11 @@ class MediaProxyController < ApplicationController
       redirect_to media.preview_url, allow_other_host: true
     elsif media.file.attached? && media.image?
       redirect_to media.url, allow_other_host: true
-    else
+    elsif media.image?
       redirect_to media.remote_url, allow_other_host: true
+    else
+      request_download(media) unless media.file.attached?
+      head :not_found
     end
   end
 

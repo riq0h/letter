@@ -3,26 +3,24 @@
 class NodeinfoController < ApplicationController
   skip_before_action :verify_authenticity_token
 
-  # GET /nodeinfo/2.1
-  # NodeInfo 2.1仕様実装
+  # 返す版。/nodeinfo/2.0 には2.0の形(software は name と version だけ)、/nodeinfo/2.1 には2.1の形の文書を返す
+  VERSIONS = %w[2.0 2.1].freeze
+
+  # GET /nodeinfo/2.0, /nodeinfo/2.1
   def show
-    render json: Rails.cache.fetch('nodeinfo:2.1', expires_in: 15.minutes) { build_nodeinfo_response },
+    version = VERSIONS.include?(params[:version]) ? params[:version] : VERSIONS.last
+    render json: Rails.cache.fetch("nodeinfo:#{version}", expires_in: 15.minutes) { build_nodeinfo_response(version) },
            content_type: 'application/json; charset=utf-8'
   end
 
   private
 
-  def build_nodeinfo_response
+  def build_nodeinfo_response(version)
     domain = Rails.application.config.activitypub.domain
 
     {
-      version: '2.1',
-      software: {
-        name: 'letter',
-        version: '0.1',
-        homepage: 'https://github.com/riq0h/letter',
-        repository: 'https://github.com/riq0h/letter'
-      },
+      version: version,
+      software: software_info(version),
       protocols: ['activitypub'],
       services: {
         outbound: [],
@@ -35,6 +33,14 @@ class NodeinfoController < ApplicationController
         baseUrl: "#{Rails.application.config.activitypub.protocol}://#{domain}"
       )
     }
+  end
+
+  # 2.1で増えた homepage と repository は、2.0の文書には入れない(2.0のスキーマに無い)
+  def software_info(version)
+    software = { name: 'letter', version: '0.1' }
+    return software if version == '2.0'
+
+    software.merge(homepage: InstanceConfig::REPOSITORY_URL, repository: InstanceConfig::REPOSITORY_URL)
   end
 
   def calculate_usage_stats
@@ -73,8 +79,8 @@ class NodeinfoController < ApplicationController
       tosUrl: nil,
       privacyPolicyUrl: nil,
       impressumUrl: nil,
-      repositoryUrl: 'https://github.com/riq0h/letter',
-      feedbackUrl: 'https://github.com/riq0h/letter/issues',
+      repositoryUrl: InstanceConfig::REPOSITORY_URL,
+      feedbackUrl: "#{InstanceConfig::REPOSITORY_URL}/issues",
       disableRegistration: true,
       disableLocalTimeline: false,
       disableGlobalTimeline: false,

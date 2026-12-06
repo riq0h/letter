@@ -35,8 +35,8 @@ module Api
         featured_tag = current_user.featured_tags.build(tag: tag)
 
         if featured_tag.save
-          # 既存の投稿でこのタグを使っている数をカウント
-          update_featured_tag_count(featured_tag)
+          # 既存の投稿でこのタグを使っている数を数える
+          featured_tag.reset_data!
           render json: serialized_featured_tag(featured_tag)
         else
           render_operation_failed('Create featured tag')
@@ -67,25 +67,6 @@ module Api
 
       def set_featured_tag
         @featured_tag = current_user.featured_tags.find(params[:id])
-      end
-
-      def update_featured_tag_count(featured_tag)
-        # ユーザの投稿でこのタグが使われている数をカウント
-        count = current_user.objects
-                            .joins(:object_tags)
-                            .where(object_tags: { tag: featured_tag.tag })
-                            .count
-
-        last_status = current_user.objects
-                                  .joins(:object_tags)
-                                  .where(object_tags: { tag: featured_tag.tag })
-                                  .order(published_at: :desc)
-                                  .first
-
-        featured_tag.update!(
-          statuses_count: count,
-          last_status_at: last_status&.published_at
-        )
       end
     end
   end
