@@ -11,10 +11,10 @@ module ActorRefreshOnRetry
     attempt == 1
   end
 
+  # アクターの文書を取り直し、移ったinboxなどを記録に反映する
   def refresh_actor_data(actor)
-    fetcher = ActorFetcher.new
-    updated_actor = fetcher.fetch_and_create(actor.ap_id)
-    Rails.logger.info "✅ Actor data refreshed for #{actor.ap_id}" if updated_actor && updated_actor != actor
+    refreshed = ActorFetcher.new.refresh(actor)
+    Rails.logger.info "✅ Actor data refreshed for #{actor.ap_id}" if refreshed
   rescue StandardError => e
     Rails.logger.warn "Failed to refresh actor data: #{e.message}"
   end

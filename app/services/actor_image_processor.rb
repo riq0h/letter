@@ -45,6 +45,9 @@ class ActorImageProcessor
 
     # アバター更新をActivityPubで配信
     distribute_profile_update_after_image_change('avatar')
+  ensure
+    # 変換した画像を読むために開いたファイルを閉じる(呼び出し元から渡されたioは閉じない)
+    processed[:io].close if processed && !processed[:io].equal?(io)
   end
 
   def attach_header_with_folder(io:, filename:, content_type:, source_url: nil)
@@ -218,8 +221,13 @@ class ActorImageProcessor
   rescue StandardError => e
     Rails.logger.warn "Failed to process avatar image with libvips: #{e.message}"
     # 変換できない場合は、ラスタ画像の形式なら元の画像・元のtypeをそのまま使う。
-    # SVGなど、それ以外の形式は保存しない(公開のストレージから、そのまま開かれうるため)
+    # SVGなど、それ以外の形式は保存しない(公開のストレージから、そのまま開かれうるため)。
+    # 相手の名乗った形式だけでなく、中身もラスタ画像でなければ保存しない(画像のURLが返したエラーページなど)。
+    # 保存しなければ、次にアクターを取り直したときに、もう一度取りに行く
     return nil unless RASTER_IMAGE_TYPES.include?(fallback_content_type.to_s.split(';').first.to_s.strip.downcase)
+
+    io.rewind
+    return nil unless RASTER_IMAGE_TYPES.include?(Marcel::MimeType.for(io))
 
     io.rewind
     { io: io, content_type: fallback_content_type, filename: fallback_filename }

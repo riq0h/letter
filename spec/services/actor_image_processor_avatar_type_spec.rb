@@ -19,7 +19,7 @@ RSpec.describe ActorImageProcessor do
     end
 
     it 'falls back to the original type/filename when the image cannot be decoded' do
-      result = processor.send(:process_avatar_image, StringIO.new('not-an-image'),
+      result = processor.send(:process_avatar_image, StringIO.new("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00 cut off".b),
                               fallback_filename: 'x.jpg', fallback_content_type: 'image/jpeg')
 
       expect(result[:content_type]).to eq('image/jpeg')

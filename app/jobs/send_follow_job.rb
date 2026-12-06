@@ -61,7 +61,7 @@ class SendFollowJob < ApplicationJob
     Rails.logger.error "❌ Failed to send Follow activity for follow #{follow.id} (attempt #{attempt}/3)"
 
     if attempt < 3
-      # 404エラーの場合はアクター情報を更新してからリトライ
+      # 1回目の失敗では、アクター情報を取り直してからリトライする
       if should_refresh_actor?(attempt)
         Rails.logger.info "🔄 Attempting to refresh actor data for #{follow.target_actor.ap_id}"
         refresh_actor_data(follow.target_actor)

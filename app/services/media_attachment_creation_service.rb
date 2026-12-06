@@ -21,6 +21,7 @@ class MediaAttachmentCreationService
     file_info = extract_file_info(file)
 
     with_source_file(file) do |source_path|
+      metadata = nil
       sanitized = UploadedMediaSanitizer.sanitize(source_path, file_info[:content_type])
       file_info = sanitized_file_info(file_info, sanitized) if sanitized
       stored_path = sanitized ? sanitized.path : source_path
@@ -29,6 +30,8 @@ class MediaAttachmentCreationService
       File.open(stored_path, 'rb') { |io| build_media_attachment_with_active_storage(io, file_info, metadata) }
     ensure
       sanitized&.tempfile&.unlink
+      # 本体の保存に失敗すると、サムネイルの添付まで進まない。切り出したファイルはここで消す
+      FileUtils.rm_f(metadata[:thumbnail_path]) if metadata && metadata[:thumbnail_path]
     end
   end
 
@@ -238,7 +241,9 @@ class MediaAttachmentCreationService
   def extract_blurhash_and_thumbnail(file_path, duration = nil)
     require 'vips'
 
-    thumb_file = Tempfile.new(['thumb', '.jpg'])
+    # サムネイルは添付するまで残す。Tempfile.new のファイルは、オブジェクトがGCで回収されると消えるので、
+    # 自動では消えない Tempfile.create で作り、添付した後(attach_video_thumbnail)と、切り出しや保存に失敗したときに消す
+    thumb_file = Tempfile.create(['thumb', '.jpg'])
     thumb_file.close
 
     if VideoFrameExtractor.extract(file_path, thumb_file.path, duration: duration)
@@ -246,10 +251,12 @@ class MediaAttachmentCreationService
       blurhash = generate_blurhash_from_vips(image)
       [blurhash, thumb_file.path]
     else
+      FileUtils.rm_f(thumb_file.path)
       [nil, nil]
     end
   rescue StandardError => e
     Rails.logger.warn "Failed to extract video thumbnail: #{e.message}"
+    FileUtils.rm_f(thumb_file.path) if thumb_file
     [nil, nil]
   end
 

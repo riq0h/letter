@@ -100,6 +100,11 @@ module Search
       end
     end
 
+    # すでに取得して名義を確かめた投稿の文書を保存する(スレッドの返信の取り込みで使う)
+    def import_fetched_status(data)
+      create_remote_object(data)
+    end
+
     private
 
     # 文書のidとして知っているアカウントか投稿

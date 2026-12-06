@@ -8,6 +8,11 @@ class UnavailableServer < ApplicationRecord
   # Mastodonは失敗した日が7日に達したら止める。その2倍の余裕を持たせる
   FAILURE_PERIOD = 14.days
 
+  # 前の失敗からこれより長く空いた失敗は、続きではなく新しい失敗の始まりとして数える。送る機会が無かった
+  # 期間を「失敗し続けた期間」に含めないためで、送り直しの最も長い間隔(RedeliverActivityJob、2日弱)より長くする。
+  # 止めるまでに、3日以内の間隔で続く失敗が14日にわたって必要になる(Mastodonは失敗した日が7日)
+  STALE_FAILURE_GAP = 3.days
+
   # 4xxのうち、Mastodonが再送の対象とする(=相手側の一時的な問題とみなす)もの
   RETRYABLE_CLIENT_ERRORS = [401, 408, 429].freeze
 
@@ -50,6 +55,9 @@ class UnavailableServer < ApplicationRecord
     if server.new_record?
       server.assign_attributes(reason: reason, first_error_at: now, last_error_at: now, error_count: 1,
                                last_error_message: error_message, auto_detected: true)
+    elsif !server.unavailable? && now - server.last_error_at > STALE_FAILURE_GAP
+      server.assign_attributes(reason: reason, first_error_at: now, last_error_at: now, error_count: 1,
+                               last_error_message: error_message)
     else
       server.assign_attributes(reason: reason, last_error_at: now, error_count: server.error_count + 1,
                                last_error_message: error_message)

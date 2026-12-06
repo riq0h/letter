@@ -41,8 +41,9 @@ class RemoteMediaDownloadJob < ApplicationJob
     begin
       content_type = detect_content_type(tempfile, media)
 
+      tempfile.rewind
       blob = create_storage_blob(
-        io: File.open(tempfile.path, 'rb'),
+        io: tempfile,
         filename: media.file_name.presence || "media_#{media.id}",
         content_type: content_type,
         folder: 'cache'

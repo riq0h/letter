@@ -50,36 +50,35 @@ class OgpFetcher
     }.compact
   end
 
+  # 候補を順に見て、空でない最初の値を使う(空のog:titleがあっても<title>へ進む)
   def extract_title(doc)
-    title = doc.at_css('meta[property="og:title"]')&.[]('content') ||
-            doc.at_css('meta[name="twitter:title"]')&.[]('content') ||
-            doc.at_css('title')&.text&.strip
+    title = meta_content(doc, 'meta[property="og:title"]', 'meta[name="twitter:title"]') ||
+            doc.at_css('title')&.text&.strip.presence
     title&.truncate(255)
   end
 
   def extract_description(doc)
-    description = doc.at_css('meta[property="og:description"]')&.[]('content') ||
-                  doc.at_css('meta[name="twitter:description"]')&.[]('content') ||
-                  doc.at_css('meta[name="description"]')&.[]('content')
-
-    description&.truncate(500)
+    meta_content(doc, 'meta[property="og:description"]', 'meta[name="twitter:description"]',
+                 'meta[name="description"]')&.truncate(500)
   end
 
+  # 画像のURL。相対のURLはページのURLを基準に解決し、http(s)でないものは使わない
   def extract_image(doc, base_url)
-    image_url = doc.at_css('meta[property="og:image"]')&.[]('content') ||
-                doc.at_css('meta[name="twitter:image"]')&.[]('content')
-
+    image_url = meta_content(doc, 'meta[property="og:image"]', 'meta[name="twitter:image"]')
     return nil unless image_url
 
-    # 相対URLを絶対URLに変換
-    if image_url.start_with?('//')
-      "https:#{image_url}"
-    elsif image_url.start_with?('/')
-      uri = URI.parse(base_url)
-      "#{uri.scheme}://#{uri.host}#{image_url}"
-    else
-      image_url
+    resolved = Addressable::URI.join(base_url, image_url).normalize
+    %w[http https].include?(resolved.scheme) && resolved.host.present? ? resolved.to_s : nil
+  rescue Addressable::URI::InvalidURIError, TypeError
+    nil
+  end
+
+  def meta_content(doc, *selectors)
+    selectors.each do |selector|
+      content = doc.at_css(selector)&.[]('content').to_s.strip
+      return content if content.present?
     end
+    nil
   end
 
   def extract_site_name(doc)

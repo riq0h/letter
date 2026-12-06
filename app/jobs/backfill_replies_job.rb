@@ -23,7 +23,7 @@ class BackfillRepliesJob < ApplicationJob
   # コレクション取得1〜2回+未知アイテムの並列fetch(HTTPはGVLを解放するため並列が効く)、
   # SQLite書き込みは直列。取り切れなかった分は非同期のperformが完全化する
   def quick_pass(target, deadline:)
-    unknown = quick_item_uris(target).first(QUICK_ITEMS)
+    unknown = quick_item_uris(target, deadline: deadline).first(QUICK_ITEMS)
     return 0 if unknown.empty?
 
     fetched = parallel_fetch(unknown, deadline: deadline)
@@ -33,7 +33,7 @@ class BackfillRepliesJob < ApplicationJob
       break if Time.current >= deadline
 
       # createは(未知アクターの解決を含み)DB書き込みを伴うため直列に行う
-      created += 1 if resolver.send(:create_remote_object, data)
+      created += 1 if resolver.import_fetched_status(data)
     end
     created
   end
@@ -46,8 +46,10 @@ class BackfillRepliesJob < ApplicationJob
     @fetches = 0
     raw = parse_raw(target)
 
-    if (context_url = usable_url(raw['context']))
-      backfill_from_collection(context_url)
+    # contextのコレクションを読めなかったとき(参照できないcontextを出すサーバがある)は、repliesを辿る
+    context_url = usable_url(raw['context'])
+    if (context_page = context_first_page(context_url))
+      walk_pages(context_page, context_url) { |item_uri| resolve_item(item_uri) }
     elsif raw['replies'].present?
       backfill_replies_recursive(target, raw['replies'], depth: 1)
     end
@@ -64,13 +66,15 @@ class BackfillRepliesJob < ApplicationJob
   end
 
   # クイックパス用: ページ追跡なしで最初のページから、まだ知らない投稿のURIを集める
-  def quick_item_uris(target)
+  def quick_item_uris(target, deadline:)
     raw = parse_raw(target)
-    page = if (source = usable_url(raw['context']))
-             first_page(ActivityPubHttpClient.fetch_object(source, timeout: 4), source, timeout: 4)
-           else
-             first_page(replies_collection(target, raw['replies'], timeout: 4), target.ap_id, timeout: 4)
-           end
+    source = usable_url(raw['context'])
+    page = first_page(ActivityPubHttpClient.fetch_object(source, timeout: 4), source, timeout: 4) if source
+    # contextのコレクションを読めなかったときは、repliesの最初のページを使う。
+    # contextの応答を待って期限を過ぎていたら、repliesは取りに行かない(非同期のperformが辿る)
+    unless page.is_a?(Hash) || Time.current >= deadline
+      page = first_page(replies_collection(target, raw['replies'], timeout: 4), target.ap_id, timeout: 4)
+    end
     page.is_a?(Hash) ? unknown_item_uris(page) : []
   end
 
@@ -101,12 +105,14 @@ class BackfillRepliesJob < ApplicationJob
     value.is_a?(String) && value.start_with?('http') ? value : nil
   end
 
-  # コレクション(context)を辿って全構成員を解決する。ページはコレクションと同じホストのものだけを取る
-  def backfill_from_collection(collection_url)
+  # contextのコレクションの、項目を持つ最初のページ(全構成員を含むので、ここから辿る)。読めなければ nil。
+  # ページはコレクションと同じホストのものだけを取る
+  def context_first_page(collection_url)
+    return nil unless collection_url
+
     count_fetch
-    each_collection_item(ActivityPubHttpClient.fetch_object(collection_url), collection_url) do |item_uri|
-      resolve_item(item_uri)
-    end
+    page = first_page(ActivityPubHttpClient.fetch_object(collection_url), collection_url)
+    page if page.is_a?(Hash)
   end
 
   # repliesコレクションを深さ制限付きで再帰的に辿る

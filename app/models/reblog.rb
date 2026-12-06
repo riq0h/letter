@@ -20,6 +20,25 @@ class Reblog < ApplicationRecord
   # このサーバのアカウントの投稿数はブーストも数える(Mastodonと同じ)
   after_commit :update_actor_posts_count, on: %i[create destroy], if: -> { actor&.local? }
 
+  # 他サーバから届いたブーストを記録する。記録済みなら nil。同時に届いた2つ目は、存在の確認をすり抜けて
+  # 作成の検証か一意索引で重複に当たるので、記録済みとして扱う
+  def self.record_received(actor:, object:, ap_id:)
+    return nil if exists?(actor: actor, object: object)
+
+    create!(actor: actor, object: object, ap_id: ap_id)
+  rescue ActiveRecord::RecordNotUnique
+    nil
+  rescue ActiveRecord::RecordInvalid => e
+    raise unless duplicate_error?(e.record)
+
+    nil
+  end
+
+  # 検証の失敗が、同じ記録がすでにあることによるものか
+  def self.duplicate_error?(record)
+    record.errors.any? { |error| error.type == :taken }
+  end
+
   # created_atとidからSnowflake互換IDを導出する
   # タイムスタンプ部分はcreated_at、シーケンス部分はid % 65536
   def timeline_id

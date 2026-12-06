@@ -2,7 +2,6 @@
 
 module ActivityPubAnnounceHandlers
   extend ActiveSupport::Concern
-  include ActivityPubHelper
 
   private
 
@@ -80,6 +79,11 @@ module ActivityPubAnnounceHandlers
     HomeFeedManager.add_reblog(reblog) if reblog
   rescue ActiveRecord::RecordNotUnique
     Rails.logger.info '📢 Announce already exists (concurrent request)'
+  rescue ActiveRecord::RecordInvalid => e
+    # 同時に届いた2つ目は、存在の確認をすり抜けて作成の検証で重複に当たる。受け取り済みとして扱う
+    raise unless Reblog.duplicate_error?(e.record)
+
+    Rails.logger.info '📢 Announce already exists (concurrent request)'
   end
 
   def create_reblog_record(target_object)
@@ -109,17 +113,11 @@ module ActivityPubAnnounceHandlers
 
   # フォロー中アクターのリブログを軽量に処理（通知・Activityレコードなし）
   def create_lightweight_reblog(target_object)
-    return if Reblog.exists?(actor: @sender, object: target_object)
+    reblog = Reblog.record_received(actor: @sender, object: target_object, ap_id: @activity['id'])
+    return unless reblog
 
-    reblog = Reblog.create!(
-      actor: @sender,
-      object: target_object,
-      ap_id: @activity['id']
-    )
     HomeFeedManager.add_reblog(reblog)
     Rails.logger.info "📢 Reblog created: #{reblog.id} for object #{target_object.id}"
-  rescue ActiveRecord::RecordNotUnique
-    Rails.logger.debug { '📢 Lightweight reblog already exists' }
   end
 
   # フォロー中アクターが他人の投稿をリブログ（ターゲットがローカルにない場合）

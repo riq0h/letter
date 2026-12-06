@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-# libvipsで読めないアバターは、ラスタ画像の形式のときだけ元のまま使う
+# libvipsで読めないアバターは、中身がラスタ画像の形式のときだけ元のまま使う
 RSpec.describe ActorImageProcessor do
   let(:processor) { described_class.new(create(:actor, :remote)) }
 
@@ -16,9 +16,13 @@ RSpec.describe ActorImageProcessor do
     expect(process(svg, 'image/svg+xml')).to be_nil
   end
 
-  it 'keeps an unreadable file that claims a raster image type as it is' do
-    result = process('not really a jpeg', 'image/jpeg')
+  it 'keeps a raster image that libvips cannot read as it is' do
+    result = process("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00 cut off here".b, 'image/jpeg')
 
     expect(result[:content_type]).to eq('image/jpeg')
+  end
+
+  it 'does not keep a file that only claims to be a raster image' do
+    expect(process('<html><body>Service unavailable</body></html>', 'image/jpeg')).to be_nil
   end
 end
