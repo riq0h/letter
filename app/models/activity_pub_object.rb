@@ -30,6 +30,9 @@ class ActivityPubObject < ApplicationRecord
   attr_accessor :fetched
   # アカウントごと消すとき true(LocalAccountDeletionService)。投稿ごとの削除(Delete)は送らない
   attr_accessor :deleted_with_account
+  # 保持期間を過ぎた他サーバの投稿を、こちらの保存分だけ消すとき true(RemoteStatusPurger)。投稿は相手のサーバに
+  # 残っているので、返信先の返信数と相手の投稿数は減らさず、削除としても配らない
+  attr_accessor :expiring_cached_copy
 
   # === バリデーション ===
   validates :ap_id, presence: true, uniqueness: true
@@ -179,7 +182,7 @@ class ActivityPubObject < ApplicationRecord
   # 消えた投稿を指す通知(メンション・お気に入り・ブースト・引用・投票・編集など)を消す。中身の無い通知を
   # 返さない(Mastodonは通知を元の投稿と一緒に消す)
   after_destroy -> { Notification.remove_for_activity!('ActivityPubObject', id) }
-  after_destroy :decrement_parent_replies_count, if: :counted_as_reply?
+  after_destroy :decrement_parent_replies_count, if: -> { counted_as_reply? && !expiring_cached_copy }
   after_save :create_activity_if_needed, if: :local?
   # トランザクション完了後に実行するコールバック（DBロック保持時間を最小化）
   after_commit :enqueue_pending_activity_delivery, on: :create, if: :local?
@@ -188,10 +191,10 @@ class ActivityPubObject < ApplicationRecord
   # 他サーバのアカウントの投稿数は、相手のサーバから読んだ値を、届いた・消えた投稿の分だけ増減する
   # (Mastodonの Status#increment_counter_caches / decrement_counter_caches と同じく、DMは数えない)
   after_commit -> { adjust_remote_actor_posts_count(1) }, on: :create, if: :counted_remote_post?
-  after_commit -> { adjust_remote_actor_posts_count(-1) }, on: :destroy, if: :counted_remote_post?
+  after_commit -> { adjust_remote_actor_posts_count(-1) }, on: :destroy, if: -> { counted_remote_post? && !expiring_cached_copy }
   # ストリーミングで配る(Streaming::Hub)
   after_commit :publish_creation_to_streaming, on: :create, if: -> { timeline_status? && within_realtime_window? }
-  after_commit :publish_deletion_to_streaming, on: :destroy, if: -> { %w[Note Question].include?(object_type) }
+  after_commit :publish_deletion_to_streaming, on: :destroy, if: -> { %w[Note Question].include?(object_type) && !expiring_cached_copy }
   # 投稿を消したら、ホームのエントリ(ブーストされた分も)を消す
   after_commit :remove_from_home_feed, on: :destroy
 

@@ -12,6 +12,10 @@ class InstanceConfig < ApplicationRecord
     background_color
     timeline_limit_floor
     media_cache_retention_days
+    content_cache_retention_days
+    link_preview_retention_days
+    tag_history_retention_days
+    failed_job_retention_days
   ].freeze
 
   validates :config_key, presence: true, inclusion: { in: ALLOWED_KEYS }
@@ -31,10 +35,39 @@ class InstanceConfig < ApplicationRecord
     'timeline_limit_floor' => '0',
     # 受信したリモートメディアのキャッシュ(R2)を保持する日数。過ぎたものはCacheCleanupJobが削除し、
     # 以後は元サーバのURLで表示する。Mastodonの`tootctl media remove`既定(7日)よりやや寛容に
-    'media_cache_retention_days' => '14'
+    'media_cache_retention_days' => '14',
+    # 古いデータを残す日数。0(既定)なら消さない。日数を設定したものだけ、定期処理が消す
+    # (Mastodonの content_cache_retention_period と同じく、設定するまで何も消さない)。
+    # 他サーバの投稿のうち、こちらの操作と関係の無いもの(RemoteStatusCleanupJob)
+    'content_cache_retention_days' => '0',
+    # 表示にも取得にも使われなくなったリンクプレビュー(RetentionCleanupJob)
+    'link_preview_retention_days' => '0',
+    # ハッシュタグの日ごとの利用数(RetentionCleanupJob)
+    'tag_history_retention_days' => '0',
+    # 失敗したジョブの記録(RetentionCleanupJob)
+    'failed_job_retention_days' => '0'
   }.freeze
 
   MEDIA_CACHE_RETENTION_RANGE = (1..365)
+
+  # 保持期間の設定ごとの下限(日)。これより短い値は下限まで延ばし、入力の誤りで最近のデータまで消さない。
+  # リンクプレビューは取得から14日は消さない(Mastodonの tootctl preview_cards remove の説明と同じ)。
+  # ハッシュタグの利用数は、APIが返す7日分を残す
+  RETENTION_MINIMUM_DAYS = {
+    'content_cache_retention_days' => 14,
+    'link_preview_retention_days' => 14,
+    'tag_history_retention_days' => 7,
+    'failed_job_retention_days' => 1
+  }.freeze
+
+  # 保持期間の設定を期間で返す。0・未設定・数でない値なら nil(消さない)
+  def self.retention_period(key)
+    minimum = RETENTION_MINIMUM_DAYS.fetch(key.to_s)
+    days = Integer(get(key).to_s, 10, exception: false)
+    return nil unless days&.positive?
+
+    [days, minimum].max.days
+  end
 
   # リモートメディアキャッシュの保持期間(不正値は範囲内に丸める)
   def self.media_cache_retention_period

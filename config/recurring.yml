@@ -33,6 +33,13 @@ production:
     queue: low_priority
     schedule: at 5:10am every day
 
+  # 保持期間(content_cache_retention_days)を過ぎた他サーバの投稿のうち、こちらの操作と関係の無いものの削除。
+  # 設定が0(既定)なら何もしない。1回に消す件数を区切り、毎時少しずつ消す
+  remote_status_cleanup:
+    class: RemoteStatusCleanupJob
+    queue: low_priority
+    schedule: every hour at minute 42
+
   # 期限を過ぎたミュートの削除。ミュートしたときに期限の時刻のジョブも積むので、その取りこぼしを拾う
   delete_expired_mutes:
     class: DeleteExpiredMutesJob

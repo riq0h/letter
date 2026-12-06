@@ -94,7 +94,6 @@ class AccountStatusesQuery
 
   def default_relation
     relation = @account.objects.where(object_type: %w[Note Question])
-                       .where(local: [true, false])
 
     apply_visibility_filters(relation)
   end
