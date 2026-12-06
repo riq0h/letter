@@ -46,22 +46,38 @@ class TimelineQuery
 
   # フィードを新しい順(min_id があるときは min_id のすぐ新しい側から古い順)に読み、見せないもの(DMや知らない相手への
   # 返信など)を除いてlimit件そろえる。除いたぶんは続きを読み足すので、まだ続きがあるのに少なく返すことが減る
+  #
+  # フィードは新しい側の一定件数だけを持つ(TrimHomeFeedJob)。古い方へ読み進めてフィードが尽きたら、その先は
+  # データベースから読む(Mastodonはフィードの範囲で終わる。letterは作り直した直後のフィードが短いので補う)
   def build_home_timeline_from_feed
     position = cursor
     items = []
+    exhausted = false
 
     FEED_READ_ROUNDS.times do
       missing = limit - items.size
       read_size = [missing + (missing / 4), FEED_READ_SIZE].max
       entries = feed_entries_page(position, read_size)
       items.concat(visible_feed_items(entries))
-      break if items.size >= limit || entries.size < read_size
-
-      position = position.merge((position[:min_id] ? :min_id : :max_id) => entries.last.sort_id)
+      exhausted = entries.size < read_size
+      position = position.merge((position[:min_id] ? :min_id : :max_id) => entries.last.sort_id) if entries.any?
+      break if items.size >= limit || exhausted
     end
 
     items = items.first(limit)
-    cursor[:min_id] ? items.reverse : items
+    return items.reverse if cursor[:min_id]
+
+    items.concat(older_items_from_database(position[:max_id], limit - items.size)) if exhausted && items.size < limit
+    items
+  end
+
+  # フィードの最も古いエントリ(max_id)より古い投稿とブーストを、データベースから count 件まで。
+  # since_id のある読み込みは、フィードの範囲で終わるので補わない
+  def older_items_from_database(max_id, count)
+    return [] if max_id.blank? || cursor[:since_id]
+
+    older_params = params.merge(max_id: max_id, min_id: nil, since_id: nil)
+    self.class.new(user, older_params).build_home_timeline_legacy.first(count)
   end
 
   def build_public_timeline

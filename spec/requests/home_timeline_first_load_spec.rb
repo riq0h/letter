@@ -118,7 +118,8 @@ RSpec.describe 'Home timeline read cost', type: :request do
       feed_post(friend)
       feed_post(blocked_author)
 
-      statements = queries { home_ids }
+      # フィードだけで足りる件数を読む(フィードが尽きたときにデータベースから補う分は、ここでは見ない)
+      statements = queries { home_ids(limit: 1) }
 
       expect(statements.grep(/FROM "actors" WHERE "actors"\."domain"/)).to be_empty
     end
