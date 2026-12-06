@@ -4,16 +4,17 @@ xml.instruct! :xml, version: '1.0'
 xml.feed 'xmlns' => 'http://www.w3.org/2005/Atom' do
   xml.title blog_title.to_s
   xml.subtitle 'ローカルインスタンスの投稿フィード'
-  xml.id request.original_url
+  # フィードのIDは、クエリによらず同じURLにする
+  xml.id "#{root_url}local.atom"
   xml.link 'rel' => 'alternate', 'type' => 'text/html', 'href' => root_url
-  xml.link 'rel' => 'self', 'type' => 'application/atom+xml', 'href' => request.original_url
-  xml.updated @posts.first&.published_at&.iso8601
+  xml.link 'rel' => 'self', 'type' => 'application/atom+xml', 'href' => "#{root_url}local.atom"
+  xml.updated (@posts.first&.published_at || Time.current).iso8601
   xml.generator 'letter'
 
   @posts.each do |post|
     xml.entry do
       # 注意書き(CW)のある投稿は、題名に本文を出さず、注意書きにする
-      xml.title post.summary.present? ? post.summary.truncate(100) : truncate(strip_tags(post.content), length: 100)
+      xml.title post.summary.present? ? post.summary.truncate(100) : html_to_plain_text(post.content).truncate(100)
       xml.content feed_content_html(post), type: 'html'
       xml.id post_html_url(post.actor.username, post.id)
       xml.link 'rel' => 'alternate', 'type' => 'text/html', 'href' => post_html_url(post.actor.username, post.id)

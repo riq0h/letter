@@ -5,7 +5,7 @@ class SearchController < ApplicationController
 
   def index
     initialize_search_params
-    return if @query.blank?
+    return redirect_to(blank_search_destination) if @query.blank?
 
     perform_search
     setup_pagination
@@ -13,6 +13,12 @@ class SearchController < ApplicationController
   end
 
   private
+
+  # 検索語が無いときに戻る先。プロフィールの中の検索ならそのプロフィール、それ以外はホーム
+  def blank_search_destination
+    actor = Actor.find_by(username: @username, local: true) if @username.present?
+    actor ? profile_path(username: actor.username) : root_path
+  end
 
   def initialize_search_params
     @query = params[:q]&.strip

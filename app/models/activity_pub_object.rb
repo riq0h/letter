@@ -722,11 +722,12 @@ class ActivityPubObject < ApplicationRecord
     return if content.blank?
 
     # HTMLタグを除去してプレーンテキストを抽出。クライアントが書いた文はタグを含まないので、
-    # エスケープしてから除く(< や > で囲まれた部分も文字として残す)
+    # エスケープしてから除く(< や > で囲まれた部分も文字として残す)。
+    # タグを除いた結果は & < > が実体参照になっているので、文字に戻す
     html = content_from_client ? ERB::Util.html_escape(content) : content
-    self.content_plaintext = ActionController::Base.helpers.strip_tags(html)
-                                                   .gsub(/\s+/, ' ')
-                                                   .strip
+    self.content_plaintext = CGI.unescapeHTML(ActionController::Base.helpers.strip_tags(html).to_str)
+                                .gsub(/\s+/, ' ')
+                                .strip
   end
 
   def set_conversation_id

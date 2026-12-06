@@ -2017,97 +2017,56 @@ def show_cache_details
 end
 
 def check_solid_cache_status
-  # Solid Cacheの動作確認（テーブル存在確認のみ）
+  # Solid Cacheの動作確認（テーブルがあるかだけを見る。読み書きはしない）
   cache_check_code = <<~RUBY
     begin
-      # Solid Cacheのテーブル存在確認のみ（read/writeテストはskip）
-      adapter = Rails.cache.class.name
-    #{'  '}
-      if adapter.include?('SolidCache')
-        ActiveRecord::Base.establish_connection(:cache)
-        if ActiveRecord::Base.connection.table_exists?('solid_cache_entries')
-          puts 'cache_ok'
-        else
-          puts 'cache_failed|Table not found'
-        end
-        ActiveRecord::Base.establish_connection(:primary)
+      if Rails.cache.class.name.include?('SolidCache')
+        puts(SolidCache::Entry.table_exists? ? 'cache_ok' : 'cache_failed|solid_cache_entries テーブルがありません')
       else
-        puts 'cache_ok|Different adapter'
+        puts 'cache_ok|Solid Cache以外のキャッシュを使っています'
       end
-    #{'  '}
     rescue => e
       puts "cache_error|\#{e.message}"
     end
   RUBY
 
-  result = run_rails_command(cache_check_code)
-
-  if result.strip == 'cache_ok'
-    true
-  else
-    error_line = result.lines.find { |l| l.include?('|') }
-    if error_line
-      _, error_msg = error_line.strip.split('|', 2)
-      Rails.logger.warn "Solid Cache check failed: #{error_msg}" if defined?(Rails)
-    end
-    false
-  end
+  status_check_passed?('Solid Cache', run_rails_command(cache_check_code), 'cache')
 rescue StandardError => e
-  Rails.logger.warn "Solid Cache check error: #{e.message}" if defined?(Rails)
+  print_warning "Solid Cacheの確認中にエラーが起きました: #{e.message}"
   false
 end
 
-
 def check_solid_queue_in_puma_status
-  # Solid Queue（Puma内）の動作確認
+  # Solid Queue（Puma内）の動作確認。キューには何も書き込まず、ワーカーが最近生存を報告したかを見る
   queue_check_code = <<~RUBY
     begin
-      # Active Job adapter確認
-      adapter = ActiveJob::Base.queue_adapter
-      if adapter.is_a?(ActiveJob::QueueAdapters::SolidQueueAdapter)
-        # データベース接続確認
-        ActiveRecord::Base.establish_connection(:queue)
-        if ActiveRecord::Base.connection.table_exists?('solid_queue_jobs')
-          # テストジョブエンキュー
-          test_job_id = SecureRandom.hex(8)
-          ActiveJob::Base.connection.exec_query(
-            "INSERT INTO solid_queue_jobs (queue_name, class_name, arguments, active_job_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            "Test Job Insert",
-            ['test', 'TestJob', '[]', test_job_id, Time.current, Time.current]
-          )
-          # テストジョブ削除
-          ActiveJob::Base.connection.exec_query(
-            "DELETE FROM solid_queue_jobs WHERE active_job_id = ?",
-            "Test Job Delete",
-            [test_job_id]
-          )
+      if ActiveJob::Base.queue_adapter.is_a?(ActiveJob::QueueAdapters::SolidQueueAdapter)
+        if SolidQueue::Process.where('last_heartbeat_at > ?', 5.minutes.ago).exists?
           puts 'queue_ok'
         else
-          puts 'queue_failed|Jobs table not found'
+          puts 'queue_failed|この5分間に生存を報告したワーカーがありません'
         end
-        ActiveRecord::Base.establish_connection(:primary)
       else
-        puts 'queue_unused|Adapter not SolidQueue'
+        puts 'queue_unused|ジョブのアダプタがSolid Queueではありません'
       end
     rescue => e
       puts "queue_error|\#{e.message}"
     end
   RUBY
 
-  result = run_rails_command(queue_check_code)
-
-  if result.strip == 'queue_ok'
-    true
-  else
-    error_line = result.lines.find { |l| l.include?('|') }
-    if error_line
-      _, error_msg = error_line.strip.split('|', 2)
-      Rails.logger.warn "Solid Queue check failed: #{error_msg}" if defined?(Rails)
-    end
-    false
-  end
+  status_check_passed?('Solid Queue', run_rails_command(queue_check_code), 'queue')
 rescue StandardError => e
-  Rails.logger.warn "Solid Queue check error: #{e.message}" if defined?(Rails)
+  print_warning "Solid Queueの確認中にエラーが起きました: #{e.message}"
+  false
+end
+
+# 確認用コードの出力から「<prefix>_<結果>|<理由>」の行を読む。結果が ok なら真。そうでなければ理由を表示して偽
+def status_check_passed?(name, output, prefix)
+  line = output.to_s.lines.map(&:strip).find { |l| l.start_with?("#{prefix}_") }
+  status, reason = line.to_s.split('|', 2)
+  return true if status == "#{prefix}_ok"
+
+  print_warning "#{name}: #{reason || '確認結果を読み取れませんでした'}"
   false
 end
 

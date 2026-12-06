@@ -110,7 +110,7 @@
 
 <!-- 投稿一覧（無限スクロール対応） -->
 <div id="posts-container">
-  <section class="posts-section-spacing">
+  <section>
     <% if @posts.any? %>
       <% @posts.each do |timeline_item| %>
         <% if timeline_item[:type] == :post %>

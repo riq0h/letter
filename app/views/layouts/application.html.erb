@@ -77,10 +77,10 @@
         <!-- 右上のログインリンク（ログイン画面では非表示） -->
         <% unless controller_name == 'sessions' %>
           <div class="flex items-center justify-end space-x-2 sm:space-x-4 text-xs sm:text-sm flex-shrink-0" style="min-width: 120px;">
-            <!-- 検索ボックス（ホーム画面と個別プロフィール画面でのみ表示） -->
-            <% if %w[home profiles].include?(controller_name) %>
+            <!-- 検索ボックス（ホーム画面・個別プロフィール画面・検索結果の画面で表示） -->
+            <% if %w[home profiles search].include?(controller_name) %>
               <%= form_with url: search_index_path, method: :get, 
-                            data: { turbo_frame: "search_results" },
+                            data: { turbo_frame: "search_results", turbo_action: "advance" },
                             class: "flex items-center" do |form| %>
                 <%= form.text_field :q, 
                                     value: params[:q], 
@@ -89,10 +89,11 @@
                                     autocomplete: "off",
                                     autocorrect: "off",
                                     spellcheck: "false",
-                                    class: "px-2 py-1 border border-gray-300 text-xs sm:text-sm h-6 w-16 sm:w-20 focus:border-gray-500",
-                                    data: { turbo_action: "advance" } %>
+                                    class: "px-2 py-1 border border-gray-300 text-xs sm:text-sm h-6 w-16 sm:w-20 focus:border-gray-500" %>
                 <% if controller_name == 'profiles' && @actor %>
                   <%= form.hidden_field :username, value: @actor.username %>
+                <% elsif controller_name == 'search' && params[:username].present? %>
+                  <%= form.hidden_field :username, value: params[:username] %>
                 <% end %>
               <% end %>
             <% end %>

@@ -6,8 +6,11 @@ class FeedsController < ApplicationController
   # ユーザ個別のRSSフィード
   def user
     @actor = Actor.local.find_by!(username: params[:username])
-    # 公開・未収載のみ(フォロワー限定・DMを公開フィードに載せない)
+    # 公開・未収載のみ(フォロワー限定・DMを公開フィードに載せない)。ほかの人への返信は載せず、
+    # 自分の投稿への返信(連投)は載せる(Mastodonのアカウントのフィードの without_replies と同じ)
+    own_posts = ActivityPubObject.where(actor_id: @actor.id).select(:ap_id)
     @posts = @actor.objects
+                   .where(in_reply_to_ap_id: [nil, '']).or(@actor.objects.where(in_reply_to_ap_id: own_posts))
                    .where(object_type: 'Note', visibility: %w[public unlisted])
                    .where.not(published_at: nil)
                    .includes(:actor, :media_attachments)

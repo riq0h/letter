@@ -4,7 +4,7 @@
 <h1 class="text-xl font-bold text-gray-800 py-4 border-b border-gray-200 mb-4"><%= @page_title %></h1>
 
 <!-- 無限スクロール対応タイムライン -->
-<main id="posts-container" role="main">
+<div id="posts-container">
   <% if @posts.empty? %>
     <p class="text-center text-gray-500 py-8">このタグの投稿はまだありません</p>
   <% else %>
@@ -35,4 +35,4 @@
       <% end %>
     <% end %>
   <% end %>
-</main>
+</div>

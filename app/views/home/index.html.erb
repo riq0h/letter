@@ -8,7 +8,7 @@
 <% end %>
 
 <!-- 無限スクロール対応タイムライン -->
-<main id="posts-container" role="main">
+<div id="posts-container">
   <% @posts.each do |timeline_item| %>
     <% if timeline_item[:type] == :post %>
       <%= render 'shared/post_card', post: timeline_item[:item] %>

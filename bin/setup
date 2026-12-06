@@ -117,14 +117,24 @@ FileUtils.chdir APP_ROOT do
     if missing_keys.any?
       print_warning "以下の必須設定が不足しています: #{missing_keys.join(', ')}"
       print_info "サンプル設定を .env.template として作成します"
-      File.write(".env.template", env_template)
+      begin
+        File.write(".env.template", env_template)
+      rescue SystemCallError => e
+        # コンテナからは作業ツリーに書けないことがある。サンプルを書けなくても起動は続ける
+        print_warning ".env.template を作成できませんでした: #{e.message}"
+      end
     else
       print_success "必須の環境変数が設定されています"
     end
   else
     print_warning ".envファイルが見つかりません。デフォルト設定で作成します"
-    File.write(".env", env_template, perm: 0o600)
-    print_success ".envファイルを作成しました（#{rails_env}環境用のデフォルト設定）"
+    begin
+      File.write(".env", env_template, perm: 0o600)
+      print_success ".envファイルを作成しました（#{rails_env}環境用のデフォルト設定）"
+    rescue SystemCallError => e
+      # コンテナからは作業ツリーに書けないことがある。渡されている環境変数で起動を続ける
+      print_warning ".envファイルを作成できませんでした: #{e.message}"
+    end
     print_info "設定内容:"
     print_info "  - ACTIVITYPUB_DOMAIN: #{domain}"
     print_info "  - RAILS_ENV: #{rails_env}"

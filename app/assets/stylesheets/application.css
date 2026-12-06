@@ -662,8 +662,8 @@ div.post-card-handle {
     padding: 0.75rem !important;
   }
 
-  .space-x-4 > * + * {
-    margin-left: 0.5rem !important;
+  .space-x-4 > :not(:last-child) {
+    margin-inline-end: 0.5rem !important;
   }
 
   .btn-secondary {
