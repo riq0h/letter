@@ -57,6 +57,8 @@ module Api
       # POST /api/v1/statuses
       def create
         return render_authentication_required unless current_user
+        # 返信先が見つからない・見られないなら、投稿も予約もしない(MastodonのStatusesController#set_threadと同じ)
+        return render_error(StatusCreationService::REPLY_NOT_FOUND, :not_found) unless reply_target_visible?
 
         # Mastodon 4.5公式の引用パラメータ(予約投稿でも同じ)。既存のQuotePost機構にマッピングする
         if params[:quoted_status_id].present?

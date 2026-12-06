@@ -98,17 +98,20 @@ RSpec.describe 'Publishing scheduled statuses', type: :request do
       expect(status.conversation.last_status).to eq(status)
     end
 
-    it 'does not take media that is already attached to another post' do
-      other_post = create(:activity_pub_object, actor: owner, local: true)
-      used = create(:media_attachment, actor: owner, object: other_post)
+    # 予約の後に別の投稿に付いた添付は取らず、予約も公開しない(Mastodonと同じ)
+    it 'does not take media that was attached to another post after scheduling, and publishes nothing' do
+      used = create(:media_attachment, actor: owner, object: nil)
       free = create(:media_attachment, actor: owner, object: nil)
       scheduled = schedule(media_attachment_ids: [used.id, free.id])
+      other_post = create(:activity_pub_object, actor: owner, local: true)
+      used.update!(object: other_post)
 
-      status = scheduled.publish!
+      expect(scheduled.publish!).to be_nil
 
       expect(used.reload.object_id).to eq(other_post.id)
-      expect(status.media_attachments.pluck(:id)).to eq([free.id])
-      expect(status.ordered_media_attachment_ids).to eq([free.id])
+      expect(free.reload.object_id).to be_nil
+      expect(ScheduledStatus.exists?(scheduled.id)).to be(false)
+      expect(owner.objects.count).to eq(1)
     end
 
     it 'schedules and publishes a status with media and no text' do

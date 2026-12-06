@@ -12,6 +12,7 @@ class ScheduledStatus < ApplicationRecord
   validates :params, presence: true
   validate :validate_scheduled_time
   validate :validate_params_format
+  validate :validate_media_attachments, if: :will_save_change_to_media_attachment_ids?
 
   scope :due, -> { where(scheduled_at: ..Time.current) }
   scope :pending, -> { where('scheduled_at > ?', Time.current) }
@@ -81,6 +82,14 @@ class ScheduledStatus < ApplicationRecord
   def own_media?
     media_ids = Array(media_attachment_ids)
     media_ids.any? && actor.present? && actor.media_attachments.exists?(id: media_ids)
+  end
+
+  # 載せる添付は、予約するときに、投稿するときと同じ規則で確かめる(Mastodonも予約の前に
+  # PostStatusService#validate_media!で確かめる)。公開するときにも、もう一度確かめる
+  def validate_media_attachments
+    MediaAttachment.for_new_status!(actor, media_attachment_ids) if actor
+  rescue MediaAttachment::Unattachable => e
+    errors.add(:base, e.message)
   end
 
   # 公開のときに作れない投票は、予約のときに断る

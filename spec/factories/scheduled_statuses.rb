@@ -73,7 +73,7 @@ FactoryBot.define do
         }
 
         if in_reply_to
-          base_params['in_reply_to_id'] = in_reply_to.respond_to?(:ap_id) ? in_reply_to.ap_id : in_reply_to
+          base_params['in_reply_to_id'] = in_reply_to.respond_to?(:id) ? in_reply_to.id.to_s : in_reply_to
         end
 
         base_params

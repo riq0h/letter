@@ -43,6 +43,27 @@ class MediaAttachment < ApplicationRecord
   # 浮動小数点比較用の許容範囲
   FLOAT_TOLERANCE = 0.01
 
+  # 新しい投稿に載せられない添付が指定された(MastodonのPostStatusService#validate_media!が上げる
+  # Mastodon::ValidationErrorに当たる)
+  class Unattachable < StandardError; end
+
+  # 新しい投稿(予約投稿を含む)に載せる添付を、指定された順に返す。載せられるのは、まだどの投稿にも
+  # 付いていない、処理の終わった自分の添付だけ。そうでないものがあれば、理由を添えてUnattachableを上げる
+  # (MastodonのPostStatusService#validate_media!と同じ)
+  def self.for_new_status!(actor, media_ids)
+    ids = Array(media_ids).map(&:to_s).compact_blank.uniq
+    return [] if ids.empty?
+
+    found = actor.media_attachments.unattached.where(id: ids).index_by { |media| media.id.to_s }
+    missing_ids = ids - found.keys
+    raise Unattachable, "Media #{missing_ids.join(', ')} not found or already attached to another post" if missing_ids.any?
+
+    media = found.values_at(*ids)
+    raise Unattachable, 'Cannot attach files that have not finished processing. Try again in a moment!' unless media.all?(&:processed?)
+
+    media
+  end
+
   # その種類のファイルの大きさの上限
   def self.max_size_for(media_type)
     case media_type

@@ -4,9 +4,12 @@
 # (MastodonのPostStatusServiceにあたる)。
 # 受け取るのは、Mastodon APIの投稿のパラメータ(status・text・spoiler_text・in_reply_to_id・sensitive・
 # visibility・language・quote_approval_policy・media_ids・poll)と、引用する投稿。
-# 保存できない内容なら ActiveRecord::RecordInvalid を上げる
+# 保存できない内容(返信先が見つからない、載せられない添付があるなど)なら ActiveRecord::RecordInvalid を上げる
 class StatusCreationService
   include DatabaseLockRetryable
+
+  # 返信先が見つからないときの理由(Mastodonの statuses.errors.in_reply_not_found と同じ文)
+  REPLY_NOT_FOUND = 'The post you are trying to reply to does not appear to exist.'
 
   def initialize(actor, options, quoted_status: nil)
     @actor = actor
@@ -37,6 +40,7 @@ class StatusCreationService
         next if block_given? && !yield
 
         status = build_status(id)
+        assign_reply_target(status)
         attach_media(status)
         status.save!
         QuotePost.record!(status, @quoted_status) if @quoted_status
@@ -60,7 +64,6 @@ class StatusCreationService
       visibility: visibility,
       # 選ばれた言語は、言語のタグに見えるときだけ使う。使えなければ空にし、モデルが既定の言語で補う
       language: ActivityPubLanguage.from_client(@options[:language]),
-      in_reply_to_ap_id: reply_target_ap_id,
       published_at: Time.current,
       local: true,
       quote_policy: QuotePolicy.setting_for(visibility, requested_quote_policy),
@@ -72,13 +75,14 @@ class StatusCreationService
     @options[:status].presence || @options[:text]
   end
 
-  # in_reply_to_idは投稿のID(Mastodon API)なので、返信先の投稿のURIにして保存する
-  def reply_target_ap_id
+  # in_reply_to_idは投稿のID(Mastodon API)なので、返信先の投稿のURIにして保存する。返信先が見つからなければ
+  # 投稿しない(予約投稿の公開までに返信先が消えたときも。MastodonのPublishScheduledStatusWorkerと同じ)
+  def assign_reply_target(status)
     reply_id = @options[:in_reply_to_id].to_s
     return if reply_id.blank?
-    return reply_id if reply_id.start_with?('http')
 
-    ActivityPubObject.find_by(id: reply_id)&.ap_id
+    status.in_reply_to_ap_id = ActivityPubObject.where(id: reply_id, object_type: %w[Note Question]).pick(:ap_id)
+    reject!(status, REPLY_NOT_FOUND) if status.in_reply_to_ap_id.nil?
   end
 
   # 指定がなければユーザの既定の設定
@@ -86,15 +90,16 @@ class StatusCreationService
     @options[:quote_approval_policy].presence || @actor.setting('posting:default:quote_policy')
   end
 
-  # 載せられるのは、まだどの投稿にも付いていない、処理の終わった自分の添付だけ。
-  # 載せる順は、クライアントが指定した順(MastodonのPostStatusServiceと同じ)
+  # 載せられるのは、まだどの投稿にも付いていない、処理の終わった自分の添付だけ。載せられないものが
+  # 1つでもあれば投稿しない。載せる順は、クライアントが指定した順(MastodonのPostStatusServiceと同じ)
   def attach_media(status)
-    media_ids = Array(@options[:media_ids]).filter_map { |media_id| Integer(media_id, exception: false) }
-    return if media_ids.empty?
+    media = MediaAttachment.for_new_status!(@actor, @options[:media_ids])
+    return if media.empty?
 
-    media_attachments = @actor.media_attachments.where(id: media_ids, object_id: nil, processed: true)
-    status.media_attachments = media_attachments
-    status.ordered_media_attachment_ids = media_ids & media_attachments.map(&:id)
+    status.media_attachments = media
+    status.ordered_media_attachment_ids = media.map(&:id)
+  rescue MediaAttachment::Unattachable => e
+    reject!(status, e.message)
   end
 
   def create_poll(status)
@@ -102,7 +107,12 @@ class StatusCreationService
     return if poll_options.blank?
     return if PollCreationService.create_for_status(status, poll_options.to_h.deep_symbolize_keys)
 
-    status.errors.add(:base, 'Poll is invalid')
+    reject!(status, 'Poll is invalid')
+  end
+
+  # 保存できない理由を残して、トランザクションごと巻き戻す
+  def reject!(status, message)
+    status.errors.add(:base, message)
     raise ActiveRecord::RecordInvalid, status
   end
 

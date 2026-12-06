@@ -12,4 +12,14 @@ module StatusParamsHandler
                   media_ids: [],
                   poll: [:expires_in, :multiple, :hide_totals, { options: [] }])
   end
+
+  # 返信先(in_reply_to_id)が、見られる投稿として見つかるか。指定が無ければ真
+  # (MastodonのStatusesController#set_threadと同じく、投稿のIDで探す)
+  def reply_target_visible?
+    reply_id = params[:in_reply_to_id]
+    return true if reply_id.blank?
+
+    target = ActivityPubObject.where(object_type: %w[Note Question]).find_by(id: reply_id.to_s)
+    target.present? && target.visible_to?(current_user)
+  end
 end

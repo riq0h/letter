@@ -103,21 +103,26 @@ RSpec.describe PublishScheduledStatusOrganizer do
 
     context 'with reply parameters' do
       let(:parent_status) { create(:activity_pub_object, actor: actor) }
-      let(:scheduled_reply) do
-        create(:scheduled_status,
-               actor: actor,
-               params: {
-                 'status' => 'This is a reply',
-                 'in_reply_to_id' => parent_status.ap_id
-               })
-      end
 
       it 'creates reply status correctly' do
-        organizer = described_class.new(scheduled_reply)
-        result = organizer.call
+        scheduled_reply = create(:scheduled_status, :reply, actor: actor, in_reply_to: parent_status)
+
+        result = described_class.new(scheduled_reply).call
 
         expect(result).to be_success
         expect(result.status.in_reply_to_ap_id).to eq(parent_status.ap_id)
+      end
+
+      # in_reply_to_id は投稿のID(Mastodon API)。URLは投稿のIDとして扱わない
+      it 'discards a scheduled reply whose in_reply_to_id is not the id of a post' do
+        scheduled = create(:scheduled_status, actor: actor,
+                                              params: { 'status' => 'This is a reply', 'in_reply_to_id' => parent_status.ap_id })
+
+        result = described_class.new(scheduled).call
+
+        expect(result).to be_failure
+        expect(ScheduledStatus.exists?(scheduled.id)).to be(false)
+        expect(ActivityPubObject.where(actor: actor).count).to eq(1)
       end
 
       it 'replies to the post whose id the client scheduled with' do
