@@ -55,7 +55,7 @@ RSpec.describe OutboundHttp do
         expect(requests.first).to start_with("GET /a?b=1 HTTP/1.1\r\n")
         expect(requests.first).to match(/^Host: files\.example:#{port}\r$/i)
         expect(requests.first).to match(/^Accept: text\/plain\r$/i)
-        expect(requests.first).to match(/^User-Agent: letter\r$/i)
+        expect(requests.first).to include("User-Agent: #{InstanceConfig.user_agent}\r\n")
       end
       expect(Resolv).to have_received(:getaddresses).with('files.example').once
     end

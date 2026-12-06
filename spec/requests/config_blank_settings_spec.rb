@@ -16,7 +16,8 @@ RSpec.describe 'Clearing a setting on the config page', type: :request do
     patch '/config', params: { config: { blog_footer: '', instance_name: 'My place' } }
 
     expect(response).to redirect_to('/config')
-    expect(InstanceConfig.get('blog_footer')).to eq('')
+    expect(InstanceConfig.where(config_key: 'blog_footer')).to be_empty
+    expect(InstanceConfig.get('blog_footer')).to eq(Rails.application.config.blog_footer)
     expect(InstanceConfig.get('instance_name')).to eq('My place')
   end
 end

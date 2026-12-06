@@ -29,7 +29,8 @@ RSpec.describe 'Tag names sent to the API', type: :request do
       post '/api/v1/featured_tags', params: { name: '#Photo' }, headers: auth
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body['name']).to eq('photo')
+      expect(response.parsed_body['name']).to eq('Photo')
+      expect(user.featured_tags.joins(:tag).pluck('tags.name')).to eq(['photo'])
     end
 
     it 'refuses a name that cannot be a tag' do

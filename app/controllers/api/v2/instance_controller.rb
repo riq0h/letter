@@ -16,11 +16,12 @@ module Api
       def instance_v2_serializer
         {
           domain: Rails.application.config.activitypub.domain,
-          title: load_instance_setting('instance_name') || 'letter',
+          # 設定の値と、未設定のときの値は InstanceConfig.get が決める(v1・NodeInfo・画面と同じ)
+          title: InstanceConfig.get('instance_name'),
           # v1と同じくクライアントの機能判定に使われる(4.5互換を名乗る)
           version: '4.5.0 (compatible; letter 0.1)',
           source_url: InstanceConfig::REPOSITORY_URL,
-          description: load_instance_setting('instance_description') || 'General Letter Publication System based on ActivityPub',
+          description: InstanceConfig.get('instance_description'),
           usage: usage_stats,
           thumbnail: {
             url: instance_icon_url,
@@ -90,10 +91,10 @@ module Api
 
       def contact_info
         admin_actor = Actor.where(local: true, admin: true).first
-        return { email: load_instance_setting('contact_email') || '' } unless admin_actor
+        return { email: InstanceConfig.get('instance_contact_email') } unless admin_actor
 
         {
-          email: load_instance_setting('contact_email') || '',
+          email: InstanceConfig.get('instance_contact_email'),
           account: serialized_account(admin_actor)
         }
       end
@@ -102,17 +103,6 @@ module Api
         base_url = "#{Rails.application.config.activitypub.protocol}://#{Rails.application.config.activitypub.domain}"
         icon_path = Rails.public_path.join('instance.png')
         File.exist?(icon_path) ? "#{base_url}/instance.png" : ''
-      end
-
-      def load_instance_setting(key)
-        case key
-        when 'instance_name'
-          InstanceConfig.get('instance_name')
-        when 'instance_description'
-          InstanceConfig.get('instance_description')
-        when 'instance_contact_email', 'contact_email'
-          InstanceConfig.get('instance_contact_email')
-        end
       end
     end
   end
