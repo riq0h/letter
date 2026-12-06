@@ -14,6 +14,17 @@
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
     <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
 
+    <%= javascript_tag nonce: true do %>
+      // このレイアウトはStimulusを読まないので、読み込めなかったリンクプレビューの画像を枠ごと隠す処理
+      // (image-fallback コントローラと同じ)をここで行う。errorは親へ伝わらないので、捕捉の段階で受ける
+      document.addEventListener('error', function(event) {
+        const image = event.target;
+        if (!(image instanceof HTMLImageElement) || !image.matches('[data-image-fallback-target~="image"]')) return;
+        const box = image.closest('[data-controller~="image-fallback"]');
+        if (box) box.style.display = 'none';
+      }, true);
+    <% end %>
+
     <style>
       html, body {
         margin: 0;

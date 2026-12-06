@@ -126,7 +126,19 @@ RSpec.describe 'Content-Security-Policy on web pages', type: :request do
       doc = expect_page_to_satisfy_policy
 
       expect(policy).not_to have_key('frame-ancestors')
-      expect(doc.css('script:not([src])').size).to eq(1)
+      expect(doc.css('script:not([src])').size).to eq(2)
+    end
+
+    # 埋め込みはStimulusを読まないので、読み込めなかったリンクプレビューの画像の枠は、ページ自身のスクリプトが隠す
+    it 'hides the box of a link preview image that fails to load on the embed page without Stimulus' do
+      get "/@owner/#{post_object.id}/embed"
+      doc = document
+
+      expect(doc.css('[data-controller~="image-fallback"] img[data-image-fallback-target~="image"]').size).to eq(1)
+      expect(doc.css('script[type="importmap"], script[type="module"]')).to be_empty
+      handler = doc.css('head script:not([src])').map(&:text).find { |script| script.include?("addEventListener('error'") }
+      expect(handler).to include('data-image-fallback-target', 'image-fallback', "style.display = 'none'")
+      expect(handler).to match(/\},\s*true\);/)
     end
   end
 
