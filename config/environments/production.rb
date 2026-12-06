@@ -18,8 +18,10 @@ Rails.application.configure do
   # Turn on fragment caching in view templates.
   config.action_controller.perform_caching = true
 
-  # Cache assets for far-future expiry since they are all digest stamped.
-  config.public_file_server.headers = { "cache-control" => "public, max-age=#{1.year.to_i}" }
+  # public/ のファイルのキャッシュ。ダイジェスト付きの assets のほかに、名前の変わらないファイル(他のサイトに
+  # 貼ってもらう embed.js など)もあるので、Mastodon(Mastodon::Middleware::PublicFileServer)と同じく28日にし、
+  # 期限が切れたら確かめ直させる
+  config.public_file_server.headers = { "cache-control" => "public, max-age=#{28.days.to_i}, must-revalidate" }
 
   # Enable serving of images, stylesheets, and JavaScripts from an asset server.
   # config.asset_host = "http://assets.example.com"

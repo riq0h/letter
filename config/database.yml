@@ -9,7 +9,6 @@ default: &default
   pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 20 } %>
   timeout: 60000
   default_transaction_mode: :deferred
-  application_name: letter
   pragmas:
     journal_mode: :wal
     synchronous: :normal
@@ -21,42 +20,33 @@ development:
   primary:
     <<: *default
     database: storage/development.sqlite3
-    application_name: letter
 
   cache:
     <<: *default
     database: storage/cache_development.sqlite3
-    application_name: letter
 
   queue:
     <<: *default
     database: storage/queue_development.sqlite3
-    application_name: letter
 
 test:
   primary:
     <<: *default
     database: storage/test.sqlite3
-    application_name: letter
-    pragmas:
-      foreign_keys: true
 
   cache:
     <<: *default
     database: storage/cache_test.sqlite3
-    application_name: letter
 
   queue:
     <<: *default
     database: storage/queue_test.sqlite3
-    application_name: letter
 
 production:
   primary:
     <<: *default
     database: storage/production.sqlite3
     pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 10 }.to_i * ENV.fetch("WEB_CONCURRENCY") { 4 }.to_i %>
-    application_name: letter
     pragmas:
       journal_mode: :wal
       synchronous: :normal
@@ -70,7 +60,6 @@ production:
     <<: *default
     database: storage/queue_production.sqlite3
     pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 10 }.to_i * ENV.fetch("WEB_CONCURRENCY") { 4 }.to_i %>
-    application_name: letter
     pragmas:
       journal_mode: :wal
       synchronous: :normal
@@ -84,7 +73,6 @@ production:
     <<: *default
     database: storage/cache_production.sqlite3
     pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 10 }.to_i * ENV.fetch("WEB_CONCURRENCY") { 4 }.to_i %>
-    application_name: letter
     pragmas:
       journal_mode: :wal
       synchronous: :normal

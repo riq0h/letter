@@ -17,6 +17,12 @@ cloudflare_r2:
   public: true
   request_checksum_calculation: "when_required"
   response_checksum_validation: "when_required"
+  # R2が遅いときに、アップロード(リクエストの中で行う)や掃除のジョブが長く止まらないようにする。
+  # 接続と1回の読み取りを待つ時間は、Mastodon(S3_OPEN_TIMEOUT・S3_READ_TIMEOUT、5秒)の2倍。
+  # 再試行は1回(試すのは合わせて2回)。aws-sdk の既定の再試行(standard)は、retry_limit ではなく max_attempts で数える
+  http_open_timeout: 10
+  http_read_timeout: 10
+  max_attempts: 2
 
 
 # Use bin/rails credentials:edit to set the AWS secrets (as aws:access_key_id|secret_access_key)

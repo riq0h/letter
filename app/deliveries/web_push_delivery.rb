@@ -408,7 +408,7 @@ class WebPushDelivery
         {
           aud: audience,
           exp: 24.hours.from_now.to_i,
-          sub: "mailto:#{InstanceConfig.get('instance_contact_email') || Rails.application.config.instance_contact_email || 'admin@localhost'}"
+          sub: vapid_subject
         },
         private_key,
         'ES256',
@@ -419,6 +419,14 @@ class WebPushDelivery
         authorization: "WebPush #{token}",
         crypto_key: "p256ecdsa=#{public_key_base64}"
       }
+    end
+
+    # VAPIDのsub(送り手の連絡先)。/configの連絡先メール、無ければ環境変数 CONTACT_EMAIL を mailto: で使う
+    # (Mastodonの WebPushRequest は連絡先メールの mailto:)。どちらも無ければ、このサーバのURLにする。
+    # RFC 8292 は mailto: か https: のURIを求め、空の「mailto:」はsubを確かめるプッシュサービスに断られる
+    def vapid_subject
+      email = InstanceConfig.get('instance_contact_email').presence || ENV['CONTACT_EMAIL'].presence
+      email ? "mailto:#{email}" : Rails.application.config.activitypub.base_url
     end
   end
 end
