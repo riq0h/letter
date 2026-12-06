@@ -12,8 +12,8 @@ class WebPushSubscription < ApplicationRecord
   validates :p256dh_key, presence: true
   validates :auth_key, presence: true
 
-  # 送信先が通知を保持する時間(TTLヘッダ)
-  PUSH_TTL = 48.hours
+  # 送信先が通知を保持する時間(TTLヘッダ)。Mastodonは48時間。端末がしばらくつながらなくても届くよう、やや寛容に
+  PUSH_TTL = 96.hours
 
   # 送信先(中継サーバなど)が「もう届かない」と判断したときに購読を消せるよう、送信ごとに解除用URLを付ける。
   # 送信先が届けるのを諦めた後でも呼べるよう、有効期間はTTLの倍にする
@@ -32,9 +32,10 @@ class WebPushSubscription < ApplicationRecord
     self.data = hash.to_json
   end
 
+  # 通知の種類ごとに送るか。クライアントが送ってこなかった種類は送らない(Mastodonと同じ)
   def alerts
     stored = data_hash['alerts']
-    return default_alerts unless stored.is_a?(Hash)
+    return {} unless stored.is_a?(Hash)
 
     stored.transform_values { |value| self.class.alert_enabled?(value) }
   end
@@ -43,22 +44,6 @@ class WebPushSubscription < ApplicationRecord
     current_data = data_hash
     current_data['alerts'] = alert_hash
     self.data_hash = current_data
-  end
-
-  def default_alerts
-    {
-      'follow' => true,
-      'follow_request' => true,
-      'favourite' => true,
-      'reblog' => true,
-      'mention' => true,
-      'poll' => true,
-      'status' => false,
-      'update' => false,
-      'quote' => true,
-      'admin.sign_up' => false,
-      'admin.report' => false
-    }
   end
 
   def push_payload(notification_type, title, body, options = {})

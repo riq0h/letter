@@ -113,9 +113,9 @@ module Api
           }
         end
 
+        # 送ってきた種類だけを記録する。送ってこなかった種類は送らない(Mastodonと同じ)
         def extract_alerts
           alerts_params = params.dig(:data, :alerts) || {}
-          default_alerts = WebPushSubscription.new.default_alerts
 
           # Phanpy互換性のためのキー変換
           converted_alerts = {}
@@ -135,7 +135,7 @@ module Api
           converted_alerts['admin.sign_up'] = admin_alerts[:sign_up] if admin_alerts.key?(:sign_up)
           converted_alerts['admin.report'] = admin_alerts[:report] if admin_alerts.key?(:report)
 
-          default_alerts.merge(converted_alerts.transform_values { |value| WebPushSubscription.alert_enabled?(value) })
+          converted_alerts.transform_values { |value| WebPushSubscription.alert_enabled?(value) }
         end
 
         def serialized_subscription(subscription)
