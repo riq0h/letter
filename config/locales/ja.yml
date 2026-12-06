@@ -120,6 +120,7 @@ ja:
     no_selection: "絵文字を選択してください"
     copy_no_selection: "コピーする絵文字を選択してください"
     discovery_started: "接触済みドメインからの絵文字発見を開始しました"
+    discovery_running: "接触済みドメインからの絵文字発見は実行中です"
   relays:
     url_required: "リレーのinbox URLを入力してください"
     added: "リレーが追加されました"

@@ -155,10 +155,11 @@ class ConfigController < ApplicationController
       # 特定ドメインからの発見
       RemoteEmojiDiscoveryJob.perform_later(domain)
       redirect_to config_custom_emojis_path(tab: 'remote'), notice: "#{domain} からの絵文字発見を開始しました"
-    else
+    elsif RemoteEmojiDiscoveryJob.start_sweep
       # 全ドメインからの発見
-      RemoteEmojiDiscoveryJob.perform_later
       redirect_to config_custom_emojis_path(tab: 'remote'), notice: t('custom_emojis.discovery_started')
+    else
+      redirect_to config_custom_emojis_path(tab: 'remote'), alert: t('custom_emojis.discovery_running')
     end
   end
 

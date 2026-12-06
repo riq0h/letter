@@ -78,7 +78,11 @@ class CustomEmoji < ApplicationRecord
   after_destroy :update_cache
   # 新規に受信したリモート絵文字は表示前に先読みでR2へ取り込む(初回表示時の直リンク破損窓を防ぐ)。
   # コミット後に発火させないと、ジョブがコミット前に走りレコードを見つけられない。
-  after_create_commit :request_remote_image_cache
+  after_create_commit :request_remote_image_cache, unless: :skip_image_prefetch
+
+  # サーバの絵文字の一覧からまとめて記録するとき true(RemoteEmojiDiscoveryService)。画像は先読みせず、
+  # 表示するとき(request_remote_image_cache)に取り込む
+  attr_accessor :skip_image_prefetch
 
   # メソッド
   def local?
