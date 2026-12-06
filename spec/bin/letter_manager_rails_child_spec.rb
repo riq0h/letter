@@ -31,7 +31,11 @@ RSpec.describe 'bin/letter_manager.rb with Rails in a child process' do # ruboco
     end
   end
 
-  before { allow($stdout).to receive(:write) { |*text| output << text.join } }
+  before do
+    allow($stdout).to receive(:write) { |*text| output << text.join }
+    # 子プロセスの環境を、作業ディレクトリの .env ではなくこのテストの環境にする
+    allow(tool).to receive(:load_env_vars).and_return({})
+  end
 
   after { Actor.local.where(username: %w[quietowl]).find_each(&:destroy!) }
 
