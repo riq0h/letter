@@ -27,6 +27,10 @@ RSpec.describe RemoteStatusPurger do
     Mention.create!(object: status, actor: actor, ap_id: "#{status.ap_id}#mention-#{actor.id}", skip_notification: true)
   end
 
+  def schedule_reply_to(status)
+    create(:scheduled_status, actor: owner, params: { 'status' => 'Later', 'in_reply_to_id' => status.id.to_s })
+  end
+
   def kept?(status)
     ActivityPubObject.exists?(status.id)
   end
@@ -206,6 +210,28 @@ RSpec.describe RemoteStatusPurger do
       expect([quoted, quoting].map { |status| kept?(status) }).to all(be true)
     end
 
+    it 'keeps the statuses a scheduled status replies to or quotes' do
+      reply_target = remote_status
+      quoted = remote_status(age: 210.days)
+      numeric_target = remote_status(age: 220.days)
+      create(:scheduled_status, actor: owner, params: { 'status' => 'Later', 'in_reply_to_id' => reply_target.id.to_s })
+      create(:scheduled_status, actor: owner, params: { 'status' => 'Later', 'quoted_status_id' => quoted.id.to_s })
+      create(:scheduled_status, actor: owner, params: { 'status' => 'Later', 'in_reply_to_id' => numeric_target.id.to_i })
+
+      expect(purge).to eq(0)
+      expect([reply_target, quoted, numeric_target].map { |status| kept?(status) }).to all(be true)
+    end
+
+    it 'removes the status once the scheduled status that referred to it is gone' do
+      status = remote_status
+      scheduled = create(:scheduled_status, actor: owner, params: { 'status' => 'Later', 'in_reply_to_id' => status.id.to_s })
+      purge
+      scheduled.destroy!
+
+      expect(purge).to eq(1)
+      expect(kept?(status)).to be false
+    end
+
     it 'removes a reply first and the status it replies to on a later run' do
       parent = remote_status(age: 210.days)
       reply = remote_status(in_reply_to_ap_id: parent.ap_id)
@@ -253,6 +279,19 @@ RSpec.describe RemoteStatusPurger do
       expect(kept?(first)).to be false
       expect(kept?(second)).to be true
       expect(Favourite.where(object_id: second.id, actor_id: owner.id)).to exist
+    end
+
+    it 'keeps a status a reply was scheduled to after the batch was checked' do
+      first = remote_status(age: 210.days)
+      second = remote_status
+      allow(ActivityPubObject).to receive(:find_by).and_wrap_original do |original, *args, **options|
+        schedule_reply_to(second) if options[:id] == second.id
+        original.call(*args, **options)
+      end
+
+      expect(purge).to eq(1)
+      expect(kept?(first)).to be false
+      expect(kept?(second)).to be true
     end
 
     it 'continues from where the previous run stopped' do

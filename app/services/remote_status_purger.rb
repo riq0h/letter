@@ -9,6 +9,7 @@
 # - こちらのアカウントへのメンションを含む投稿、通知が指している投稿
 # - こちらのアカウントが投稿した会話の投稿、こちらの投稿への返信と、こちらの投稿の返信先
 # - こちらの投稿と引用でつながる投稿
+# - 予約投稿が返信先・引用元として指している投稿
 # - ピン留めされている投稿、保持期間内にブーストされた投稿
 # - 返信や引用が残っている投稿(返信・引用の側が先に消えてから消す。残した投稿の返信先と引用元は残る)
 class RemoteStatusPurger
@@ -24,6 +25,8 @@ class RemoteStatusPurger
   SCANNED_COLUMNS = %i[id ap_id actor_id local object_type visibility is_pinned_only conversation_id
                        conversation_ap_id in_reply_to_ap_id created_at].freeze
   Candidate = Struct.new(*SCANNED_COLUMNS)
+  # 予約投稿の params のうち、ほかの投稿のIDを持つキー
+  SCHEDULED_REFERENCE_KEYS = %w[in_reply_to_id quoted_status_id].freeze
 
   def initialize(cutoff)
     @cutoff = cutoff
@@ -79,6 +82,8 @@ class RemoteStatusPurger
     return false if candidate.object_type == 'Vote' || candidate.visibility == 'direct'
     return false if candidate.is_pinned_only || candidate.conversation_id.present?
     return false if local_conversation_keys.include?(candidate.conversation_ap_id)
+
+    return false if scheduled_reference_ids.include?(candidate.id.to_s)
 
     local_reply_targets.exclude?(candidate.ap_id)
   end
@@ -153,7 +158,23 @@ class RemoteStatusPurger
     Favourite.exists?(object_id: status.id, actor_id: local_actor_ids) ||
       Bookmark.exists?(object_id: status.id) ||
       Reblog.exists?(object_id: status.id, actor_id: local_actor_ids) ||
-      ActivityPubObject.exists?(in_reply_to_ap_id: status.ap_id, local: true)
+      ActivityPubObject.exists?(in_reply_to_ap_id: status.ap_id, local: true) ||
+      scheduled_reference?(status.id)
+  end
+
+  # 予約投稿が返信先(in_reply_to_id)・引用元(quoted_status_id)として指している投稿のID(文字列)。
+  # 公開のときに、このIDで投稿を探す
+  def scheduled_reference_ids
+    @scheduled_reference_ids ||= ScheduledStatus.pluck(:params).each_with_object(Set.new) do |params, ids|
+      next unless params.is_a?(Hash)
+
+      SCHEDULED_REFERENCE_KEYS.each { |key| ids << params[key].to_s if params[key].present? }
+    end
+  end
+
+  def scheduled_reference?(id)
+    conditions = SCHEDULED_REFERENCE_KEYS.map { |key| "CAST(json_extract(params, '$.#{key}') AS TEXT) = :id" }
+    ScheduledStatus.exists?([conditions.join(' OR '), { id: id.to_s }])
   end
 
   def local_actor_ids
