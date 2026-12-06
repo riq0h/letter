@@ -29,6 +29,7 @@ class ActivitiesController < ApplicationController
   end
 
   # このサーバのアクターのアクティビティで、対象投稿が非公開(フォロワー限定・DM)でないものだけ返す。
+  # 受信した他サーバのアクティビティは返さない。
   # 投票の票は、投票の作者にだけ送るものなので返さない(Mastodonも票をURLで公開しない)
   def publicly_accessible_activity?(activity)
     return false unless activity.local? && activity.actor&.local?

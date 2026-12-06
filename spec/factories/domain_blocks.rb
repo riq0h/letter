@@ -3,7 +3,7 @@
 FactoryBot.define do
   factory :domain_block do
     actor { association :actor }
-    domain { 'blocked-domain.com' }
+    domain { 'blocked.example' }
     reason { 'Spam or malicious content' }
     reject_media { false }
     reject_reports { false }

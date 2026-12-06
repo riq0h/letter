@@ -42,7 +42,7 @@ RSpec.describe RemoteEmojiCopyService do
       expect(service.cache_in_place(local)[:success]).to be false
     end
 
-    it 'accepts an image served as application/octet-stream by sniffing real bytes (misskey.io APNG)' do
+    it 'accepts an image served as application/octet-stream by sniffing real bytes (an APNG from a Misskey server)' do
       emoji = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.apng')
       # テスト用ドメインは名前解決できずSSRFチェックで弾かれるため無効化
       allow(service).to receive(:validate_url_for_ssrf!).and_return(true)

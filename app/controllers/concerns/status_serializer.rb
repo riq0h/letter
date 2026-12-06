@@ -93,7 +93,7 @@ module StatusSerializer
   end
 
   # 絵文字抽出の対象テキスト。本文に加えてCW(spoiler_text/summary)も含める。
-  # CW内だけに絵文字がある投稿でemojis配列が空になり、クライアントが絵文字化できなかったため
+  # CWの中だけにある絵文字もemojisに載せないと、クライアントが絵文字にできない
   def emoji_source_text(status)
     summary = status.respond_to?(:summary) ? status.summary : nil
     [status.content, summary].compact_blank.join(' ')

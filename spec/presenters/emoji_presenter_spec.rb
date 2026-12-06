@@ -217,9 +217,9 @@ RSpec.describe EmojiPresenter do
 
   describe 'domain-aware lookup' do
     it 'accepts domain parameter' do
-      presenter = described_class.new(':smile:', domain: 'mastodon.social')
+      presenter = described_class.new(':smile:', domain: 'mastodon.example')
 
-      expect(presenter.instance_variable_get(:@domain)).to eq('mastodon.social')
+      expect(presenter.instance_variable_get(:@domain)).to eq('mastodon.example')
     end
 
     it 'passes domain via class method' do

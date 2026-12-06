@@ -71,7 +71,7 @@ class ActorSerializer
 
   def activitypub_migration_data
     data = {}
-    # movedTo: アカウント移行先（現在は未実装だがフィールドを公開）
+    # movedTo: アカウントの移行先。移行の機能は無いので、いつもnilで、文書には載らない(to_activitypubの.compactで落ちる)
     data['movedTo'] = nil
     # alsoKnownAs: このアカウントの別名リスト
     data['alsoKnownAs'] = []

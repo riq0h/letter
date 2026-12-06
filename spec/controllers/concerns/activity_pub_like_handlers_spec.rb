@@ -56,8 +56,8 @@ RSpec.describe ActivityPubLikeHandlers, type: :controller do
     end
 
     it 'normalizes a remote custom emoji (:Name@domain:) to lowercase :name:' do
-      perform(like_activity('content' => ':BlobCat_Nod@misskey.io:'))
-      expect(Favourite.last.reaction).to eq(':blobcat_nod:')
+      perform(like_activity('content' => ':Fox_Nod@misskey.example:'))
+      expect(Favourite.last.reaction).to eq(':fox_nod:')
     end
 
     it 'falls back to _misskey_reaction when content is absent' do

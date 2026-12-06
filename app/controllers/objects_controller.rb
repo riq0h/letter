@@ -55,7 +55,7 @@ class ObjectsController < ApplicationController
 
   def set_object
     # URLのユーザ名の投稿者が書いた、このサーバのオブジェクトのみを返す。
-    # (以前はIDだけで検索しており、受信した他サーバの投稿まで返していた)
+    # IDだけで探すと、受信した他サーバの投稿まで返してしまう
     actor = Actor.local.find_by(username: params[:username])
     scope = ActivityPubObject.where(actor: actor, local: true)
     id_param = params[:id].to_s

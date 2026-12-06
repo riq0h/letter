@@ -27,7 +27,7 @@ RSpec.describe ActivityPubHelper, type: :helper do
 
     context 'with different URI formats' do
       it 'handles actor URIs' do
-        actor_uri = 'https://mastodon.social/users/username'
+        actor_uri = 'https://mastodon.example/users/username'
         allow(ActivityPubHttpClient).to receive(:fetch_verified).with(actor_uri)
 
         helper.fetch_activitypub_object(actor_uri)
@@ -35,7 +35,7 @@ RSpec.describe ActivityPubHelper, type: :helper do
       end
 
       it 'handles object URIs' do
-        object_uri = 'https://mastodon.social/users/username/statuses/123456'
+        object_uri = 'https://mastodon.example/users/username/statuses/123456'
         allow(ActivityPubHttpClient).to receive(:fetch_verified).with(object_uri)
 
         helper.fetch_activitypub_object(object_uri)

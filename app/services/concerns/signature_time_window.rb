@@ -5,8 +5,7 @@
 # - 有効期限は expires(署名に含まれる場合)、無ければ作成時刻+10分(Mastodonは5分)。
 #   ただし作成時刻+24時間が上限(Mastodonは12時間)
 # - 時計のずれとして前後2時間を許容する(Mastodonは1時間)
-# 以前は前後5分しか許容しておらず、時計が数分ずれた送信元からの配送を
-# 理由を記録しないまま拒否していた。
+# 拒否したときは、理由をログに残す
 module SignatureTimeWindow
   DEFAULT_EXPIRATION = 10.minutes
   EXPIRATION_WINDOW_LIMIT = 24.hours

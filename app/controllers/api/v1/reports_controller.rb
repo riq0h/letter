@@ -8,8 +8,8 @@ module Api
 
       # POST /api/v1/reports
       def create
-        # letterは2ユーザ限定のため通報機能は不要
-        # 互換性のために適切なレスポンスを返す
+        # letterは1人で使うサーバなので、通報機能は持たない。
+        # 互換性のためにエラーの応答を返す
         render_not_implemented('Reporting')
       end
     end

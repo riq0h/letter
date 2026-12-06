@@ -21,11 +21,11 @@ RSpec.describe TextLinkingHelper, type: :helper do
       end
 
       it 'links multiple URLs' do
-        text = 'Visit https://example.com and https://test.org'
+        text = 'Visit https://example.com and https://other.example'
         result = helper.auto_link_urls(text)
 
         expect(result).to include('href="https://example.com"')
-        expect(result).to include('href="https://test.org"')
+        expect(result).to include('href="https://other.example"')
       end
 
       it 'processes text with angle brackets as HTML' do
@@ -55,11 +55,11 @@ RSpec.describe TextLinkingHelper, type: :helper do
       end
 
       it 'links both URLs and mentions' do
-        text = 'Check @user@example.com and visit https://test.org'
+        text = 'Check @user@example.com and visit https://other.example'
         result = helper.auto_link_urls(text)
 
         expect(result).to include('href="https://example.com/users/user"')
-        expect(result).to include('href="https://test.org"')
+        expect(result).to include('href="https://other.example"')
       end
     end
 
@@ -76,10 +76,10 @@ RSpec.describe TextLinkingHelper, type: :helper do
       end
 
       it 'preserves URL with @ in path inside existing link' do
-        html = '<a href="https://example.com/@user@domain.org/posts/1">https://example.com/@user@domain.org/posts/1</a>'
+        html = '<a href="https://example.com/@user@domain.example/posts/1">https://example.com/@user@domain.example/posts/1</a>'
         result = helper.auto_link_urls(html)
 
-        expect(result).to include('href="https://example.com/@user@domain.org/posts/1"')
+        expect(result).to include('href="https://example.com/@user@domain.example/posts/1"')
         expect(result).not_to include('h-card')
       end
     end
@@ -94,13 +94,13 @@ RSpec.describe TextLinkingHelper, type: :helper do
       end
 
       it 'processes URLs and HTML content' do
-        html = '<p>Check this and https://new.com</p>'
+        html = '<p>Check this and https://new.example</p>'
         result = helper.auto_link_urls(html)
 
         # HTML構造が保持される
         expect(result).to include('<p>')
         # URLがリンク化される
-        expect(result).to include('href="https://new.com"')
+        expect(result).to include('href="https://new.example"')
       end
 
       it 'preserves complex HTML structure' do
@@ -134,8 +134,8 @@ RSpec.describe TextLinkingHelper, type: :helper do
     end
 
     it 'sanitizes username and domain' do
-      result = helper.send(:build_mention_url, 'user<script>', 'evil.com')
-      expect(result).to eq('https://evil.com/users/userscript')
+      result = helper.send(:build_mention_url, 'user<script>', 'evil.example')
+      expect(result).to eq('https://evil.example/users/userscript')
     end
 
     it 'returns # for empty username or domain' do
@@ -164,11 +164,11 @@ RSpec.describe TextLinkingHelper, type: :helper do
     end
 
     it 'extracts plain text URLs' do
-      text = 'Visit https://example.com and https://test.org for more info'
+      text = 'Visit https://example.com and https://other.example for more info'
       result = helper.send(:extract_urls_from_content, text)
 
       expect(result).to include('https://example.com')
-      expect(result).to include('https://test.org')
+      expect(result).to include('https://other.example')
     end
 
     it 'removes duplicates' do

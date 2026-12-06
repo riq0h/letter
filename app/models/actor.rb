@@ -109,8 +109,8 @@ class Actor < ApplicationRecord
   # コールバック
   before_validation :set_ap_urls, if: :local?, on: :create
   before_validation :generate_key_pair, if: :local?, on: :create
-  # 共有inboxを列にも保存する(配送先の一括取得はpluckで列を読むため。
-  # 以前は列が常に空で、同じサーバのフォロワーにも1人ずつ配送していた)
+  # 共有inboxを列にも保存する(配送先の一括取得はpluckで列を読む。列が空だと、
+  # 同じサーバのフォロワーにも1人ずつ配送することになる)
   before_save :store_shared_inbox_url, if: -> { !local? && will_save_change_to_raw_data? }
   # 列はNULLを許さないので、outboxを持たない他サーバのアカウントは空文字で持つ(Mastodonと同じ)
   before_save -> { self.outbox_url ||= '' }, unless: :local?

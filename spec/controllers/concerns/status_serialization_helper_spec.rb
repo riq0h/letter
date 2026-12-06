@@ -51,11 +51,11 @@ RSpec.describe StatusSerializationHelper do
     end
 
     it 'replaces outside while preserving inside' do
-      content = '@user@example.com wrote <a href="https://site.com/@user@example.com">a post</a>'
+      content = '@user@example.com wrote <a href="https://site.example/@user@example.com">a post</a>'
       result = helper.send(:gsub_outside_a_tags, content, '@user@example.com', '[REPLACED]')
 
       expect(result).to start_with('[REPLACED] wrote')
-      expect(result).to include('href="https://site.com/@user@example.com"')
+      expect(result).to include('href="https://site.example/@user@example.com"')
     end
 
     it 'handles URL with mention pattern in both href and text' do

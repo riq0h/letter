@@ -4,7 +4,7 @@
 #
 # 全検索経路(SearchQueryのFTS/LIKE/時間範囲)は actors.local = 1 で絞るのに、
 # post_searchのトリガーは全公開Noteを索引しており、70.5万行中ローカルは6千行
-# (99%が死重)だった。このためLIKEフォールバック(riq0h.jp等のドット入りクエリ)の
+# (99%が死重)だった。このためLIKEフォールバック(ドメイン名のようなドット入りクエリ)の
 # フルスキャンがコールドで13秒に達していた。ローカル限定にすると数msになる。
 class RestrictPostSearchToLocalPosts < ActiveRecord::Migration[8.0]
   def up

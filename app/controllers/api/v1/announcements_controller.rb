@@ -9,7 +9,7 @@ module Api
 
       # GET /api/v1/announcements
       def index
-        # letterは2ユーザ制限の軽量実装のため、お知らせ機能はスタブ実装
+        # letterは1人で使うサーバなので、お知らせ機能は持たない。
         # サードパーティクライアントの互換性のため空配列を返す
         render json: []
       end

@@ -169,8 +169,7 @@ RSpec.describe CreateActivityOrganizer do
       expect(mention.object).to eq(result.object)
     end
 
-    # 一部のサーバはtagを配列ではなく単一オブジェクトで送ってくる。
-    # 以前は Array() がHashをペア配列化し tag['type'] でTypeErrorになり投稿が壊れていた
+    # 一部のサーバはtagを配列ではなく単一オブジェクトで送ってくる。それも1つのタグとして読む
     it 'processes a single-object (non-array) mention tag without error' do
       local_actor = create(:actor, local: true)
       activity_with_single_tag = {

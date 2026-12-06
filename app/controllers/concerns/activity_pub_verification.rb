@@ -242,11 +242,13 @@ module ActivityPubVerification
     request.headers['Signature'].to_s[/keyId="([^"]*)"/, 1]
   end
 
+  # keyIdがリレーの鍵か。ホストが同じで、keyIdがリレーのアクターのURIで始まれば(「アクターのURI#main-key」など)
+  # リレーの鍵とみなす。前方一致なので、同じホストの「…/actor2」のような別のアクターの鍵も含まれるが、
+  # 署名はkeyIdの持ち主の鍵で確かめ、持ち主が作者と違えば転送として扱う(verify_relay_signature)
   def strict_relay_keyid_check(key_id, relay)
     key_uri = URI.parse(key_id)
     relay_uri = URI.parse(relay.actor_uri)
 
-    # ホストとパスの完全一致
     key_uri.host == relay_uri.host &&
       key_id.start_with?(relay.actor_uri)
   rescue URI::InvalidURIError

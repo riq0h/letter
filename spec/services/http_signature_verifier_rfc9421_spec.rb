@@ -119,7 +119,7 @@ RSpec.describe HttpSignatureVerifier do
     end
   end
 
-  describe 'legacy draft signature (非退行)' do
+  describe 'draft-cavage signature' do
     it 'still verifies draft-cavage signed requests' do
       date = Time.now.utc.httpdate
       digest = "SHA-256=#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(body))}"

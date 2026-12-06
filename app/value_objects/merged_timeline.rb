@@ -101,7 +101,7 @@ class MergedTimeline
 
       # ブーストの場合：元投稿と重複しても表示し、複数のブーストも全て表示
       unless item_data[:is_reblog]
-        # 元投稿の場合：従来通りの重複除去
+        # 元投稿は、同じ投稿を2度並べない
         next if seen_status_ids.include?(status_id)
 
         seen_status_ids.add(status_id)

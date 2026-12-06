@@ -10,10 +10,9 @@ class CustomEmoji < ApplicationRecord
   SHORTCODE_RE_FRAGMENT = '[a-zA-Z0-9_-]+'
   SCAN_RE = /:(#{SHORTCODE_RE_FRAGMENT}):/o
 
-  # ショートコード長の上限。Misskey等は長いショートコード(35文字超)を使うため
-  # 従来の30では正当なリモート絵文字が保存できなかった。ローカル/リモートで
-  # 上限を分けると、リモート絵文字をローカルにコピーする際(RemoteEmojiCopyService)に
-  # ローカル上限で弾かれてしまうため、単一の上限に統一する。
+  # ショートコード長の上限。Misskey等は長いショートコード(35文字を超えるもの)を使うので、余裕を持たせる。
+  # ローカル/リモートで上限を分けると、リモート絵文字をローカルにコピーする際(RemoteEmojiCopyService)に
+  # ローカル上限で弾かれてしまうため、単一の上限にする。
   SHORTCODE_MIN_LENGTH = 1
   SHORTCODE_MAX_LENGTH = 100
 

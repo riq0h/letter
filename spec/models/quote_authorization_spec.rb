@@ -76,7 +76,7 @@ RSpec.describe QuoteAuthorization, type: :model do
         result = described_class.validate_quote(
           quote_post.ap_id,
           quoted_object.ap_id,
-          'https://invalid.com/auth/123'
+          'https://invalid.example/auth/123'
         )
         expect(result).to be false
       end

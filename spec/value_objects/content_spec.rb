@@ -82,10 +82,10 @@ RSpec.describe Content do
     end
 
     it 'extracts remote mentions' do
-      content = described_class.new('Hello @alice@example.com and @bob@test.org')
+      content = described_class.new('Hello @alice@example.com and @bob@other.example')
       expect(content.mentions).to contain_exactly(
         hash_including(username: 'alice', domain: 'example.com', acct: 'alice@example.com'),
-        hash_including(username: 'bob', domain: 'test.org', acct: 'bob@test.org')
+        hash_including(username: 'bob', domain: 'other.example', acct: 'bob@other.example')
       )
     end
 

@@ -2,7 +2,7 @@
 
 # home_feed_entries（キャッシュDB）の定期トリム。
 # フィードはプライマリDBから再構築可能なキャッシュだが、トリム処理がないと
-# 無限に成長する（運用6日時点で62万行を確認）。直近KEEP_ENTRIES件のみ残す。
+# 際限なく増える。直近KEEP_ENTRIES件のみ残す。
 class TrimHomeFeedJob < ApplicationJob
   queue_as :default
 

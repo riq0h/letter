@@ -8,7 +8,7 @@ FactoryBot.define do
       Doorkeeper::AccessToken.create!(resource_owner_id: actor.id, application: application, scopes: 'read write follow push')
     end
 
-    endpoint { 'https://fcm.googleapis.com/fcm/send/example' }
+    endpoint { 'https://push.example/send/example' }
     p256dh_key { 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4wZjZftyNVPpFe1KGWd2NvsXpjBSGkNNDvs_' }
     auth_key { 'tBHSfkKbjMsJ1SFOkosUPw==' }
 

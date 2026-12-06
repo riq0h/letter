@@ -3,14 +3,14 @@
 require 'rails_helper'
 
 # Mastodon 4.6互換: GET /api/v1/accounts/:id/statuses の exclude_direct フラグ。
-# letterはこのエンドポイントで元々directを常時除外しているため実質no-opだが、
+# letterはこのエンドポイントでいつもdirectを除外するので、フラグは結果を変えない。
 # フラグを受理してエラーにならないこと・除外が保たれることを固定する
 RSpec.describe Api::V1::AccountsController, type: :controller do
   let(:account) { create(:actor, local: true) }
   let!(:public_post) { create(:activity_pub_object, :note, actor: account, visibility: 'public') }
   let!(:direct_post) { create(:activity_pub_object, :direct, actor: account) }
 
-  it 'never serves direct posts on this endpoint (existing behavior)' do
+  it 'never serves direct posts on this endpoint' do
     get :statuses, params: { id: account.id }
 
     ids = response.parsed_body.pluck('id')

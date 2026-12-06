@@ -529,7 +529,7 @@ RSpec.describe Actor, type: :model do
 
     describe '#domain_blocking?' do
       it 'returns true when actor is blocking the domain' do
-        domain = 'blocked-domain.com'
+        domain = 'blocked.example'
         create(:domain_block, actor: actor, domain: domain)
 
         expect(actor.domain_blocking?(domain)).to be true

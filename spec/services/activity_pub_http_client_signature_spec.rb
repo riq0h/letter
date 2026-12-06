@@ -64,10 +64,10 @@ RSpec.describe ActivityPubHttpClient do
 
     it 'learns the domain only when the signed retry succeeds' do
       allow(client).to receive(:fetch_with_signature).and_return({ 'type' => 'Person' })
-      expect(client).to receive(:learn_signature_requirement).with('threads.net')
+      expect(client).to receive(:learn_signature_requirement).with('threads.example')
 
       result = client.send(:handle_signature_requirement,
-                           'https://threads.net/ap/users/1/', 'threads.net', fake_response(code: 500), 10)
+                           'https://threads.example/ap/users/1/', 'threads.example', fake_response(code: 500), 10)
       expect(result).to eq({ 'type' => 'Person' })
     end
 
