@@ -1,4 +1,23 @@
 ja:
+  activerecord:
+    attributes:
+      doorkeeper/application:
+        name: '名前'
+        redirect_uri: 'リダイレクトURI'
+    errors:
+      models:
+        doorkeeper/application:
+          attributes:
+            redirect_uri:
+              fragment_present: 'にはフラグメント(#以降)を含められません。'
+              invalid_uri: 'が正しいURIではありません。'
+              unspecified_scheme: 'にはスキーム(https:// など)を書いてください。'
+              relative_uri: 'は絶対URIで書いてください。'
+              secured_uri: 'はHTTPS(SSL)のURIにしてください。'
+              forbidden_uri: 'はこのサーバでは使えません。'
+            scopes:
+              not_match_configured: 'がこのサーバで使えるスコープと合いません。'
+
   doorkeeper:
     errors:
       messages:
@@ -25,6 +44,16 @@ ja:
         unauthorized_client: "クライアントはこの方法でのリクエストを許可されていません。"
         unsupported_grant_type: "認証許可タイプが認証サーバでサポートされていません。"
         unsupported_response_type: "認証サーバはこの方法でのアクセストークン発行をサポートしていません。"
+        unsupported_response_mode: "認証サーバはこのレスポンスモードをサポートしていません。"
+        invalid_code_challenge_method:
+          zero: "使えるcode_challenge_methodが無いため、認証サーバはPKCEをサポートしていません。"
+          one: "code_challenge_methodは %{challenge_methods} にしてください。"
+          other: "code_challenge_methodは %{challenge_methods} のどれかにしてください。"
+        admin_authenticator_not_configured: "Doorkeeper.configure.admin_authenticatorが設定されていないため、管理画面は使えません。"
+        revoke:
+          unauthorized: "このトークンを取り消す権限がありません。"
+        forbidden_token:
+          missing_scope: "このリソースには「%{oauth_scopes}」のスコープが必要です。"
 
     flash:
       applications:
@@ -38,41 +67,11 @@ ja:
         destroy:
           notice: 'アプリケーションが取り消されました。'
 
-    scopes:
-      read: 'アカウント情報の読み取り'
-      write: '投稿の作成と編集'
-      follow: 'フォロー関係の管理'
-      push: 'プッシュ通知の受信'
-      admin: '管理者権限'
-      'read:accounts': 'アカウント情報の読み取り'
-      'read:blocks': 'ブロック一覧の読み取り'
-      'read:bookmarks': 'ブックマーク一覧の読み取り'
-      'read:favourites': 'お気に入り一覧の読み取り'
-      'read:filters': 'フィルター一覧の読み取り'
-      'read:follows': 'フォロー一覧の読み取り'
-      'read:lists': 'リスト一覧の読み取り'
-      'read:mutes': 'ミュート一覧の読み取り'
-      'read:notifications': '通知の読み取り'
-      'read:search': '検索の実行'
-      'read:statuses': '投稿の読み取り'
-      'write:accounts': 'アカウント情報の更新'
-      'write:blocks': 'ブロックの管理'
-      'write:bookmarks': 'ブックマークの管理'
-      'write:favourites': 'お気に入りの管理'
-      'write:filters': 'フィルターの管理'
-      'write:follows': 'フォローの管理'
-      'write:lists': 'リストの管理'
-      'write:media': 'メディアのアップロード'
-      'write:mutes': 'ミュートの管理'
-      'write:notifications': '通知の管理'
-      'write:reports': '通報の送信'
-      'write:statuses': '投稿の作成'
-      'admin:read': '管理者データの読み取り'
-      'admin:write': '管理者データの更新'
-
     layouts:
       admin:
+        title: 'Doorkeeper'
         nav:
+          home: 'ホーム'
           applications: 'アプリケーション'
           oauth2_provider: 'OAuth2プロバイダー'
       application:
@@ -92,12 +91,19 @@ ja:
       form:
         error: 'エラーが発生しました。フォームを確認してください。'
       help:
+        confidential: 'クライアントシークレットを秘密にしておける環境で使うアプリケーションです。スマートフォンのアプリや、ブラウザの中だけで動くアプリはこれに当たりません。'
+        blank_redirect_uri: 'リダイレクトURIを使わない認可の方式(クライアント認証情報など)だけを使うときは、空欄にしてください。'
         native_redirect_uri: 'ローカルテスト用には %{native_redirect_uri} を使用してください'
         redirect_uri: '各URIは1行で入力してください'
         scopes: 'スコープはスペースで区切ってください。空白の場合はデフォルトスコープが使用されます。'
       index:
         application: 'アプリケーション'
+        actions: '操作'
         callback_url: 'コールバックURL'
+        confidential: '機密'
+        confidentiality:
+          'yes': 'はい'
+          'no': 'いいえ'
         delete: '削除'
         name: '名前'
         new: '新規アプリケーション'
@@ -110,8 +116,11 @@ ja:
         actions: 'アクション'
         application_id: 'クライアントID'
         callback_urls: 'コールバックURL'
+        confidential: '機密'
+        not_defined: '未設定'
         scopes: 'スコープ'
         secret: 'クライアントシークレット'
+        secret_hashed: 'クライアントシークレット(ハッシュ化済み)'
         title: 'アプリケーション: %{name}'
 
     authorizations:
@@ -126,6 +135,11 @@ ja:
         title: '認証が必要です'
       show:
         title: '認証コードをコピーしてアプリケーションに貼り付けてください。'
+      form_post:
+        title: 'このフォームを送信してください'
+
+    pre_authorization:
+      status: '事前の認可'
 
     authorized_applications:
       buttons:

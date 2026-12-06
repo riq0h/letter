@@ -36,9 +36,33 @@ en:
     logged_in_as: "Logged in as %{username}"
     invalid_credentials: "Invalid username or password"
     too_many_attempts: "Too many login attempts. Please wait a while and try again"
-  settings:
+  config:
     updated: "Settings updated successfully"
     update_failed: "Failed to update settings"
+  custom_emojis:
+    created: "The emoji was created."
+    updated: "The emoji was updated."
+    deleted: "The emoji was deleted."
+    enabled: "The emoji was enabled."
+    disabled: "The emoji was disabled."
+    bulk_enabled: "The selected emojis were enabled."
+    bulk_disabled: "The selected emojis were disabled."
+    bulk_deleted: "The selected emojis were deleted."
+    invalid_action: "Invalid action."
+    no_selection: "Please select emojis"
+    copy_no_selection: "Please select emojis to copy"
+    discovery_started: "Started discovering emojis from the domains this server knows"
+    discovery_running: "Emoji discovery from the domains this server knows is already running"
+  relays:
+    url_required: "Please enter the inbox URL of the relay"
+    added: "The relay was added"
+    invalid_action: "Invalid action"
+    not_found: "Relay not found"
+    deletion_started: "Started removing the relay. It leaves the list after the records of the posts received from it are tidied up"
+    connection_started: "Started connecting to the relay"
+    already_processing: "This relay is already being processed"
+    disconnected: "Disconnected from the relay"
+    reset: "The relay state was reset"
   pages:
     home:
       title: "Home - letter"

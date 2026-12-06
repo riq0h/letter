@@ -4,15 +4,24 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* フォーカス時の角丸を削除 */
+/* フォーカス時の角丸を削除。マウスで押したときは枠を出さない */
 *:focus {
   outline: none !important;
   border-radius: 0 !important;
 }
 
+/* キーボードで移動したときは、いまの位置が分かるよう、角の無い細い枠を出す */
 *:focus-visible {
-  outline: none !important;
+  outline: 1px solid #6b7280 !important;
+  outline-offset: 2px !important;
   border-radius: 0 !important;
+}
+
+/* 文字を入れる欄は、枠の色でフォーカスを示す(.form-input:focus など)ので、枠を重ねない */
+input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="file"]):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none !important;
 }
 
 /* カスタム絵文字スタイル */

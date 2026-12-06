@@ -140,8 +140,19 @@
 <% end %>
   </div>
 
-  <!-- 絵文字一覧 -->
+  <!-- 絵文字一覧。一覧の中の操作(一括操作・コピー・有効化・削除)はこの枠の中だけを描き直すので、
+       操作の結果(成功・失敗のメッセージ)も枠の中に出す -->
   <%= turbo_frame_tag "emoji_results" do %>
+    <% if flash[:notice] %>
+      <div class="mb-6 p-4 bg-green-50 border border-green-200">
+        <p class="text-sm text-green-700 text-normal"><%= flash[:notice] %></p>
+      </div>
+    <% end %>
+    <% if flash[:alert] %>
+      <div class="mb-6 p-4 bg-red-50 border border-red-200">
+        <p class="text-sm text-red-700 text-normal"><%= flash[:alert] %></p>
+      </div>
+    <% end %>
     <%= render "emoji_results", custom_emojis: @custom_emojis %>
   <% end %>
   

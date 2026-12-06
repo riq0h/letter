@@ -8,7 +8,7 @@ class ApplicationController < ActionController::Base
   # 自由に付けられるので、それで確認を省いてはいけない。外部から届くPOST(inboxなど)を受ける
   # コントローラは、それぞれで確認を外している。/api/ は ActionController::API で、CSRFの確認が無い
   protect_from_forgery with: :exception
-  before_action :set_locale
+  around_action :switch_locale
   after_action :set_x_frame_options
 
   # 認証ヘルパーメソッドをビューでも使用可能にする
@@ -69,13 +69,27 @@ class ApplicationController < ActionController::Base
     session[:return_to] = request.fullpath if request.get? && !request.xhr?
   end
 
-  def set_locale
-    I18n.locale = extract_locale || I18n.default_locale
+  # 画面の言語。Accept-Language のうち、使える言語でいちばん好まれるもの(Mastodonの http_accept_language と同じ)。
+  # このリクエストの間だけ切り替え、同じスレッドで次に動くリクエストには残さない
+  def switch_locale(&)
+    I18n.with_locale(extract_locale || I18n.default_locale, &)
   end
 
   def extract_locale
-    parsed_locale = request.env['HTTP_ACCEPT_LANGUAGE']&.scan(/^[a-z]{2}/)&.first
-    I18n.available_locales.map(&:to_s).include?(parsed_locale) ? parsed_locale : nil
+    available = I18n.available_locales.map(&:to_s)
+    accepted_languages.find { |language| available.include?(language) }
+  end
+
+  # Accept-Language の言語(主タグを小文字にしたもの)を、q値の大きい順(同じなら書かれた順)に並べる。q=0 は除く
+  def accepted_languages
+    entries = request.env['HTTP_ACCEPT_LANGUAGE'].to_s.split(',').each_with_index.filter_map do |entry, index|
+      tag, *parameters = entry.split(';').map(&:strip)
+      quality = parameters.filter_map { |parameter| parameter[/\Aq=([0-9.]+)\z/i, 1] }.first&.to_f || 1.0
+      next if tag.blank? || quality <= 0
+
+      [tag.split('-').first.downcase, -quality, index]
+    end
+    entries.sort_by { |_, quality, index| [quality, index] }.map(&:first).uniq
   end
 
   def activitypub_content_type
