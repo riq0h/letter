@@ -10,34 +10,13 @@
 <!-- 無限スクロール対応タイムライン -->
 <div id="posts-container">
   <% @posts.each do |timeline_item| %>
-    <% if timeline_item[:type] == :post %>
-      <%= render 'shared/post_card', post: timeline_item[:item] %>
-    <% elsif timeline_item[:type] == :reblog %>
-      <%= render 'shared/reblog_card', reblog: timeline_item[:item] %>
-    <% end %>
+    <%= render 'shared/timeline_item', timeline_item: timeline_item %>
   <% end %>
   
   <% if @more_posts_available %>
     <%= turbo_frame_tag "load_more_#{@older_max_id}", src: root_path(max_id: @older_max_id), loading: :lazy do %>
-      <div class="text-center py-8">
-        <div class="inline-block w-8 h-3">
-          <svg viewBox="0 0 32 12" class="w-full h-full">
-            <path d="M0,6 L6,6 L8,2 L10,10 L12,4 L14,8 L16,6 L32,6" 
-                  stroke="#6B7280" stroke-width="1" fill="none">
-              <animate attributeName="stroke-dasharray" 
-                       values="0,80;40,40;0,80" 
-                       dur="1.5s" 
-                       repeatCount="indefinite"/>
-              <animate attributeName="stroke-dashoffset" 
-                       values="0;-80" 
-                       dur="1.5s" 
-                       repeatCount="indefinite"/>
-            </path>
-          </svg>
-        </div>
-        <p class="mt-2 text-gray-600">通信中</p>
-      </div>
+      <%= render 'shared/loading_indicator' %>
     <% end %>
   <% end %>
-</div>
+</main>
 

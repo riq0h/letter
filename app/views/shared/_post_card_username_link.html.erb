@@ -1,18 +1,10 @@
 <%
-  # ユーザ名リンク部分
+  # ユーザ名リンク部分。他サーバのアカウントは、相手のサーバのページを開く(このサーバのページは自分のアカウントだけ)
   # パラメータ: actor
 %>
 
-<% if actor.local? %>
-  <%= link_to profile_path(actor.username), 
-              class: "post-card-username-link",
-              data: { turbo_frame: "_top" } do %>
-    <%= display_name_for_frontend(actor.display_name.presence || actor.username, domain: actor.domain).html_safe %>
-  <% end %>
-<% else %>
-  <%= link_to safe_external_url(actor.ap_id),
-              class: "post-card-username-link",
-              data: { turbo_frame: "_top" } do %>
-    <%= display_name_for_frontend(actor.display_name.presence || actor.username, domain: actor.domain).html_safe %>
-  <% end %>
+<%= link_to quoted_actor_url(actor),
+            class: "post-card-username-link",
+            data: { turbo_frame: "_top" } do %>
+  <%= display_name_for_frontend(actor.display_name.presence || actor.username, domain: actor.domain).html_safe %>
 <% end %>

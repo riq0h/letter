@@ -1,0 +1,16 @@
+<%
+  # タイムラインの1件(投稿・固定投稿・ブースト)を、共通の投稿カードで出す
+  # パラメータ: timeline_item ({ type:, item: })
+%>
+<% case timeline_item[:type] %>
+<% when :post %>
+  <%= render 'shared/unified_post_card', post: timeline_item[:item], border_style: 'normal' %>
+<% when :pinned_post %>
+  <%= render 'shared/unified_post_card', post: timeline_item[:item], pinned: true, border_style: 'pinned' %>
+<% when :reblog %>
+  <%= render 'shared/unified_post_card',
+             post: timeline_item[:item].object,
+             actor: timeline_item[:item].object.actor,
+             border_style: 'double',
+             reblog: true %>
+<% end %>

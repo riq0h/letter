@@ -1,22 +1,12 @@
 <%
-  # 時刻リンク部分
-  # パラメータ: actor, post, published_at
+  # 時刻リンク部分。他サーバの投稿は、相手のサーバのページを開く(このサーバのページは自分の投稿だけ)
+  # パラメータ: post, published_at
 %>
 
-<% if actor.local? %>
-  <%= link_to post_html_path(actor.username, post.id), 
-              class: "post-card-time-link",
-              data: { turbo_frame: "_top" } do %>
-    <time datetime="<%= published_at.iso8601 %>" title="<%= l(published_at, format: :long) %>">
-      <%= l(published_at, format: :long) %>
-    </time>
-  <% end %>
-<% else %>
-  <%= link_to safe_external_url(post.ap_id),
-              class: "post-card-time-link",
-              data: { turbo_frame: "_top" } do %>
-    <time datetime="<%= published_at.iso8601 %>" title="<%= l(published_at, format: :long) %>">
-      <%= l(published_at, format: :long) %>
-    </time>
-  <% end %>
+<%= link_to quoted_post_url(post),
+            class: "post-card-time-link",
+            data: { turbo_frame: "_top" } do %>
+  <time datetime="<%= published_at.iso8601 %>" title="<%= l(published_at, format: :long) %>">
+    <%= l(published_at, format: :long) %>
+  </time>
 <% end %>

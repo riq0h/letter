@@ -16,17 +16,7 @@
 
 <%= turbo_frame_tag frame_id do %>
   <% posts.each do |timeline_item| %>
-    <% if timeline_item[:type] == :post %>
-      <%= render 'shared/unified_post_card',
-                 post: timeline_item[:item],
-                 border_style: 'normal' %>
-    <% elsif timeline_item[:type] == :reblog %>
-      <%= render 'shared/unified_post_card',
-                 post: timeline_item[:item].object,
-                 actor: timeline_item[:item].object.actor,
-                 border_style: 'double',
-                 reblog: true %>
-    <% end %>
+    <%= render 'shared/timeline_item', timeline_item: timeline_item %>
   <% end %>
 
   <% if more_posts_available && load_more_url.present? %>
