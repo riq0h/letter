@@ -34,6 +34,7 @@ class WebPushDelivery
 
     from_actor = options[:from_actor]
     job_options = options.except(:from_actor)
+    icon_resolved = job_options.key?(:icon) || from_actor.nil?
 
     actor.web_push_subscriptions.active.includes(:access_token).find_each do |subscription|
       # 期限切れチェック
@@ -53,6 +54,12 @@ class WebPushDelivery
 
       # 通知を受け取る相手の制限(全員/フォロー中/フォロワー/なし)
       next if from_actor && !subscription.should_receive_notification_from?(from_actor, actor, notification_type)
+
+      # アイコンは、送る購読が1つでもあると分かってから一度だけ求める(相手のサーバへの確認を伴うことがある)
+      unless icon_resolved
+        job_options = job_options.merge(icon: notification_icon(from_actor))
+        icon_resolved = true
+      end
 
       SendWebPushNotificationJob.perform_later(subscription.id, notification_type, title, body, job_options)
     end
@@ -180,11 +187,11 @@ class WebPushDelivery
     private
 
     # 通知オプションの構築。from_actorは通知を起こした相手で、アイコンと受け取る相手の制限に使う
+    # (アイコンは deliver_to_actor が、実際に送るときに求める)
     def build_notification_options(notification_id, url_path, from_actor)
       {
         notification_id: notification_id,
         url: build_notification_url(url_path),
-        icon: notification_icon(from_actor),
         from_actor: from_actor
       }
     end

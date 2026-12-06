@@ -166,8 +166,7 @@ RSpec.describe WebPushDelivery do
           '',
           hash_including(
             notification_id: nil,
-            url: "#{Rails.application.config.activitypub.base_url}/@#{remote_actor.username}",
-            icon: remote_actor.avatar_url
+            url: "#{Rails.application.config.activitypub.base_url}/@#{remote_actor.username}"
           )
         )
 
@@ -191,7 +190,6 @@ RSpec.describe WebPushDelivery do
           {
             notification_id: 123,
             url: local_status.ap_id,
-            icon: local_status.actor.avatar_url,
             from_actor: local_status.actor
           }
         )
@@ -214,8 +212,7 @@ RSpec.describe WebPushDelivery do
           String,
           'Test content',
           hash_including(
-            url: local_status.ap_id,
-            icon: remote_actor.avatar_url
+            url: local_status.ap_id
           )
         )
 
@@ -240,8 +237,7 @@ RSpec.describe WebPushDelivery do
           String,
           'Test content',
           hash_including(
-            url: local_status.ap_id,
-            icon: remote_actor.avatar_url
+            url: local_status.ap_id
           )
         )
 
@@ -267,8 +263,7 @@ RSpec.describe WebPushDelivery do
           '',
           hash_including(
             notification_id: 101,
-            url: "#{Rails.application.config.activitypub.base_url}/@#{remote_actor.username}",
-            icon: remote_actor.avatar_url
+            url: "#{Rails.application.config.activitypub.base_url}/@#{remote_actor.username}"
           )
         )
 
@@ -286,7 +281,6 @@ RSpec.describe WebPushDelivery do
           {
             notification_id: 202,
             url: local_status.ap_id,
-            icon: local_status.actor.avatar_url,
             from_actor: local_status.actor
           }
         )
@@ -305,7 +299,6 @@ RSpec.describe WebPushDelivery do
           {
             notification_id: 303,
             url: local_status.ap_id,
-            icon: local_status.actor.avatar_url,
             from_actor: local_status.actor
           }
         )
@@ -324,7 +317,6 @@ RSpec.describe WebPushDelivery do
           {
             notification_id: 404,
             url: local_status.ap_id,
-            icon: local_status.actor.avatar_url,
             from_actor: local_status.actor
           }
         )
@@ -400,7 +392,6 @@ RSpec.describe WebPushDelivery do
       expect(result).to eq({
                              notification_id: 123,
                              url: "#{Rails.application.config.activitypub.base_url}/@user",
-                             icon: remote_actor.avatar_url,
                              from_actor: remote_actor
                            })
     end
@@ -411,7 +402,6 @@ RSpec.describe WebPushDelivery do
       expect(result).to eq({
                              notification_id: 123,
                              url: 'https://example.com/status',
-                             icon: remote_actor.avatar_url,
                              from_actor: remote_actor
                            })
     end

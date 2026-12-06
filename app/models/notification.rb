@@ -73,8 +73,10 @@ class Notification < ApplicationRecord
   validates :activity_id, presence: true
 
   # コールバック
-  after_commit :send_push_notification, on: :create
+  # 定義した順に実行される。プッシュ通知はアイコンを決めるために相手のサーバへの確認を待つことがあるので、
+  # ストリーミングへの配信を先にする
   after_commit :publish_to_streaming, on: :create
+  after_commit :send_push_notification, on: :create
 
   # スコープ
   scope :unread, -> { where(read: false) }
