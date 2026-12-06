@@ -62,7 +62,7 @@
                           class: "btn-secondary btn-sm h-10" %>
                     <% end %>
                   <% end %>
-                  <%= form_with url: config_relay_path(relay), method: :delete, local: true, class: "inline", data: { confirm: "本当に削除しますか？" } do |f| %>
+                  <%= form_with url: config_relay_path(relay), method: :delete, local: true, class: "inline", data: { turbo_confirm: "本当に削除しますか？" } do |f| %>
                     <%= f.submit "削除", 
                         class: "btn-secondary btn-sm h-10" %>
                   <% end %>

@@ -28,7 +28,7 @@ module Api
       end
 
       def normalized_domain_param
-        params[:domain]&.strip&.downcase
+        DomainBlock.normalize_domain_name(params[:domain])
       end
 
       def create_domain_block(domain)
@@ -44,18 +44,13 @@ module Api
       end
 
       # DELETE /api/v1/domain_blocks
+      # ブロックしていないドメインでも、空の応答を返す(Mastodonの Api::V1::DomainBlocksController#destroy と同じ)
       def destroy
         domain = normalized_domain_param
         return render_validation_failed('Domain parameter is required') if domain.blank?
 
-        domain_block = current_user.domain_blocks.find_by(domain: domain)
-
-        if domain_block
-          domain_block.destroy
-          render json: {}
-        else
-          render_not_found('Domain')
-        end
+        current_user.domain_blocks.find_by(domain: domain)&.destroy
+        render json: {}
       end
     end
   end

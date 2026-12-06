@@ -9,10 +9,11 @@ module Api
       include MediaAttachmentCreation
 
       before_action -> { doorkeeper_authorize! :write, :'write:media' }
+      before_action :require_user!
 
       # GET /api/v1/media/:id
       def show
-        media_attachment = current_user.media_attachments.find(params[:id])
+        media_attachment = unattached_media_attachments.find(params[:id])
         render json: serialized_media_attachment(media_attachment)
       rescue ActiveRecord::RecordNotFound
         render_not_found('Media')
@@ -38,8 +39,9 @@ module Api
       end
 
       # PUT /api/v1/media/:id
+      # 投稿に付いた添付の代替テキストは、投稿の編集(media_attributes)で変える。そちらは相手のサーバへUpdateが届く
       def update
-        media_attachment = current_user.media_attachments.find(params[:id])
+        media_attachment = unattached_media_attachments.find(params[:id])
 
         if media_attachment.update(media_update_params)
           render json: serialized_media_attachment(media_attachment)
@@ -61,6 +63,12 @@ module Api
       end
 
       private
+
+      # 表示と変更の対象は、まだ投稿に付いていない添付だけ
+      # (Mastodonの Api::V1::MediaController#set_media_attachment と同じ)
+      def unattached_media_attachments
+        current_user.media_attachments.where(object_id: nil)
+      end
 
       # 変えられるのは、代替テキストと注目点。Mastodonの thumbnail(サムネイルの差し替え)には対応していない
       def media_update_params

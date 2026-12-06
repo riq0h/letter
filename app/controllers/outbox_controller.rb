@@ -63,11 +63,14 @@ class OutboxController < ApplicationController
             .where(objects: { visibility: %w[public unlisted] })
   end
 
+  # 新しい順の1ページ。min_id のときは、min_id のすぐ新しい側の PAGE_SIZE 件を取ってから新しい順に並べる
+  # (Mastodonの paginate_by_min_id と同じ)
   def fetch_paginated_activities
     query = outbox_base_query.includes(:object, :actor)
     query = query.where(Activity.arel_table[:id].lt(params[:max_id])) if params[:max_id].present?
-    query = query.where(Activity.arel_table[:id].gt(params[:min_id])) if params[:min_id].present?
-    query.order(id: :desc).limit(PAGE_SIZE)
+    return query.order(id: :desc).limit(PAGE_SIZE).to_a if params[:min_id].blank?
+
+    query.where(Activity.arel_table[:id].gt(params[:min_id])).order(id: :asc).limit(PAGE_SIZE).to_a.reverse
   end
 
   def build_collection_page(activities)
@@ -79,8 +82,10 @@ class OutboxController < ApplicationController
       'orderedItems' => activities.map { |activity| build_activity_data(activity) }
     }
 
+    # 項目の無いページには、前後のページを付けない
     page['next'] = "#{@actor.outbox_url}?page=true&max_id=#{activities.last.id}" if activities.size == PAGE_SIZE
-    page['prev'] = "#{@actor.outbox_url}?page=true&min_id=#{activities.first.id}" if params[:max_id].present? || params[:min_id].present?
+    paged = params[:max_id].present? || params[:min_id].present?
+    page['prev'] = "#{@actor.outbox_url}?page=true&min_id=#{activities.first.id}" if paged && activities.any?
 
     page
   end

@@ -4,7 +4,8 @@ class DomainBlock < ApplicationRecord
   belongs_to :actor
 
   validates :domain, presence: true, uniqueness: { scope: :actor_id }
-  validates :domain, format: { with: /\A[a-z0-9.-]+\.[a-z]{2,}\z/i }
+  # 最上位のラベルは、英字か、Punycodeにした国際化ドメイン名(xn--)
+  validates :domain, format: { with: /\A[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)\z/i }
   validate :cannot_block_local_domain
 
   before_validation :normalize_domain
@@ -14,10 +15,21 @@ class DomainBlock < ApplicationRecord
 
   scope :for_domain, ->(domain) { where(domain: domain) }
 
+  # 前後の空白を除いて小文字にし、国際化ドメイン名はPunycode(xn--)にする(MastodonのDomainNormalizableと同じ)。
+  # アカウントのドメインはURLのホストから取るのでPunycodeで記録されていて、それと同じ形でないと一致しない
+  def self.normalize_domain_name(domain)
+    name = domain.to_s.strip.downcase
+    return name if name.empty? || name.ascii_only?
+
+    Addressable::IDNA.to_ascii(name)
+  rescue StandardError
+    name
+  end
+
   private
 
   def normalize_domain
-    self.domain = domain.strip.downcase if domain.present?
+    self.domain = self.class.normalize_domain_name(domain) if domain.present?
   end
 
   def cannot_block_local_domain

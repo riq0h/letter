@@ -29,9 +29,9 @@ module Api
           default_sensitive: prefs['posting:default:sensitive'] || false,
           default_language: prefs['posting:default:language'] || Rails.application.config.activitypub.default_locale,
           expand_spoilers: prefs['reading:expand:spoilers'] || false,
-          use_blurhash: prefs['web:use_blurhash'] || true,
+          use_blurhash: preference(prefs, 'web:use_blurhash', true),
           use_pending_items: prefs['web:use_pending_items'] || false,
-          trends: prefs['web:trends'] || true,
+          trends: preference(prefs, 'web:trends', true),
           crop_images: false,
           disable_swiping: false,
           always_send_emails: false,
@@ -41,13 +41,19 @@ module Api
           reduce_motion: false,
           system_font_ui: false,
           advanced_layout: prefs['web:advanced_layout'] || false,
-          auto_play_gif: prefs['reading:autoplay:gifs'] || true,
+          auto_play_gif: preference(prefs, 'reading:autoplay:gifs', true),
           auto_play: 'default',
           display_media: prefs['reading:expand:media'] || 'default',
           show_application: true,
           theme: 'default',
           aggregate_reblogs: true
         }
+      end
+
+      # 設定が無い(nil)ときだけ既定値にする。false に設定された値はそのまま返す
+      def preference(prefs, key, default)
+        value = prefs[key]
+        value.nil? ? default : value
       end
     end
   end

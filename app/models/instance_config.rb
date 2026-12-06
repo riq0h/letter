@@ -83,19 +83,20 @@ class InstanceConfig < ApplicationRecord
     end || DEFAULTS[key.to_s]
   end
 
-  # 設定値を設定するクラスメソッド
+  # 設定値を設定するクラスメソッド。空の値は、記録を消して既定値に戻す
   def self.set(key, value)
     return false unless ALLOWED_KEYS.include?(key.to_s)
 
-    config = find_or_initialize_by(config_key: key.to_s)
-    config.value = value.to_s
-
-    if config.save
-      Rails.cache.delete("instance_config:#{key}")
-      true
-    else
-      false
-    end
+    saved = if value.to_s.strip.empty?
+              where(config_key: key.to_s).destroy_all
+              true
+            else
+              config = find_or_initialize_by(config_key: key.to_s)
+              config.value = value.to_s
+              config.save
+            end
+    Rails.cache.delete("instance_config:#{key}") if saved
+    saved
   end
 
   # 全設定をハッシュで取得
@@ -105,21 +106,22 @@ class InstanceConfig < ApplicationRecord
     end
   end
 
-  # 複数設定を一括更新
+  # 複数設定を一括更新。保存できない値が1つでもあれば、どれも変えずに false を返す
   def self.bulk_update(config_hash)
+    saved = true
     transaction do
       config_hash.each do |key, value|
         next unless ALLOWED_KEYS.include?(key.to_s)
+        next if set(key, value)
 
-        set(key, value)
+        saved = false
+        raise ActiveRecord::Rollback
       end
     end
 
     # キャッシュクリア
     clear_all_cache
-    true
-  rescue ActiveRecord::RecordInvalid
-    false
+    saved
   end
 
   # キャッシュクリア

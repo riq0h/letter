@@ -209,10 +209,15 @@ class CustomEmoji < ApplicationRecord
 
   # 他サーバの絵文字は一覧に載らないので、受信のたびに一覧のキャッシュを作り直さない
   def update_cache
-    Rails.cache.delete(API_CACHE_KEY) if local?
+    self.class.clear_list_cache if local?
   end
 
   class << self
+    # APIの絵文字の一覧(/api/v1/custom_emojis)のキャッシュを消す
+    def clear_list_cache
+      Rails.cache.delete(API_CACHE_KEY)
+    end
+
     # 他サーバの絵文字の画像として受け付けるURL: ホストのあるhttp(s)のURL(Mastodonと同じ)。
     # UNSAFE_URL_CHARACTERS を含むものは受け付けない
     def valid_remote_image_url?(url)

@@ -4,10 +4,13 @@ class Conversation < ApplicationRecord
   # === アソシエーション ===
   has_many :conversation_participants, dependent: :destroy
   has_many :participants, through: :conversation_participants, source: :actor
+  # 会話を消しても、メッセージ(投稿)は残す。投稿からの参照だけを外す
+  has_many :statuses, class_name: 'ActivityPubObject', dependent: :nullify, inverse_of: :conversation
   belongs_to :last_status, class_name: 'ActivityPubObject', optional: true
 
-  # 新しいメッセージが加わったら、参加しているこちらの人に配る(Streaming::Hub)
-  after_commit :publish_to_streaming, on: :update, if: :saved_change_to_last_status_id?
+  # 新しいメッセージが加わったら、参加しているこちらの人に配る(Streaming::Hub)。
+  # 会話を作ったトランザクションの中で最初のメッセージを付けたときは、作成として確定するので、作成のときにも配る
+  after_commit :publish_to_streaming, on: %i[create update], if: :saved_change_to_last_status_id?
 
   # === バリデーション ===
   validates :unread, inclusion: { in: [true, false] }

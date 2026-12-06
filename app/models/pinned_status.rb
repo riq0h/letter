@@ -7,7 +7,8 @@ class PinnedStatus < ApplicationRecord
   validates :actor_id, uniqueness: { scope: :object_id }
   validates :position, presence: true, numericality: { greater_than_or_equal_to: 0 }
 
-  scope :ordered, -> { order(position: :desc) }
+  # 後から固定したものほど前(Mastodonの pinned_statuses と同じ)。position が同じ記録は、作成の新しい順
+  scope :ordered, -> { order(position: :desc, created_at: :desc, id: :desc) }
 
   before_create :set_position
   after_create :send_add_activity, if: -> { actor.local? }
@@ -19,10 +20,16 @@ class PinnedStatus < ApplicationRecord
     (actor.pinned_statuses.maximum(:position) || -1) + 1
   end
 
+  def position=(value)
+    @position_assigned = true
+    super
+  end
+
   private
 
+  # position を指定せずに作ったときは、いちばん前に置く。列の既定値(0)は、指定とはみなさない
   def set_position
-    return if position.present?
+    return if @position_assigned
 
     self.position = self.class.next_position_for(actor)
   end

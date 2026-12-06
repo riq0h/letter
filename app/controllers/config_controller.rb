@@ -94,21 +94,21 @@ class ConfigController < ApplicationController
   def destroy_custom_emoji
     @custom_emoji = CustomEmoji.find(params[:id])
     @custom_emoji.destroy
-    redirect_to config_custom_emojis_path, notice: t('custom_emojis.deleted')
+    redirect_to config_custom_emojis_path(emoji_list_params), notice: t('custom_emojis.deleted')
   end
 
   # PATCH /config/custom_emojis/:id/enable
   def enable_custom_emoji
     @custom_emoji = CustomEmoji.find(params[:id])
     @custom_emoji.update(disabled: false)
-    redirect_to config_custom_emojis_path, notice: t('custom_emojis.enabled')
+    redirect_to config_custom_emojis_path(emoji_list_params), notice: t('custom_emojis.enabled')
   end
 
   # PATCH /config/custom_emojis/:id/disable
   def disable_custom_emoji
     @custom_emoji = CustomEmoji.find(params[:id])
     @custom_emoji.update(disabled: true)
-    redirect_to config_custom_emojis_path, notice: t('custom_emojis.disabled')
+    redirect_to config_custom_emojis_path(emoji_list_params), notice: t('custom_emojis.disabled')
   end
 
   # POST /config/custom_emojis/bulk_action
@@ -117,12 +117,12 @@ class ConfigController < ApplicationController
     action_type = params[:action_type]
 
     if emoji_ids.blank?
-      redirect_to config_custom_emojis_path(tab: params[:tab]), alert: t('custom_emojis.no_selection')
+      redirect_to config_custom_emojis_path(emoji_list_params), alert: t('custom_emojis.no_selection')
       return
     end
 
     result = process_bulk_emoji_action(action_type, emoji_ids, detailed_messages: true, detailed_copy_messages: true)
-    redirect_to config_custom_emojis_path(tab: params[:tab]), result
+    redirect_to config_custom_emojis_path(emoji_list_params), result
   end
 
   # POST /config/custom_emojis/copy_remote
@@ -232,7 +232,6 @@ class ConfigController < ApplicationController
     return false if params.nil?
 
     save_config(params)
-    true
   rescue StandardError => e
     Rails.logger.error "Config update failed: #{e.message}"
     false

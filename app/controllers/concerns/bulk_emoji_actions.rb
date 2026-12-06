@@ -5,7 +5,14 @@ module BulkEmojiActions
 
   private
 
+  # まとめての有効化・無効化・削除はコールバックを通らないので、終わったら絵文字の一覧のキャッシュを消す
   def process_bulk_emoji_action(action_type, emoji_ids, options = {})
+    perform_bulk_emoji_action(action_type, emoji_ids, options)
+  ensure
+    CustomEmoji.clear_list_cache
+  end
+
+  def perform_bulk_emoji_action(action_type, emoji_ids, options)
     case action_type
     when 'enable'
       CustomEmoji.where(id: emoji_ids).update_all(disabled: false)

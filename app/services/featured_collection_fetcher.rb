@@ -118,14 +118,19 @@ class FeaturedCollectionFetcher
     data if data.is_a?(Hash)
   end
 
+  # コレクションの並び(先頭が最も前)を position に写す。表示は position の大きい順なので、先頭ほど大きくする
   def replace_pins(actor, objects)
     actor.pinned_statuses.where.not(object_id: objects.map(&:id)).delete_all
 
-    pinned_object_ids = actor.pinned_statuses.pluck(:object_id)
-    objects.each do |object|
-      next if pinned_object_ids.include?(object.id)
-
-      PinnedStatus.create!(actor: actor, object: object, position: PinnedStatus.next_position_for(actor))
+    pins = actor.pinned_statuses.index_by(&:object_id)
+    objects.each_with_index do |object, index|
+      position = objects.size - 1 - index
+      pin = pins[object.id]
+      if pin
+        pin.update_column(:position, position) unless pin.position == position
+      else
+        PinnedStatus.create!(actor: actor, object: object, position: position)
+      end
     rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
       # 同じアカウントを同時に取り直し、先に記録が作られていた
       nil

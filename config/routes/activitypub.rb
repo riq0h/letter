@@ -7,7 +7,6 @@ Rails.application.routes.draw do
 
   # ActivityPub Outbox
   get '/users/:username/outbox', to: 'outbox#show', as: :user_outbox
-  post '/users/:username/outbox', to: 'outbox#create'
 
   # ActivityPubアクタープロフィール
   get '/users/:username', to: 'actors#show', as: :user_actor

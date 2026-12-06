@@ -52,11 +52,10 @@ class ProfilesController < ApplicationController
       return
     end
 
-    # 凍結されたアカウントのチェック
+    # 凍結されたアカウントのプロフィールは出さない(Mastodonの AccountOwnedConcern#check_account_suspension と同じ403)
     return unless @actor.suspended?
 
-    render 'errors/suspended', status: :forbidden
-    nil
+    render 'errors/not_found', status: :forbidden, formats: [:html]
   end
 
   def load_user_posts
@@ -71,7 +70,9 @@ class ProfilesController < ApplicationController
       reblogs = reblogs.where(created_at: ...reference_time)
     end
 
-    timeline_items = build_user_timeline_items(posts.limit(PAGE_SIZE), reblogs.limit(PAGE_SIZE), load_pinned_posts)
+    # 固定した投稿を先頭に出すのは最初のページだけ。続きのページでは読まない
+    pinned_posts = reference_time ? [] : load_pinned_posts
+    timeline_items = build_user_timeline_items(posts.limit(PAGE_SIZE), reblogs.limit(PAGE_SIZE), pinned_posts)
     apply_user_timeline_sorting_and_pagination(timeline_items)
   end
 
