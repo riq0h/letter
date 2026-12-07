@@ -73,6 +73,21 @@ RSpec.describe AccountSearchService do
       expect(handles('rin_')).to eq(['rin_k@remote.example'])
     end
 
+    it 'ignores NUL characters in the word' do
+      remote('alice', 'remote.example')
+
+      expect(handles("ali\u0000ce")).to eq(['alice@remote.example'])
+    end
+
+    it 'still finds accounts by the beginning of the name when the search table is missing' do
+      remote('alice', 'remote.example')
+      remote('malice', 'remote.example')
+      viewer
+      ActiveRecord::Base.connection.execute('DROP TABLE actor_search')
+
+      expect(handles('ali')).to eq(['alice@remote.example'])
+    end
+
     it 'leaves out suspended accounts' do
       remote('alice', 'remote.example', suspended: true)
 
@@ -98,11 +113,11 @@ RSpec.describe AccountSearchService do
       expect(handles('ali')).to eq(['ali@b.example', 'alicia@a.example'])
     end
 
-    it 'matches the middle of a name only among followed accounts and followers' do
-      follow(remote('maria', 'a.example', display_name: 'Santa Maria'))
-      remote('daria', 'b.example', display_name: 'Aria Fan')
+    it 'puts followed accounts before the others when matching the middle of a name' do
+      remote('daria', 'a.example', display_name: 'Someone')
+      follow(remote('maria', 'b.example', display_name: 'Santa Maria'))
 
-      expect(handles('ria')).to eq(['maria@a.example'])
+      expect(handles('ari')).to eq(['maria@b.example', 'daria@a.example'])
     end
   end
 

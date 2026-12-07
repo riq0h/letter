@@ -4,9 +4,9 @@
 # MastodonのAccountSearchServiceと同じく、
 # - 先頭の @ は外す
 # - user@domain の形がそろっていれば、そのアカウントを先頭に置く(resolve のときは、未知なら取りに行く)
-# - それ以外は前方一致で探し、フォロー中の相手を上に並べる
-# 全件の走査を避けるため、全アカウントからは索引の効く前方一致(ユーザ名・表示名・ドメイン)だけで探し、
-# 途中の一致(部分一致)は、フォロー中とフォロワーに限って探す
+# - それ以外は名前で探し、フォロー中の相手と、一致・前方一致を上に並べる
+# Mastodonは前方一致だけで探すが、日本語の表示名には語の区切りが無いので、ユーザ名・表示名の途中の一致でも探す。
+# 全アカウントの途中の一致は、凍結されていないアカウントのユーザ名と表示名だけを持つ全文検索表(actor_search)で探す
 class AccountSearchService
   DEFAULT_LIMIT = 40
   MAX_LIMIT = 160
@@ -17,13 +17,29 @@ class AccountSearchService
   # 前方一致の範囲の上端に付ける、UTF-8で最も大きい文字
   RANGE_END = "\u{10FFFF}"
 
+  # trigramの索引に載る語の最短の長さ(これより短い語は MATCH で1件も一致しない)
+  TRIGRAM_MIN_LENGTH = 3
+
   CONTAINING_ORDER = <<~SQL.squish
     CASE WHEN lower(actors.username) = :exact THEN 0
          WHEN actors.username LIKE :prefix ESCAPE '\\' THEN 1
          WHEN actors.display_name LIKE :prefix ESCAPE '\\' THEN 2
          ELSE 3 END, length(actors.username), actors.id
   SQL
-  private_constant :CONTAINING_ORDER
+
+  # actor_search から、CONTAINING_ORDER と同じ順で上位のアカウントのidを取り出す。%s には一致の条件が入る
+  SUBSTRING_SQL = <<~SQL.squish
+    SELECT rowid FROM actor_search
+    WHERE %s
+    ORDER BY CASE WHEN lower(username) = :exact THEN 0
+                  WHEN username LIKE :prefix ESCAPE '\\' THEN 1
+                  WHEN display_name LIKE :prefix ESCAPE '\\' THEN 2
+                  ELSE 3 END, length(username), rowid
+    LIMIT :limit
+  SQL
+  SUBSTRING_MATCH = 'actor_search MATCH :phrase'
+  SUBSTRING_LIKE = "(username LIKE :contains ESCAPE '\\' OR display_name LIKE :contains ESCAPE '\\')"
+  private_constant :CONTAINING_ORDER, :SUBSTRING_SQL, :SUBSTRING_MATCH, :SUBSTRING_LIKE
 
   # 負数は絶対値にする(Mastodonのlimit_paramと同じ)。省略と0は既定の件数にし、上限に収める
   def self.clamp_limit(value, default: DEFAULT_LIMIT, max: MAX_LIMIT)
@@ -37,7 +53,7 @@ class AccountSearchService
   end
 
   def call(query, limit: DEFAULT_LIMIT, offset: 0, resolve: false, following: false)
-    @query = query.to_s.strip.delete_prefix('@')
+    @query = query.to_s.delete("\u0000").strip.delete_prefix('@')
     @folded = @query.downcase(:ascii)
     @offset = [offset.to_i, 0].max
     @fetch_size = limit.to_i + @offset
@@ -88,7 +104,7 @@ class AccountSearchService
     elsif @following
       take(containing(@viewer.following))
     else
-      related_candidates + prefix_candidates
+      related_candidates + prefix_candidates + substring_candidates
     end
   end
 
@@ -115,13 +131,28 @@ class AccountSearchService
     take(containing(@viewer.following)) + take(containing(@viewer.followers))
   end
 
-  # 全アカウントからは、索引の効く前方一致だけで探す
+  # 全アカウントから、索引の効く前方一致(ユーザ名・表示名・ドメイン)で探す
   def prefix_candidates
     take(searchable(Actor.where('lower(username) >= ? AND lower(username) < ?', @folded, @folded + RANGE_END))
            .order(Arel.sql('lower(username)'))) +
       take(searchable(Actor.where('lower(display_name) >= ? AND lower(display_name) < ?', @folded, @folded + RANGE_END))
              .order(Arel.sql('lower(display_name)'))) +
       take(searchable(Actor.where(domain: prefix_range(@folded))).order(:domain))
+  end
+
+  # 全アカウントから、ユーザ名・表示名の途中の一致で探す。
+  # 3文字以上は trigram の索引で探す。3文字未満は索引に載らないので、検索表のユーザ名と表示名だけを
+  # 順に読んで部分一致で探す(actors の大きな行は読まない)。どちらも上位の fetch_size 件だけを取り出す
+  def substring_candidates
+    pattern = ActiveRecord::Base.sanitize_sql_like(@query)
+    binds = { exact: @folded, prefix: "#{pattern}%", contains: "%#{pattern}%", limit: @fetch_size,
+              phrase: "\"#{@query.gsub('"', '""')}\"" }
+    condition = @query.length >= TRIGRAM_MIN_LENGTH ? SUBSTRING_MATCH : SUBSTRING_LIKE
+    ids = Actor.connection.select_values(Actor.sanitize_sql_array([format(SUBSTRING_SQL, condition), binds]))
+    searchable(Actor.where(id: ids)).to_a
+  rescue ActiveRecord::StatementInvalid => e
+    Rails.logger.warn "Account substring search failed: #{e.message}"
+    []
   end
 
   # 件数で切っても前方一致の相手が残るように、ranked と同じ順(ユーザ名の一致、ユーザ名の前方一致、
