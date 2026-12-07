@@ -7,3 +7,8 @@
 # variant_processor は縮小版(variant)を作るときの処理系で、いまは縮小版を作っていない
 Rails.application.config.active_storage.variant_processor = :vips
 Rails.application.config.active_storage.analyzers = []
+
+# purge は、ストレージのオブジェクトを消せたときだけ行を消す(lib/storage_first_purge.rb)
+Rails.application.config.to_prepare do
+  ActiveStorage::Blob.prepend(StorageFirstPurge::Blob)
+end

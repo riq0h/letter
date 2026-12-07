@@ -107,13 +107,18 @@ RSpec.describe CacheCleanupJob do
       expect(ActiveStorage::Blob.exists?(blob.id)).to be false
     end
 
-    it 'does not touch other prefixes such as emoji/ or avatar/' do
-      blob = blob_with_key('emoji/keep-me')
-      blob.update_column(:created_at, 8.days.ago)
+    %w[avatar header emoji thumb].each do |folder|
+      it "purges an old orphaned #{folder}/ blob and keeps an attached one" do
+        orphan = blob_with_key("#{folder}/orphan-old")
+        attached = blob_with_key("#{folder}/in-use")
+        create(:actor, local: true).header.attach(attached)
+        ActiveStorage::Blob.where(id: [orphan.id, attached.id]).update_all(created_at: 8.days.ago)
 
-      described_class.new.send(:cleanup_orphaned_blobs)
+        described_class.new.send(:cleanup_orphaned_blobs)
 
-      expect(ActiveStorage::Blob.exists?(blob.id)).to be true
+        expect(ActiveStorage::Blob.exists?(orphan.id)).to be false
+        expect(ActiveStorage::Blob.exists?(attached.id)).to be true
+      end
     end
 
     it 'purges an old orphaned blob whose key has no folder (an upload that was never attached)' do
