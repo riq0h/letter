@@ -50,36 +50,6 @@ class Activity < ApplicationRecord
     nil
   end
 
-  # === タイプ判定メソッド ===
-
-  def create?
-    activity_type == 'Create'
-  end
-
-  def follow?
-    activity_type == 'Follow'
-  end
-
-  def accept?
-    activity_type == 'Accept'
-  end
-
-  def like?
-    activity_type == 'Like'
-  end
-
-  def announce?
-    activity_type == 'Announce'
-  end
-
-  def delete?
-    activity_type == 'Delete'
-  end
-
-  def undo?
-    activity_type == 'Undo'
-  end
-
   private
 
   def set_defaults

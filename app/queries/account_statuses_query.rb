@@ -63,16 +63,6 @@ class AccountStatusesQuery
     self
   end
 
-  def ordered
-    @relation = @relation.order(id: :desc)
-    self
-  end
-
-  def limit(count)
-    @relation = @relation.limit(count)
-    self
-  end
-
   private
 
   attr_reader :account, :current_user

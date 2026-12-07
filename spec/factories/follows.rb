@@ -17,10 +17,5 @@ FactoryBot.define do
       sequence(:ap_id) { |n| "https://remote.example.com/follows/#{n}" }
       sequence(:follow_activity_ap_id) { |n| "https://remote.example.com/activities/follow_#{n}" }
     end
-
-    trait :local do
-      association :actor, factory: :actor
-      association :target_actor, factory: :actor
-    end
   end
 end

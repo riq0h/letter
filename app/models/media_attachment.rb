@@ -123,10 +123,6 @@ class MediaAttachment < ApplicationRecord
     media_type == 'audio'
   end
 
-  def document?
-    media_type == 'document'
-  end
-
   # 形式が、そのメディアの種類として扱えるものか
   def supported_format?
     mime_type = content_type.to_s.split(';').first.to_s.strip.downcase
@@ -145,10 +141,6 @@ class MediaAttachment < ApplicationRecord
     update_column(:blurhash, computed) if computed.present?
   end
 
-  def attached?
-    object_id.present?
-  end
-
   delegate :local?, to: :actor
 
   # 注目点。Mastodon APIの "x,y" と、ActivityPubの focalPoint の [x, y](それぞれ-1.0〜1.0)を受け取り、
@@ -164,10 +156,6 @@ class MediaAttachment < ApplicationRecord
   end
 
   # === 表示用メソッド ===
-
-  def display_name
-    file_name.presence || 'Untitled'
-  end
 
   def file_extension
     return '' if file_name.blank?
@@ -197,12 +185,6 @@ class MediaAttachment < ApplicationRecord
   # ローカルファイルかどうかの判定
   def local_file?
     file.attached?
-  end
-
-  def aspect_ratio
-    return nil unless width.present? && height.present? && height.positive?
-
-    (width.to_f / height).round(2)
   end
 
   private

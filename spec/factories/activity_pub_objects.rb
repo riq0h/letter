@@ -34,11 +34,6 @@ FactoryBot.define do
       visibility { 'direct' }
     end
 
-    trait :sensitive do
-      sensitive { true }
-      summary { 'Sensitive content' }
-    end
-
     trait :article do
       object_type { 'Article' }
       content { Faker::Lorem.paragraphs(number: 3).join("\n\n") }
@@ -58,10 +53,6 @@ FactoryBot.define do
       after(:create) do |object|
         create(:media_attachment, object: object, actor: object.actor)
       end
-    end
-
-    trait :reply do
-      sequence(:in_reply_to_ap_id) { |n| "https://example.com/posts/#{n}" }
     end
   end
 end

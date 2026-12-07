@@ -31,24 +31,6 @@ class MergedTimeline
 
   delegate :each, :map, :select, :reject, :first, :last, to: :items
 
-  # 文字列表現
-  def to_s
-    "MergedTimeline(#{count} items)"
-  end
-
-  # 等価性の判定
-  def ==(other)
-    return false unless other.is_a?(MergedTimeline)
-
-    items == other.items && limit == other.limit
-  end
-
-  alias eql? ==
-
-  def hash
-    [items, limit].hash
-  end
-
   private
 
   attr_reader :statuses, :reblogs

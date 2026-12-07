@@ -26,11 +26,6 @@ class UrlFilename
     "#{filename}.#{extension}"
   end
 
-  # ファイル名が有効かどうか
-  def valid?
-    filename.present? && filename != DEFAULT_FILENAME
-  end
-
   # URLが有効かどうか
   def valid_url?
     url.present? && url.match?(/\Ahttps?:\/\//)
@@ -40,17 +35,6 @@ class UrlFilename
   def to_s
     full_filename
   end
-
-  # 等価性の判定
-  def ==(other)
-    return false unless other.is_a?(UrlFilename)
-
-    url == other.url
-  end
-
-  alias eql? ==
-
-  delegate :hash, to: :url
 
   private
 

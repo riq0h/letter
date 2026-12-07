@@ -178,11 +178,6 @@ module TextLinkingHelper
     CGI.unescapeHTML(ActionView::Base.full_sanitizer.sanitize(text).strip)
   end
 
-  def escape_and_format_text(text)
-    # <br>への変換はURLをリンクにした後に行う(URLの中に<br>が混ざらない)
-    ERB::Util.html_escape(strip_tags_to_plain_text(text))
-  end
-
   # テキストを、そのままの部分(String)とリンクにした部分(LinkMarkup)の並びに分ける。
   # URL → メンション → ハッシュタグの順に、まだリンクになっていない部分だけをリンクにするので、
   # URLの中の @user@host や # が別のリンクになることはない。

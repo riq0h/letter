@@ -401,12 +401,7 @@ class Actor < ApplicationRecord
   end
 
   def parse_actor_data
-    case raw_data
-    when String
-      parse_raw_data_string(raw_data)
-    when Hash
-      raw_data
-    end
+    parse_raw_data_string(raw_data) if raw_data.is_a?(String)
   end
 
   def log_parse_error(error)
@@ -484,21 +479,6 @@ class Actor < ApplicationRecord
     self[:following_url] ||= "#{user_base}/following"
     self.featured_url ||= "#{user_base}/collections/featured"
   end
-
-  public
-
-  # フォロー実行
-  def follow!(target_actor_or_uri)
-    result = FollowInteractor.follow(self, target_actor_or_uri)
-    result.success? ? result.follow : nil
-  end
-
-  # アンフォロー実行
-  def unfollow!(target_actor_or_uri)
-    ActorActivityDistributor.new(self).unfollow!(target_actor_or_uri)
-  end
-
-  private
 
   # プロフィール更新を検知
   def should_distribute_profile_update?

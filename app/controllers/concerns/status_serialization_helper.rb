@@ -610,12 +610,6 @@ module StatusSerializationHelper
     end
   end
 
-  # メンション置換を<a>タグの外側のテキストでのみ実行する（URL内のメンションパターンを破壊しない）
-  def gsub_outside_a_tags(content, search_text, replacement)
-    fragment = Nokogiri::HTML5.fragment(content)
-    replace_text_outside_links(fragment, { search_text => replacement }) ? fragment.to_html : content
-  end
-
   def default_status_structure
     # エラー時のフォールバック構造
     {

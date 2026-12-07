@@ -25,11 +25,6 @@ FactoryBot.define do
       target_ap_id { 'https://example.com/posts/123' }
     end
 
-    trait :announce do
-      activity_type { 'Announce' }
-      target_ap_id { 'https://example.com/posts/123' }
-    end
-
     trait :remote do
       local { false }
       sequence(:ap_id) { |n| "https://remote.example.com/activities/#{n}" }

@@ -48,11 +48,6 @@ class AccountIdentifier
     domain.nil?
   end
 
-  # リモートアカウントかどうか
-  def remote?
-    domain.present?
-  end
-
   # WebFinger URI形式に変換
   def to_webfinger_uri
     return nil if username.blank? || domain.blank?
@@ -67,11 +62,6 @@ class AccountIdentifier
     else
       "#{username}@#{domain}"
     end
-  end
-
-  # Mastodon互換のacct形式
-  def acct
-    to_s
   end
 
   # 等価性の判定
