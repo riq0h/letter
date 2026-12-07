@@ -1,0 +1,21 @@
+<%
+  # 返信であることを示す1行(返信先)。返信でなければ何も出さない
+  # パラメータ: post、link_target(任意。埋め込み表示では'_blank'で別タブに開く)
+  link_target = local_assigns[:link_target]
+  reply_context = reply_context_for(post)
+%>
+<% if reply_context %>
+  <%# 抜粋は、文字の向きが前後の文に及ばないように bdi で包む %>
+  <% reply_context_text = capture do %><%= reply_context[:label] %><% if reply_context[:excerpt] %>：<bdi><%= reply_context[:excerpt] %></bdi><% end %><% end %>
+  <div class="post-card-reply-context">
+    <svg class="post-card-reply-context-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" transform="translate(0 24) scale(1 -1)" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6" />
+    </svg>
+    <% if reply_context[:url] %>
+      <%= link_to reply_context_text, reply_context[:url], class: 'post-card-reply-context-text', title: '返信先の投稿を開く',
+                  target: link_target, rel: (link_target && 'noopener'), data: { turbo_frame: '_top' } %>
+    <% else %>
+      <span class="post-card-reply-context-text"><%= reply_context_text %></span>
+    <% end %>
+  </div>
+<% end %>

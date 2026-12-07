@@ -34,6 +34,8 @@ class SearchController < ApplicationController
              else
                search_service.search
              end
+    # 投稿カードに出す引用元と返信先を、まとめて読む
+    @posts = @posts.preload(ActivityPubObject::WEB_CARD_INCLUDES) if @posts.is_a?(ActiveRecord::Relation)
   end
 
   def create_search_service

@@ -39,14 +39,15 @@ class PostsController < ApplicationController
 
   private
 
-  # ページに出す返信(公開・未収載のもの、古い順に20件)。カードに出すアバター・添付まで先に読む
+  # ページに出す返信(公開・未収載のもの、古い順に20件)。カードに出すアバター・添付まで先に読む。
+  # どれもこのページの投稿への返信で、返信先を示す行は出さないので、返信先は読まない
   def load_replies
     return [] if @post.replies_count.to_i.zero?
 
     ActivityPubObject.where(in_reply_to_ap_id: @post.ap_id)
                      .where(visibility: %w[public unlisted])
                      .where(object_type: 'Note')
-                     .preload(ActivityPubObject::WEB_CARD_INCLUDES)
+                     .preload(ActivityPubObject::WEB_CARD_INCLUDES.except(:reply_parent))
                      .order(published_at: :asc)
                      .limit(20)
                      .to_a

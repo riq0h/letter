@@ -73,6 +73,9 @@
     </div>
   </header>
 
+  <!-- 返信先(返信のときだけ) -->
+  <%= render 'shared/post_card_reply_context', post: @post %>
+
   <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ(リアクションの前で閉じる) %>
   <%= render layout: 'shared/post_card_cw', locals: { post: @post } do %>
   <!-- 記事本文 -->

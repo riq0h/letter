@@ -49,6 +49,9 @@
     </div>
   </header>
 
+  <!-- 返信先(返信のときだけ)。埋め込み先のページを置き換えないように、別タブで開く -->
+  <%= render 'shared/post_card_reply_context', post: @post, link_target: '_blank' %>
+
   <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ %>
   <%= render layout: 'shared/post_card_cw', locals: { post: @post } do %>
   <!-- 記事本文 -->

@@ -36,6 +36,9 @@
              reblog: reblog,
              quote: post.quoted? && !reblog %>
 
+  <!-- 返信先(返信のときだけ) -->
+  <%= render 'shared/post_card_reply_context', post: post %>
+
   <%# 注意書き(CW)があれば、本文からメディアまでを折りたたむ %>
   <%= render layout: 'shared/post_card_cw', locals: { post: post } do %>
   <!-- 共通本文 -->

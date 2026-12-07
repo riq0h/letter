@@ -232,6 +232,41 @@ div.post-card-handle {
   color: #374151 !important;
 }
 
+/* 返信先を示す1行(ヘッダーと本文の間)。長い文は折り返さず、末尾を省略する */
+.post-card-reply-context {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  margin-bottom: 0.5rem !important;
+  font-size: 14px !important;
+  font-weight: 300 !important;
+  line-height: 1.4 !important;
+  color: #6b7280 !important;
+}
+
+.post-card-reply-context-icon {
+  height: 14px !important;
+  width: 14px !important;
+  flex-shrink: 0 !important;
+}
+
+.post-card-reply-context-text {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  color: #6b7280 !important;
+}
+
+a.post-card-reply-context-text {
+  transition: color 0.15s ease-in-out !important;
+}
+
+a.post-card-reply-context-text:hover {
+  color: #374151 !important;
+}
+
 .post-card-content-container {
   color: #1f2937 !important;
   line-height: 1.625 !important;
