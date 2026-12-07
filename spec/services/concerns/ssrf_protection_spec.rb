@@ -80,6 +80,16 @@ RSpec.describe SsrfProtection do
       expect(checker.ssrf_safe_get('https://a.example/start').body).to eq('image')
     end
 
+    # URLの署名を確かめるCDNは、%2C を「,」に戻したURLを断る
+    it 'keeps an encoded comma or plus in the query of a Location' do
+      signed = 'https://cdn.example/img/1.jpg?overlay-align=bottom%2Cleft&s=ab%2Bcd'
+      allow(OutboundHttp).to receive(:get).with('https://a.example/start', anything)
+                                          .and_return(response(302, location: signed))
+      allow(OutboundHttp).to receive(:get).with(signed, anything).and_return(response(200, body: 'image'))
+
+      expect(checker.ssrf_safe_get('https://a.example/start').body).to eq('image')
+    end
+
     it 'does not make any request when the first URL is internal' do
       allow(OutboundHttp).to receive(:get)
 

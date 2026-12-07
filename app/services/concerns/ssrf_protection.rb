@@ -118,7 +118,7 @@ module SsrfProtection
       location = response.headers['location'] if REDIRECT_STATUSES.include?(response.code)
       return response if location.blank?
 
-      current = Addressable::URI.join(current, location).normalize.to_s
+      current = OutboundUrl.join(current, location).to_s
     end
 
     Rails.logger.warn "🛡️ Too many redirects: #{url}"

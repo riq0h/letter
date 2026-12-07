@@ -21,8 +21,8 @@ class ActivityPubHttpClient
     new.fetch_object(uri, timeout: timeout)
   end
 
-  def self.fetch_verified(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
-    new.fetch_verified(uri, timeout: timeout, signing_actor: signing_actor)
+  def self.fetch_verified(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil, follow_alternate: false)
+    new.fetch_verified(uri, timeout: timeout, signing_actor: signing_actor, follow_alternate: follow_alternate)
   end
 
   # fetch_verified と同じ。ただし、相手のサーバの一時的な不調で取得できなかったときは TemporaryFailure を上げる
@@ -43,21 +43,30 @@ class ActivityPubHttpClient
   # 文書が名乗るidをリダイレクトなしで取り直し、そのURL自身が同じidを返すことを確認する。
   # (他ホストへのリダイレクトや、他人のidを名乗る文書で名義をかたる攻撃への対策。
   #  Mastodon GHSA-288h-6j8h-6x5j と同じ考え方)
-  def fetch_verified(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
+  #
+  # follow_alternate: true のときは、uri がActivityPubの文書でなくWebページなどを返しても、その応答が
+  # Linkヘッダーか<link rel="alternate">で示すActivityPubの文書を1段だけたどる(URLの検索で使う。
+  # MastodonのFetchResourceServiceと同じ)。示された文書は、転送を追わずに取得し、そのURL自身をidとして
+  # 名乗るものだけを返す。その先がまたWebページでも、それ以上はたどらない。Linkヘッダーの示す文書が
+  # 取れなければ、HTMLの<link>の示す文書を試す
+  def fetch_verified(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil, follow_alternate: false)
+    @alternate_uris = []
+    @find_alternate = follow_alternate
     json = fetch_object(uri, timeout: timeout, signing_actor: signing_actor)
+    @find_alternate = false
+    return fetch_first_alternate(@alternate_uris, timeout, signing_actor) if @alternate_uris.any?
     return nil unless json.is_a?(Hash) && json['id'].is_a?(String)
     return json if json['id'] == uri && @final_uri == uri
 
     canonical = json['id']
-    @follow_redirects = false
-    @final_uri = nil
-    json = fetch_object(canonical, timeout: timeout, signing_actor: signing_actor)
-    return json if json.is_a?(Hash) && json['id'] == canonical && @final_uri == canonical
+    json = fetch_self_identified(canonical, timeout, signing_actor)
+    return json if json
 
     Rails.logger.warn "🛡️ Rejected ActivityPub document with unverifiable id: requested #{uri}, claims #{canonical}"
     nil
   ensure
     @follow_redirects = true
+    @find_alternate = false
   end
 
   def fetch_object(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
@@ -76,6 +85,10 @@ class ActivityPubHttpClient
     response = attempt_unsigned_request(uri, timeout)
     # リダイレクト上限超過・リダイレクト先のSSRF拒否時はnil
     return nil unless response
+
+    # 応答がActivityPubの文書を別のURLで示していれば、署名して取り直さずに、そちらを取りに行く(fetch_verified)
+    @alternate_uris = alternate_document_uris(@final_uri, response, signed: false)
+    return nil if @alternate_uris.any?
 
     # 署名が必要な場合は学習して再試行
     return handle_signature_requirement(uri, domain, response, timeout) if requires_signature?(response)
@@ -131,6 +144,39 @@ class ActivityPubHttpClient
   def record_status(uri, response)
     @last_status = response.code.to_i
     @last_status_uri = uri
+  end
+
+  # uri を転送を追わずに取得し、その文書が uri 自身をidとして名乗るときだけ返す
+  def fetch_self_identified(uri, timeout, signing_actor)
+    @follow_redirects = false
+    @final_uri = nil
+    json = fetch_object(uri, timeout: timeout, signing_actor: signing_actor)
+    json if json.is_a?(Hash) && json['id'] == uri && @final_uri == uri
+  end
+
+  # 示されたURLを順に、転送を追わずに取得し、そのURL自身をidとして名乗る最初の文書を返す
+  def fetch_first_alternate(uris, timeout, signing_actor)
+    uris.each do |alternate|
+      json = fetch_self_identified(alternate, timeout, signing_actor)
+      return json if json
+    end
+    nil
+  end
+
+  # ActivityPubの文書でない応答が、ActivityPubの文書として示すURLを試す順に返す(探さない取得のとき・
+  # 示していないときは空)。応答したURL自身は除く。署名なしの応答が自分自身を示しているときは空にして、
+  # 同じURLを署名して取り直す判断に任せる
+  def alternate_document_uris(uri, response, signed:)
+    return [] unless @find_alternate && response.code.to_i == 200
+    return [] if ActivityPubContentType.acceptable?(response.headers['content-type'])
+
+    html = response.body if html_response_to_activitypub_request?(response)
+    alternates = ActivityPubAlternateLink.find_all(link_header: response.headers['link'], html: html, base_url: uri)
+    return [] if !signed && alternates.include?(uri)
+
+    alternates -= [uri]
+    Rails.logger.info "🔗 #{uri} points to ActivityPub documents at #{alternates.join(', ')}" if alternates.any?
+    alternates
   end
 
   # 学習済み署名でリクエスト
@@ -264,6 +310,9 @@ class ActivityPubHttpClient
 
     record_status(uri, response)
     return nil unless response.success?
+
+    @alternate_uris = alternate_document_uris(uri, response, signed: true)
+    return nil if @alternate_uris.any?
 
     # 署名しても普通のWebページが返るURLは、ActivityPubの文書ではない
     # (アプリが投稿内のリンクを検索して、他サーバの投稿か確かめるときなど)

@@ -67,7 +67,7 @@ class OgpFetcher
     image_url = meta_content(doc, 'meta[property="og:image"]', 'meta[name="twitter:image"]')
     return nil unless image_url
 
-    resolved = Addressable::URI.join(base_url, image_url).normalize
+    resolved = OutboundUrl.join(base_url, image_url)
     %w[http https].include?(resolved.scheme) && resolved.host.present? ? resolved.to_s : nil
   rescue Addressable::URI::InvalidURIError, TypeError
     nil
