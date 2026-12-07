@@ -14,9 +14,9 @@ class FetchForwardedObjectJob < ApplicationJob
   limits_concurrency to: 1, key: ->(object_uri, *) { object_uri }, duration: 15.minutes
   # データベースのロックなどで取り込めなかったときは、時間を置いてやり直す
   retry_on CreateActivityOrganizer::RetryableFailure, wait: :polynomially_longer, attempts: 5
-  # 元のサーバが一時的に応答しなかったときは、間を置いて取り直す(ApplyForwardedChangeJobの確かめ直しと同じ間隔)。
-  # リレーから多くの投稿が届くので、回数は少なくする
-  retry_on ActivityPubHttpClient::TemporaryFailure, wait: 5.minutes, attempts: 3 do |job, error|
+  # 元のサーバが一時的に応答しなかったときは、間を広げながら取り直す
+  retry_on ActivityPubHttpClient::TemporaryFailure, wait: RemoteFetchBackoff::PROCESSING_WAIT,
+                                                    attempts: RemoteFetchBackoff::PROCESSING_RETRIES + 1 do |job, error|
     Rails.logger.warn "🔀 Gave up fetching forwarded object #{job.arguments.first}: #{error.message}"
   end
 

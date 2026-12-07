@@ -1,24 +1,30 @@
 # frozen_string_literal: true
 
+# 他サーバの相手へのフォローの申し込み(Follow)を送る。成否の記録と送り直しは、ほかの配送と同じ(InboxDelivery)。
+# ユーザが自分で始めた操作なので、配送を止めているサーバにも送る(Mastodonの bypass_availability と同じ)。
+# 相手のサーバが応答しないあいだ、フォローは申し込み中のまま残る
 class SendFollowJob < ApplicationJob
   include ActorRefreshOnRetry
 
   queue_as :default
 
-  # 送信に失敗したら、試行回数を引数に持たせた新しいジョブを30秒後に積む(3回まで)。
-  # 2回目の前に相手のアクター情報を取り直すため、retry_on ではなく自前で数えている
+  # 2つ目以降の引数(試行回数)は使わない。送り直しは RedeliverActivityJob が行う
+  def perform(follow, *)
+    target = follow.target_actor
+    delivery = InboxDelivery.new(build_follow_activity(follow), follow.actor)
+    result = deliver_following_moved_inbox(delivery, target, target.preferred_inbox, bypass_availability: true)
 
-  def perform(follow, attempt = 1)
-    follow_activity = build_follow_activity(follow)
-    result = send_follow_activity(follow_activity, follow)
-
-    handle_response(result[:success], follow, attempt)
-  rescue StandardError => e
-    Rails.logger.error "💥 Follow job error: #{e.message}"
-    Rails.logger.error e.backtrace.first(3).join("\n")
-
-    # 例外が発生した場合も失敗として扱う
-    handle_failure(follow, attempt)
+    if result[:success]
+      # 送っただけでは成立しない。相手の承認(Accept)を待つ
+      Rails.logger.info "✅ Follow activity sent successfully for follow #{follow.id}"
+    elsif refused?(result)
+      # 相手のサーバが受け取らないと答えた申し込みは、申し込み中のまま残さない。ロックが空かずに消せなかったら
+      # ジョブごとやり直す(断られた申し込みには送り直しの予定が無いので、やり直しても配送は重ならない)
+      Rails.logger.error "💥 Follow #{follow.id} was refused by the server of #{target.ap_id}; removing it"
+      with_database_lock_retry { follow.destroy }
+    else
+      Rails.logger.warn "⏳ Follow #{follow.id} not delivered yet; it will be redelivered"
+    end
   end
 
   private
@@ -32,48 +38,5 @@ class SendFollowJob < ApplicationJob
       'object' => follow.target_actor.ap_id,
       'published' => Time.current.iso8601
     }
-  end
-
-  def send_follow_activity(activity, follow)
-    sender = ActivitySender.new
-
-    target_inbox = follow.target_actor.preferred_inbox
-
-    Rails.logger.info "🔍 Using inbox: #{target_inbox} (shared: #{follow.target_actor.shared_inbox_url.present?})"
-
-    sender.send_activity(
-      activity: activity,
-      target_inbox: target_inbox,
-      signing_actor: follow.actor
-    )
-  end
-
-  def handle_response(success, follow, attempt)
-    if success
-      Rails.logger.info "✅ Follow activity sent successfully for follow #{follow.id}"
-      # フォローリクエストは送信済みだが、承認待ち状態を維持
-    else
-      handle_failure(follow, attempt)
-    end
-  end
-
-  def handle_failure(follow, attempt)
-    Rails.logger.error "❌ Failed to send Follow activity for follow #{follow.id} (attempt #{attempt}/3)"
-
-    if attempt < 3
-      # 1回目の失敗では、アクター情報を取り直してからリトライする
-      if should_refresh_actor?(attempt)
-        Rails.logger.info "🔄 Attempting to refresh actor data for #{follow.target_actor.ap_id}"
-        refresh_actor_data(follow.target_actor)
-      end
-
-      # 新しいジョブとして次の試行をスケジュール
-      Rails.logger.info "🔄 Scheduling retry #{attempt + 1}/3 in 30 seconds for follow #{follow.id}"
-      SendFollowJob.set(wait: 30.seconds).perform_later(follow, attempt + 1)
-    else
-      Rails.logger.error "💥 Follow sending failed permanently for follow #{follow.id} after 3 attempts"
-      # 永続的に失敗した場合はフォロー関係を削除
-      follow.destroy
-    end
   end
 end

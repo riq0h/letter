@@ -46,7 +46,8 @@ RSpec.describe SendUnblockJob do
     block_id = 'https://test.example/blocks/1'
 
     expect { described_class.perform_now(actor.ap_id, target.ap_id, target.inbox_url, block_ap_id: block_id) }
-      .to have_enqueued_job(described_class).with(actor.ap_id, target.ap_id, target.inbox_url, 2, block_ap_id: block_id)
+      .to have_enqueued_job(RedeliverActivityJob)
+      .with(hash_including('type' => 'Undo', 'object' => hash_including('id' => block_id)), target.inbox_url, actor.id, 1)
   end
 
   it 'still runs a job queued without the Block id' do

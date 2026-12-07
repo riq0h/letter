@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # 組み立て済みの活動を、宛先(inbox)へ送る。投稿の配送(SendActivityJob)も、プロフィールの更新・ピン留め
-# (ActivityDistribution)も、フォローの拒否・引用リクエストへの応答も、ここで同じ扱いにする:
+# (ActivityDistribution)も、フォローとその承認・拒否、ブロックとその解除、引用リクエストとその応答も、ここで同じ扱いにする:
 # - 配送を止めているサーバ(UnavailableServer)には送らない
 # - 成否をサーバごとに記録する(失敗が続いたサーバは配送を止め、成功すれば再開する)
 # - 相手の一時的な不調で届かなければ、RedeliverActivityJob で送り直す
@@ -20,17 +20,19 @@ class InboxDelivery
     @failing_servers = UnavailableServer.all.index_by(&:domain)
   end
 
-  # 1つの宛先へ送り、ActivitySender の結果を返す。配送を止めているサーバなら送らずに nil
-  def deliver(inbox_url)
+  # 1つの宛先へ送り、ActivitySender の結果を返す。配送を止めているサーバなら送らずに nil。
+  # bypass_availability: true なら、配送を止めているサーバにも送る(送り直しも同じ)。Mastodonと同じく、
+  # ユーザが自分で始めたフォローの申し込みに使う
+  def deliver(inbox_url, bypass_availability: false)
     domain = domain_of(inbox_url)
-    if @failing_servers[domain]&.unavailable?
+    if !bypass_availability && @failing_servers[domain]&.unavailable?
       Rails.logger.info "⏭️ Skipping delivery to unavailable server: #{domain}"
       return nil
     end
 
     result = ActivitySender.new.send_activity(activity: @payload, target_inbox: inbox_url, signing_actor: @signing_actor)
     record(domain, result)
-    schedule_redelivery(inbox_url) if UnavailableServer.delivery_failure?(result)
+    schedule_redelivery(inbox_url, bypass_availability) if UnavailableServer.delivery_failure?(result)
     result
   end
 
@@ -64,8 +66,10 @@ class InboxDelivery
 
   # 届かなかった宛先の送り直しを予定に入れる。ロックの競合などで登録できなかった宛先は、warnに残して諦める
   # (呼び出したジョブをやり直すと、届いた宛先にも送り直すことになるため)
-  def schedule_redelivery(inbox_url)
-    with_database_lock_retry { RedeliverActivityJob.schedule(@payload, inbox_url, @signing_actor) }
+  def schedule_redelivery(inbox_url, bypass_availability)
+    with_database_lock_retry do
+      RedeliverActivityJob.schedule(@payload, inbox_url, @signing_actor, bypass_availability: bypass_availability)
+    end
   rescue StandardError => e
     Rails.logger.warn "⚠️ Could not schedule redelivery of #{@payload['type']} #{@payload['id']} to #{inbox_url}: " \
                       "#{e.class}: #{e.message}"

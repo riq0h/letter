@@ -9,13 +9,11 @@ class RedeliverActivityJob < ApplicationJob
 
   MAX_RETRIES = 16
 
-  # 取り消せる操作。送り直すまでに取り消されていたら(投稿の削除、ブーストやお気に入りの取り消し)、
-  # 古い操作を後から届けないよう送り直さない
-  WITHDRAWABLE_TYPES = %w[Create Announce Like].freeze
-
-  # 配送に失敗した宛先を、retries回目の送り直しとして予定に入れる
-  def self.schedule(payload, inbox_url, signing_actor, retries: 1)
-    set(wait: retry_delay(retries - 1)).perform_later(payload, inbox_url, signing_actor.id, retries)
+  # 配送に失敗した宛先を、retries回目の送り直しとして予定に入れる。
+  # bypass_availability: true なら、配送を止めているサーバにも送り直す(InboxDelivery#deliver)
+  def self.schedule(payload, inbox_url, signing_actor, retries: 1, bypass_availability: false)
+    options = bypass_availability ? { bypass_availability: true } : {}
+    set(wait: retry_delay(retries - 1)).perform_later(payload, inbox_url, signing_actor.id, retries, **options)
   end
 
   # Mastodonの間隔(count**4 + 15秒に、count**4の半分までのゆらぎを足す)の2倍
@@ -23,13 +21,14 @@ class RedeliverActivityJob < ApplicationJob
     ((((count**4) + 15) * 2) + rand(0..(count**4))).seconds
   end
 
-  def perform(payload, inbox_url, signing_actor_id, retries)
+  def perform(payload, inbox_url, signing_actor_id, retries, bypass_availability: false)
     signing_actor = Actor.find_by(id: signing_actor_id, local: true)
     return unless signing_actor
     return if withdrawn?(payload)
 
+    @bypass_availability = bypass_availability
     domain = UnavailableServer.normalize_domain_name(URI(inbox_url).host)
-    if UnavailableServer.unavailable?(domain)
+    if !bypass_availability && UnavailableServer.unavailable?(domain)
       Rails.logger.info "⏭️ Skipping redelivery to unavailable server: #{domain}"
       return
     end
@@ -46,8 +45,23 @@ class RedeliverActivityJob < ApplicationJob
 
   private
 
+  # 送り直すまでに取り消された操作か(投稿の削除、ブースト・お気に入り・フォロー・ブロックの取り消し、
+  # フォロワーから外した相手への承認、承認済みか取りやめた引用の承認リクエスト)。
+  # 古い操作を取り消しの後から届けないよう、送り直さない。そのほかの活動は調べずに送る
   def withdrawn?(payload)
-    WITHDRAWABLE_TYPES.include?(payload['type']) && !Activity.exists?(ap_id: payload['id'])
+    id = payload['id']
+    case payload['type']
+    when 'Create', 'Announce', 'Like' then !Activity.exists?(ap_id: id)
+    when 'Follow' then !Follow.exists?(follow_activity_ap_id: id)
+    when 'Block' then !Block.exists?(ap_id: id)
+    when 'Accept' then follow_accept_withdrawn?(payload['object'])
+    when 'QuoteRequest' then QuotePost.from_quote_request_ap_id(id).then { |quote_post| quote_post.nil? || quote_post.approved? }
+    else false
+    end
+  end
+
+  def follow_accept_withdrawn?(object)
+    object.is_a?(Hash) && object['type'] == 'Follow' && !Follow.exists?(follow_activity_ap_id: object['id'], accepted: true)
   end
 
   # 成否の記録に失敗しても(ロックの競合など)、送り直しの予定は続ける(InboxDelivery#recordと同じ)
@@ -65,7 +79,7 @@ class RedeliverActivityJob < ApplicationJob
     if retries >= MAX_RETRIES
       Rails.logger.warn "📭 Gave up delivering #{payload['type']} #{payload['id']} to #{inbox_url} after #{retries} retries"
     else
-      self.class.schedule(payload, inbox_url, signing_actor, retries: retries + 1)
+      self.class.schedule(payload, inbox_url, signing_actor, retries: retries + 1, bypass_availability: @bypass_availability)
     end
   end
 end

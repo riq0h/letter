@@ -16,7 +16,9 @@ class ActorFetcher
     Array(type).find { |t| ACTOR_TYPES.include?(t) }
   end
 
-  def fetch_and_create(actor_uri)
+  # temporary_failure: true なら、相手のサーバの一時的な不調で取得できなかったときに
+  # ActivityPubHttpClient::TemporaryFailure を上げる(時間を置いて取り直すジョブが使う)
+  def fetch_and_create(actor_uri, temporary_failure: false)
     return nil unless validate_url_for_ssrf!(actor_uri)
 
     # 重複チェック
@@ -24,10 +26,12 @@ class ActorFetcher
     return existing_actor if existing_actor
 
     # アクターデータ取得
-    actor_data = fetch_actor_data(actor_uri)
+    actor_data = fetch_actor_data(actor_uri, temporary_failure: temporary_failure)
 
     # アクター作成
     create_actor_from_data(actor_uri, actor_data)
+  rescue ActivityPubHttpClient::TemporaryFailure
+    raise
   rescue ActivityPub::ActorFetchError => e
     # 取得できない・アカウントとして使えない文書だった(相手のサーバの事情)
     Rails.logger.warn "⚠️ Actor fetch failed for #{actor_uri}: #{e.message}"
@@ -37,8 +41,8 @@ class ActorFetcher
     nil
   end
 
-  def fetch_actor_data(actor_uri)
-    actor_data = ActivityPubHttpClient.fetch_verified(actor_uri)
+  def fetch_actor_data(actor_uri, temporary_failure: false)
+    actor_data = temporary_failure ? ActivityPubHttpClient.fetch_verified!(actor_uri) : ActivityPubHttpClient.fetch_verified(actor_uri)
     raise ActivityPub::ActorFetchError, "Failed to fetch actor: #{actor_uri}" unless actor_data
 
     validate_actor_data(actor_data, actor_uri)

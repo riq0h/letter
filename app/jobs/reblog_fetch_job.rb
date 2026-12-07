@@ -2,8 +2,9 @@
 
 class ReblogFetchJob < ApplicationJob
   queue_as :default
-  # ブーストされた投稿の元のサーバが一時的に応答しなかったときは、間を置いて取り直す
-  retry_on ActivityPubHttpClient::TemporaryFailure, wait: 5.minutes, attempts: 3 do |job, error|
+  # ブーストされた投稿の元のサーバが一時的に応答しなかったときは、間を広げながら取り直す
+  retry_on ActivityPubHttpClient::TemporaryFailure, wait: RemoteFetchBackoff::PROCESSING_WAIT,
+                                                    attempts: RemoteFetchBackoff::PROCESSING_RETRIES + 1 do |job, error|
     Rails.logger.warn "📢 Gave up fetching a boosted post for #{job.arguments.first['id']}: #{error.message}"
   end
   discard_on ActiveRecord::RecordNotFound

@@ -16,7 +16,7 @@ RSpec.describe 'Delivery when the result cannot be recorded' do # rubocop:disabl
   before { allow(ActivitySender).to receive(:new).and_return(sender) }
 
   it 'schedules the next redelivery even when the failure cannot be recorded' do
-    payload = { 'id' => "#{actor.ap_id}#follows/1", 'type' => 'Follow', 'actor' => actor.ap_id, 'object' => 'https://remote.example/users/bob' }
+    payload = { 'id' => "#{actor.ap_id}#updates/1", 'type' => 'Update', 'actor' => actor.ap_id, 'object' => actor.ap_id }
     allow(sender).to receive(:send_activity).and_return({ success: false, code: 503, error: '503 - busy' })
     allow(UnavailableServer).to receive(:record_failure).and_raise(lock_error)
 
@@ -34,6 +34,21 @@ RSpec.describe 'Delivery when the result cannot be recorded' do # rubocop:disabl
     expect(sender).to have_received(:send_activity).once
   end
 
+  it 'does not send the Accept of a follow again when the delivery cannot be recorded' do
+    follower = create(:actor, :remote)
+    follow = create(:follow, actor: follower, target_actor: actor, accepted: true)
+    allow(sender).to receive(:send_activity).and_return({ success: false, code: 503, error: '503 - busy' })
+    allow_any_instance_of(Follow).to receive(:update!).and_raise(lock_error)
+    allow_any_instance_of(Activity).to receive(:update!).and_raise(lock_error)
+    Activity.create!(ap_id: "#{actor.ap_id}#accepts/1", activity_type: 'Accept', actor: actor, target_ap_id: follow.ap_id,
+                     published_at: Time.current, local: true, processed: true)
+
+    expect { SendAcceptJob.perform_now(follow) }
+      .to have_enqueued_job(RedeliverActivityJob).once.and(have_enqueued_job(SendAcceptJob).exactly(0).times)
+
+    expect(sender).to have_received(:send_activity).once
+  end
+
   it 'does not deliver again when the redelivery of a failed inbox cannot be scheduled' do
     activity = create(:activity, actor: actor)
     delivered_inbox = 'https://other.example/inbox'
@@ -44,7 +59,7 @@ RSpec.describe 'Delivery when the result cannot be recorded' do # rubocop:disabl
 
     expect { SendActivityJob.perform_now(activity.id, [inbox, delivered_inbox]) }.not_to have_enqueued_job(SendActivityJob)
 
-    expect(RedeliverActivityJob).to have_received(:schedule).with(anything, inbox, anything).at_least(:once)
+    expect(RedeliverActivityJob).to have_received(:schedule).with(anything, inbox, anything, any_args).at_least(:once)
     expect(sender).to have_received(:send_activity).twice
   end
 end

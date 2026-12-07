@@ -9,8 +9,9 @@ class ActivityPubHttpClient
   # 相手のサーバの一時的な不調(応答が無い・5xxなど)で取得できなかった。ジョブはこれを上げて、時間を置いて取り直す
   class TemporaryFailure < StandardError; end
 
-  # 時間を置けば取れる見込みのある応答(5xxのほか、混んでいる・待ちきれなかったという答え)
-  TEMPORARY_FAILURE_STATUSES = [408, 429].freeze
+  # 時間を置けば取れる見込みのある応答(501を除く5xxのほか、署名を確かめられなかった・混んでいる・
+  # 待ちきれなかったという答え)。そのほかの4xxと501は、取り直しても変わらない(Mastodonと同じ)
+  TEMPORARY_FAILURE_STATUSES = [401, 408, 429].freeze
 
   USER_AGENT = InstanceConfig.user_agent
   ACCEPT_HEADERS = 'application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams"'
@@ -95,12 +96,13 @@ class ActivityPubHttpClient
   # 直前の取得で、最後に受け取った応答のステータス(応答が無ければnil)
   attr_reader :last_status
 
-  # 直前の取得が、相手のサーバの一時的な不調(接続できない・応答が無い・5xx・408・429)で失敗したか。
-  # 404・410などの答えや、取得先として使えないURLは含めない(取り直しても同じ結果になる)
+  # 直前の取得が、相手のサーバの一時的な不調(接続できない・応答が無い・501を除く5xx・401・408・429)で失敗したか。
+  # 404・410・501などの答えや、取得先として使えないURLは含めない(取り直しても同じ結果になる)
   def temporarily_unavailable?
     return true if @network_failure
+    return false if @last_status.blank?
 
-    @last_status.present? && (@last_status >= 500 || TEMPORARY_FAILURE_STATUSES.include?(@last_status))
+    (@last_status >= 500 && @last_status != 501) || TEMPORARY_FAILURE_STATUSES.include?(@last_status)
   end
 
   private

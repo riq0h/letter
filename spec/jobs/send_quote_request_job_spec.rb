@@ -48,10 +48,19 @@ RSpec.describe SendQuoteRequestJob do
     end
   end
 
-  it 'retries when the author server does not respond' do
+  it 'delivers the request again later when the author server does not respond' do
     quote_post = quote!
     allow(sender).to receive(:send_activity).and_return({ success: false, error: 'Timeout: execution expired' })
 
-    expect { described_class.perform_now(quote_post.id) }.to have_enqueued_job(described_class)
+    expect { described_class.perform_now(quote_post.id) }
+      .to have_enqueued_job(RedeliverActivityJob)
+      .with(hash_including('type' => 'QuoteRequest', 'id' => quote_post.quote_request_ap_id), author.inbox_url, me.id, 1)
+  end
+
+  it 'does not deliver again when the author server refuses the request' do
+    quote_post = quote!
+    allow(sender).to receive(:send_activity).and_return({ success: false, code: 404, error: '404 - not found' })
+
+    expect { described_class.perform_now(quote_post.id) }.not_to have_enqueued_job
   end
 end

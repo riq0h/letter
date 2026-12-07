@@ -2,10 +2,9 @@
 
 # 他サーバの投稿を引用したとき、作者のサーバに承認を求める(FEP-044fのQuoteRequest。Mastodon 4.5以降)。
 # 承認(Accept)が届くまで、Mastodonでは引用が承認待ちとして扱われる。
-# 承認の仕組みを持たないサーバ(Misskeyなど)はこのリクエストを無視し、従来どおりの引用として表示する
+# 承認の仕組みを持たないサーバ(Misskeyなど)はこのリクエストを無視し、従来どおりの引用として表示する。
+# 配送を止めているサーバの扱い・成否の記録・送り直しは、ほかの配送と同じ(InboxDelivery)
 class SendQuoteRequestJob < ApplicationJob
-  class DeliveryFailed < StandardError; end
-
   # 埋め込む投稿で使う語(投稿の文書のcontext)に、QuoteRequestを足したもの
   CONTEXT = [
     'https://www.w3.org/ns/activitystreams',
@@ -15,9 +14,6 @@ class SendQuoteRequestJob < ApplicationJob
 
   queue_as :default
 
-  # 相手サーバが応答しない・5xxなどの一時的な失敗は、間を空けて送り直す
-  retry_on DeliveryFailed, wait: :polynomially_longer, attempts: 5
-
   def perform(quote_post_id)
     quote_post = QuotePost.find_by(id: quote_post_id)
     return if quote_post.nil? || quote_post.approved?
@@ -26,11 +22,11 @@ class SendQuoteRequestJob < ApplicationJob
     author = quote_post.quoted_object&.actor
     return unless requester&.local? && author && !author.local?
 
-    result = ActivitySender.new.send_activity(activity: payload(quote_post), target_inbox: author.inbox_url,
-                                              signing_actor: requester)
+    result = InboxDelivery.new(payload(quote_post), requester).deliver(author.inbox_url)
+    return unless result
+
     # 届かなかった理由は、ActivitySenderがwarnで残している
     Rails.logger.info "💬 Quote request #{quote_post.quote_request_ap_id} #{result[:success] ? 'sent' : 'not delivered'}"
-    raise DeliveryFailed, result[:error].to_s if UnavailableServer.delivery_failure?(result)
   end
 
   private

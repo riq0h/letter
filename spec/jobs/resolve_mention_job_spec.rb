@@ -13,7 +13,7 @@ RSpec.describe ResolveMentionJob do
   before { allow(ActorFetcher).to receive(:new).and_return(fetcher) }
 
   it 'fetches the account and records the mention, without a notification' do
-    allow(fetcher).to receive(:fetch_and_create).with(carol_uri) do
+    allow(fetcher).to receive(:fetch_and_create).with(carol_uri, temporary_failure: true) do
       create(:actor, :remote, username: 'carol', domain: 'far.example', ap_id: carol_uri)
     end
 

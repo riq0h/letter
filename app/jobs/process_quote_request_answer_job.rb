@@ -7,8 +7,9 @@
 class ProcessQuoteRequestAnswerJob < ApplicationJob
   queue_as :default
 
-  # 承認の証明を取りに行けなかった(作者のサーバの一時的な不調)ときは、時間を置いて取り直す
-  retry_on ActivityPubHttpClient::TemporaryFailure, wait: :polynomially_longer, attempts: 8 do |job, error|
+  # 承認の証明を取りに行けなかった(作者のサーバの一時的な不調)ときは、間を広げながら取り直す
+  retry_on ActivityPubHttpClient::TemporaryFailure, wait: RemoteFetchBackoff::PROCESSING_WAIT,
+                                                    attempts: RemoteFetchBackoff::PROCESSING_RETRIES + 1 do |job, error|
     Rails.logger.warn "💬 Gave up verifying the quote approval for #{job.arguments.first}: #{error.message}"
   end
 
