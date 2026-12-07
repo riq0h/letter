@@ -55,7 +55,8 @@ RSpec.describe 'Content-Security-Policy on web pages', type: :request do
   def expect_markup_to_satisfy_policy(doc)
     expect(doc.xpath('//@*[starts-with(name(), "on")] | //a[starts-with(@href, "javascript:")]')).to be_empty
     expect(doc.css('script[src]').pluck('src')).to all(start_with('/'))
-    expect(doc.css('script:not([src])').pluck('nonce')).to all(eq(nonce))
+    # 構造化データ(application/ld+json)は実行されないデータで、ポリシーの対象にならない
+    expect(doc.css('script:not([src]):not([type="application/ld+json"])').pluck('nonce')).to all(eq(nonce))
     expect(doc.css('link[rel="stylesheet"]').pluck('href')).to all(start_with('/').or(start_with('https://fonts.bunny.net/')))
   end
 

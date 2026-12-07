@@ -103,6 +103,11 @@ module TextLinkingHelper
     urls.map { |url| CGI.unescapeHTML(url) }.uniq.select { |url| valid_preview_url?(url) }
   end
 
+  # 表示するリンクプレビュー。同じページの中で同じURLを2度読まない
+  def link_preview_for_display(url)
+    displayed_link_previews.fetch(url) { displayed_link_previews[url] = LinkPreview.for_display(url) }
+  end
+
   def valid_preview_url?(url)
     return false if url.blank?
 
@@ -138,6 +143,10 @@ module TextLinkingHelper
   end
 
   private
+
+  def displayed_link_previews
+    @displayed_link_previews ||= {}
+  end
 
   # ハッシュタグとメンションのリンク(classが hashtag・mention・u-url・h-card のもの、relが tag のもの)は
   # プレビューの対象にしない
