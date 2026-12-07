@@ -7,6 +7,7 @@ class DomainBlock < ApplicationRecord
   # 最上位のラベルは、英字か、Punycodeにした国際化ドメイン名(xn--)
   validates :domain, format: { with: /\A[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)\z/i }
   validate :cannot_block_local_domain
+  validate :cannot_block_invalid_handle_domain
 
   before_validation :normalize_domain
   # そのドメインのアカウントとのフォロー関係は、ブロックを保存した後でジョブが外す
@@ -37,5 +38,12 @@ class DomainBlock < ApplicationRecord
     return unless domain == local_domain
 
     errors.add(:domain, 'cannot block your own domain')
+  end
+
+  # ハンドルを失ったアカウントのドメインは、どのサーバのものでもないのでブロックできない
+  def cannot_block_invalid_handle_domain
+    return unless domain == Actor::INVALID_HANDLE_DOMAIN
+
+    errors.add(:domain, 'cannot block the domain of invalid handles')
   end
 end

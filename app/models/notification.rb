@@ -182,7 +182,7 @@ class Notification < ApplicationRecord
     return true if recipient.active_mutes.exists?(target_actor: sender, notifications: true)
 
     # ドメインブロックしたサーバの相手でも、フォローしている相手からの通知は受け取る
-    sender.domain.present? && recipient.domain_blocking?(sender.domain.downcase) && !recipient.following.exists?(sender.id)
+    recipient.domain_blocking?(sender) && !recipient.following.exists?(sender.id)
   end
 
   # 受信者がミュートした会話の投稿についての通知か(Mastodonの NotifyService の conversation_muted? と同じ)。

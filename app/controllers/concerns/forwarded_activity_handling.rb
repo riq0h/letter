@@ -23,10 +23,11 @@ module ForwardedActivityHandling
     @forwarded_by.present?
   end
 
-  # 活動の作者を、userがブロック(アカウントかドメインを)しているか。手元に無い作者は
-  # 個別にはブロックしえないので、作者のURIのホストのドメインブロックだけを確かめる
+  # 活動の作者を、userがブロック(アカウントかドメインを)しているか。手元にある作者は、ハンドルのドメインと
+  # id のホストの両方で確かめる。手元に無い作者は個別にはブロックしえないので、作者のURIのホストの
+  # ドメインブロックだけを確かめる
   def author_blocked_by?(user)
-    user.blocking?(@sender) || user.domain_blocking?(author_domain)
+    user.blocking?(@sender) || user.domain_blocking?(@sender || author_domain)
   end
 
   def author_domain

@@ -27,14 +27,15 @@ module ActivityPubObjectHandlers
 
   # 送り主自身のプロフィールの更新。保存する項目は、登録・取り直しと同じ(RemoteActorRecorder。
   # MastodonもUpdateをProcessAccountServiceで処理する)。署名を確かめた本人からの文書なので、
-  # 鍵やinboxもここで入れ替わる。アバター・ヘッダー画像は、受信の処理の中では取りに行かず、ジョブで取り込む
+  # 鍵やinboxもここで入れ替わる。アバター・ヘッダー画像は、受信の処理の中では取りに行かず、ジョブで取り込む。
+  # 文書が今と違うハンドルを名乗るときも、WebFingerでの確かめと改名はジョブに任せる
   def update_actor_profile(object_data)
     if object_data['id'] != @sender.ap_id
       Rails.logger.warn "⚠️ Update actor profile rejected: object id #{object_data['id'].inspect} does not match sender #{@sender.ap_id}"
       return
     end
 
-    RemoteActorRecorder.update!(@sender, object_data)
+    RemoteActorRecorder.update!(@sender, object_data, handle_check: :later)
     Rails.logger.info "👤 Actor profile updated: #{@sender.username}"
   rescue RemoteActorRecorder::Error => e
     # 反映できない更新は記録して受け取りを終える(500を返すと、相手が同じ更新を送り直し続ける)

@@ -13,7 +13,8 @@ class AfterDomainBlockJob < ApplicationJob
     actor = Actor.find_by(id: actor_id, local: true)
     return unless actor
 
-    accounts = Actor.where('LOWER(actors.domain) = ?', domain.to_s.downcase).select(:id)
+    # ハンドルのドメインか、id のホストが、そのドメインのアカウント
+    accounts = Actor.covered_by_domain_block(domain).select(:id)
 
     # そのドメインからのフォローは、承認済みならフォロワーから外し、承認待ちなら断る(どちらもRejectを送る)
     Follow.where(target_actor: actor, actor_id: accounts).find_each do |follow|

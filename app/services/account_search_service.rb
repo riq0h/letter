@@ -86,7 +86,7 @@ class AccountSearchService
     identifier = AccountIdentifier.parse_handle(@query)
     return nil unless identifier
 
-    match = Actor.find_handle(identifier.username, identifier.domain)
+    match = Actor.find_acct(identifier.username, identifier.domain)
     match ||= remote_resolver.resolve_remote_account(identifier.to_s) if @resolve && !local_domain?(identifier.domain)
     return nil if match.nil? || match.suspended?
     return nil if @following && following_ids([match.id]).exclude?(match.id)

@@ -21,6 +21,20 @@ class WebFingerService
     fetch_activitypub_object(actor_uri)
   end
 
+  # WebFingerの答え。subject は応答が名乗る acct(無ければnil)、actor_uri はアクターへのリンク
+  Answer = Struct.new(:subject, :actor_uri)
+
+  # user@domain をWebFingerで引き、答え(応答が名乗る subject と、アクターの id)を返す。アクターの文書は取りに行かない。
+  # 応答が無い・アクターへのリンクが無いときは nil
+  def lookup(username, domain)
+    webfinger_data = fetch_webfinger(username, domain)
+    actor_uri = extract_actor_uri(webfinger_data)
+    return nil unless actor_uri
+
+    subject = webfinger_data['subject']
+    Answer.new(subject.is_a?(String) ? subject : nil, actor_uri)
+  end
+
   private
 
   def parse_acct_uri(acct_uri)

@@ -7,11 +7,14 @@ require_relative 'concerns/emoji_tag_processing'
 # (MastodonのActivityPub::ProcessAccountServiceに当たる)。
 # 署名の確認・取得・WebFinger・プロフィールの更新(Update)のどこから来た文書でも、
 # 保存する項目・鍵の読み方・必須の項目をここでそろえる。
-# 文書が本当にそのid のサーバから来たものかは、呼び出す側で確かめておく
+# 文書が本当にそのid のサーバから来たものかは、呼び出す側で確かめておく。
+# アカウントを見分けるのは id(ap_id)。同じハンドルを名乗る別の id の文書は、WebFingerでそのハンドルが
+# 新しい id を指すと確かめられたときだけ、そのハンドルを持つアカウントの記録を新しい id に付け替える
+# (相手のサーバがデータを失った・実装を替えたときに、フォローなどの関係を保つ。MastodonのProcessAccountServiceと同じ)。
+# 確かめられなければ、付け替えも登録もしない。ハンドルの決め方は RemoteActorHandle
 class RemoteActorRecorder
   include ActorAttachmentProcessing
   include EmojiTagProcessing
-  include ActorIdentityResolver
 
   class Error < StandardError; end
 
@@ -27,6 +30,9 @@ class RemoteActorRecorder
   MAX_PROFILE_FIELDS = 100
   # 他サーバのアバター・ヘッダーの説明の長さの上限(自分の説明は Actor::MAX_IMAGE_DESCRIPTION_LENGTH)。Mastodonは10,000字(MediaAttachment::MAX_DESCRIPTION_HARD_LENGTH_LIMIT)。その2倍
   MAX_REMOTE_IMAGE_DESCRIPTION_LENGTH = 20_000
+  # ハンドルを確かめるために、同じアカウントの文書を取り直すジョブを積む間隔。ハンドルの違う更新が続けて届いても、
+  # 同じハンドルを2つのアカウントが交互に名乗っても、取り直しを繰り返さない
+  HANDLE_CHECK_INTERVAL = 1.hour
 
   # 文書から公開鍵のPEMを読む。publicKey.publicKeyPem を優先し、無ければ FEP-521a の
   # assertionMethod(Multikey)から復元する。読めなければnil
@@ -34,16 +40,37 @@ class RemoteActorRecorder
     new(actor_data).public_key_pem
   end
 
-  # 登録する。登録できない文書なら Error。同じアカウントがもうあれば、そのActorを返す
+  # 登録する。登録できない文書なら Error。同じ id のアカウントがもうあれば、そのActorを返す。
+  # 名乗るハンドルを別の id のアカウントが持っていて、WebFingerでそのハンドルがこの id を指すと確かめられたら、
+  # 新しい行は作らず、そのアカウントを新しい id に付け替えて返す
   # uri: 登録するid。取得したURLと文書のidが(同じサーバの中で)異なるときに、取得したURLを渡す
   # images: アバター・ヘッダーを取り込むジョブを積むか
   def self.create!(actor_data, uri: nil, images: false)
     new(actor_data, uri: uri).create!(images: images)
   end
 
-  # 既存のActorを文書の内容に更新する。反映できない文書なら Error
-  def self.update!(actor, actor_data, images: true)
-    new(actor_data, uri: actor.ap_id).update!(actor, images: images)
+  # 既存のActorを文書の内容に更新する。反映できない文書なら Error。
+  # 文書が今と違うハンドルを名乗っていて、WebFingerで確かめられたら、名前も変える。
+  # handle_check: :later のときは、ここではWebFingerを引かず、文書を取り直すジョブに確かめと改名を任せる
+  # (受信の処理の中では、相手のサーバへ問い合わせない)
+  def self.update!(actor, actor_data, images: true, handle_check: :now)
+    new(actor_data, uri: actor.ap_id).update!(actor, images: images, handle_check: handle_check)
+  end
+
+  # 文書を取った経路(検索・メンションの解決)で、既に知っているアカウントだったとき。
+  # 文書が今と違うハンドルを名乗っていれば、WebFingerで確かめて改名する(MastodonのResolveAccountServiceが
+  # ProcessAccountServiceを通すのと同じ)。名乗るハンドルが今と同じなら、何もしない(WebFingerも引かない)。
+  # 反映できない文書なら、今のままのActorを返す
+  def self.renamed(actor, actor_data)
+    return actor if actor.local?
+
+    recorder = new(actor_data, uri: actor.ap_id)
+    return actor unless recorder.names_another_handle?(actor)
+
+    recorder.update!(actor)
+  rescue Error => e
+    Rails.logger.warn "Could not check the handle of actor #{actor.ap_id}: #{e.message}"
+    actor
   end
 
   # アバター・ヘッダーの説明をどちらも持たない他サーバのアカウントについて、保存済みの文書(raw_data)から
@@ -76,30 +103,47 @@ class RemoteActorRecorder
     check_document!
     raise Error, "Actor #{@uri} has no public key" if public_key_pem.blank?
 
-    attrs = identity_attributes.merge(profile_attributes)
-    actor = Actor.create!(attrs)
+    registered = Actor.find_by(ap_id: @uri)
+    return registered if registered
+
+    handle, confirmed = handles.for_new_actor
+    holder = handles.holders_of(handle).first if confirmed
+    return take_over!(holder, handle) if holder
+
+    attrs = profile_attributes.merge(handle_attributes(handle), ap_id: @uri, local: false)
+    actor = save_with_handle(handle, confirmed: confirmed) { Actor.create!(attrs) }
     after_save(actor, images: images, pins: true)
     actor
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
-    resolved = resolve_actor_identity_conflict(@uri, attrs[:username], attrs[:domain], attrs)
-    return resolved if resolved
-
-    raise Error, "Actor #{@uri} could not be saved: #{e.message}"
+    # 同じアカウントについての別のリクエストが、先に登録していたら、そのアカウントを使う
+    Actor.find_by(ap_id: @uri) || raise(Error, "Actor #{@uri} could not be saved: #{e.message}")
   end
 
-  def update!(actor, images: true)
+  def update!(actor, images: true, handle_check: :now)
     return actor if actor.local?
 
     check_document!
     featured_url_before = actor.featured_url
-    # 同一性の根幹(ap_id・username・domain)は変えない。鍵は、文書から読めたときだけ入れ替える
+    # id(ap_id)は変えない。鍵は、文書から読めたときだけ入れ替える
     attrs = profile_attributes
     attrs = attrs.except(:public_key) if attrs[:public_key].blank?
-    actor.update!(attrs)
+    # 名前(username・domain)は、文書が今と違うハンドルを名乗り、それをWebFingerで確かめられたときだけ変える
+    handle = handles.change_for(actor) if handle_check == :now
+    if handle
+      Rails.logger.info "Actor #{@uri} is renamed from #{actor.acct} to #{handle}" if actor.acct != handle.to_s
+      attrs = attrs.merge(handle_attributes(handle))
+    end
+    save_with_handle(handle, confirmed: handle.present?) { actor.update!(attrs) }
+    check_handle_later(actor) if handle_check == :later && handles.changed_for?(actor)
     after_save(actor, images: images, pins: actor.featured_url != featured_url_before)
     actor
-  rescue ActiveRecord::RecordInvalid => e
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
     raise Error, "Actor #{@uri} could not be updated: #{e.message}"
+  end
+
+  # 文書が、今と違うハンドルを名乗っているか(WebFingerは引かない)
+  def names_another_handle?(actor)
+    handles.changed_for?(actor)
   end
 
   def image_descriptions
@@ -120,18 +164,68 @@ class RemoteActorRecorder
     raise Error, "Actor #{@uri.inspect} has unsupported URI scheme" if ActivityPubOrigin.host_of(@uri).nil?
     raise Error, "Actor #{@uri} is not an account (type #{@data['type'].inspect})" unless ActorFetcher.actor_type?(@data['type'])
     raise Error, "Actor #{@uri} has no inbox" if collection_url(@data['inbox']).nil?
-    return unless document_username.to_s.length > MAX_USERNAME_LENGTH
+
+    check_username_length!(document_username)
+  end
+
+  def check_username_length!(username)
+    return if username.to_s.length <= MAX_USERNAME_LENGTH
 
     raise Error, "Actor #{@uri} has a username longer than #{MAX_USERNAME_LENGTH} characters"
   end
 
-  def identity_attributes
-    {
-      ap_id: @uri,
-      username: document_username,
-      domain: URI.parse(@uri).host,
-      local: false
-    }
+  def handles
+    @handles ||= RemoteActorHandle.new(@data, @uri)
+  end
+
+  # server_host は、ハンドルのドメインが id のホストと違うときだけ入れる。
+  # WebFingerで確かめたハンドル(文書の webfinger)のユーザ名にも、文書のユーザ名と同じ上限を当てる
+  def handle_attributes(handle)
+    check_username_length!(handle.username)
+    host = ActivityPubOrigin.host_of(@uri)
+    { username: handle.username, domain: handle.domain, server_host: (host unless host == handle.domain) }
+  end
+
+  # WebFingerでハンドルが新しい id を指すと確かめられたので、そのハンドルを持つアカウントの記録を新しい id に付け替える
+  # (MastodonのProcessAccountServiceが @webfinger_verified のときに Account.find_remote で見つけた記録を使うのと同じ)。
+  # フォロー・リスト・投稿・通知はそのアカウントに残る。id・inbox・鍵・プロフィールは新しい文書の値にする。
+  # 新しい id のサーバはこちらのフォローを知らないので、フォローを申し込み直す(MastodonのRefollowWorkerと同じ)
+  def take_over!(holder, handle)
+    previous = holder.ap_id
+    attrs = profile_attributes.merge(handle_attributes(handle), ap_id: @uri)
+    save_with_handle(handle, confirmed: true, keeping: holder) { holder.update!(attrs) }
+    Rails.logger.info "Actor #{holder.id} (#{handle}) moves from #{previous} to #{@uri}; WebFinger confirms the handle"
+    Follow.local.where(target_actor: holder).find_each(&:request_again!)
+    after_save(holder, images: true, pins: true)
+    holder
+  end
+
+  # 渡されたブロックで保存する。そのハンドルをほかのアカウント(別の id。keeping は除く)が持っていたら、
+  # 同じトランザクションの中で先に手放させる。手放させるのは、ハンドルがこのアカウントのものだとWebFingerで
+  # 確かめられたときだけ。手放したアカウントの記録(フォロー・投稿・通知)は、そのアカウントに残る。相手のサーバで
+  # 名前を変えたのかもしれないので、文書を取り直して今の名前を確かめる
+  # (MastodonのProcessAccountService#rename_conflicting_account!と同じ)
+  def save_with_handle(handle, confirmed:, keeping: nil)
+    holders = confirmed ? handles.holders_of(handle) - [keeping] : []
+    return yield if holders.empty?
+
+    saved = Actor.transaction do
+      holders.each(&:invalidate_handle!)
+      yield
+    end
+    holders.each do |holder|
+      Rails.logger.info "Handle #{handle} now belongs to #{@uri}; #{holder.ap_id} (actor #{holder.id}) no longer holds it"
+      check_handle_later(holder, reason: 'handle_lost')
+    end
+    saved
+  end
+
+  # 文書を取り直して、今のハンドルを確かめる(ジョブ)。間隔は理由ごとに数える(違うハンドルを名乗る更新の確かめを
+  # 直前にしていても、ハンドルを手放したアカウントの取り直しは積む)
+  def check_handle_later(actor, reason: 'handle_check')
+    return unless Rails.cache.write("#{reason}:#{actor.id}", true, expires_in: HANDLE_CHECK_INTERVAL, unless_exist: true)
+
+    RefreshRemoteActorJob.perform_later(actor.id)
   end
 
   # 文書が名乗るユーザ名。preferredUsername が無ければ、idの最後の部分

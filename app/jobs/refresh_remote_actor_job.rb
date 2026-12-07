@@ -3,6 +3,8 @@
 # フォールバック状態（アバター到達不可）のリモートアクターを再取得し、
 # プロフィール・raw_data・アバター/ヘッダー画像を最新化するジョブ。
 # ActorImageProcessor から死活バックオフ付きで投入される。
+# 文書が名乗るハンドルの確かめ(受信した Update で違うハンドルを名乗ったアカウント、ハンドルを手放したアカウント)にも
+# 使う(RemoteActorRecorder から投入される)。
 class RefreshRemoteActorJob < ApplicationJob
   queue_as :pull
 

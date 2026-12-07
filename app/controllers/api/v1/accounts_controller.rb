@@ -329,12 +329,13 @@ module Api
 
       # acct(username か username@domain)か、このサーバのアカウントのURL(/users/username)から探す。
       # Mastodon(ResolveAccountService)と同じく、先頭の @ は付いていてもよく、ユーザ名・ドメインの大文字小文字は
-      # 区別しない。このサーバのドメインが付いたacctは、このサーバのアカウント
+      # 区別しない。このサーバのドメインが付いたacctは、このサーバのアカウント。
+      # ハンドルを失ったアカウントは「<id>@handle.invalid」で引ける
       def lookup_account(acct, resolve: true)
         return lookup_local_account_url(acct) if acct.match?(/\Ahttps?:\/\//i)
 
         username, domain = acct.delete_prefix('@').split('@', 2)
-        actor = Actor.find_handle(username, domain)
+        actor = Actor.find_acct(username, domain)
         return actor if actor || !resolve || domain.blank? || domain.casecmp?(Rails.application.config.activitypub.domain)
 
         # 知らない他サーバのアカウントは、WebFingerで探す

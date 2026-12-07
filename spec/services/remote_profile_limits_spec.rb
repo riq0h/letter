@@ -144,5 +144,14 @@ RSpec.describe 'Limits on the profile of a remote account', type: :request do
         .to raise_error(RemoteActorRecorder::Error)
       expect(actor.reload).to have_attributes(username: 'dana', display_name: 'Dana')
     end
+
+    it 'does not take in an account whose handle in webfinger, confirmed by WebFinger, has a longer name' do
+      long_name = 'a' * 4_097
+      stub_webfinger("#{long_name}@wide.example" => uri)
+
+      expect { RemoteActorRecorder.create!(document.merge('webfinger' => "acct:#{long_name}@wide.example")) }
+        .to raise_error(RemoteActorRecorder::Error, /username longer than 4096/)
+      expect(Actor.where(ap_id: uri)).not_to exist
+    end
   end
 end

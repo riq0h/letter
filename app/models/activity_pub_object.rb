@@ -810,7 +810,7 @@ class ActivityPubObject < ApplicationRecord
   def unmentioned_reachable_actor_ids(actor_ids)
     return [] if actor_ids.empty?
 
-    Actor.where(id: actor_ids).reject { |target| actor.blocking?(target) || actor.domain_blocking?(target.domain) }.map(&:id)
+    Actor.where(id: actor_ids).reject { |target| actor.blocking?(target) || actor.domain_blocking?(target) }.map(&:id)
   end
 
   # 投稿の活動(Create/Update/Delete)を届ける宛先

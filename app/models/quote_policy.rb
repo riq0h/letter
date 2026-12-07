@@ -153,6 +153,6 @@ class QuotePolicy
   end
 
   def blocked?(actor)
-    @author.blocking?(actor) || @author.domain_blocking?(actor.domain)
+    @author.blocking?(actor) || @author.domain_blocking?(actor)
   end
 end

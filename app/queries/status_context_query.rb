@@ -140,7 +140,7 @@ class StatusContextQuery
 
   def hidden_actor_ids(actor_ids)
     timeline_filter = UserTimelineQuery.new(viewer)
-    hidden = Actor.where(id: actor_ids).select(:id, :domain).select { |actor| timeline_filter.hidden_author?(actor) }.map(&:id)
+    hidden = Actor.where(id: actor_ids).select(:id, :local, :domain, :server_host).select { |actor| timeline_filter.hidden_author?(actor) }.map(&:id)
     (hidden + viewer.blocked_by.where(actor_id: actor_ids).pluck(:actor_id)).to_set
   end
 

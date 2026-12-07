@@ -72,7 +72,8 @@ class RemoteEmojiDiscoveryJob < ApplicationJob
   end
 
   def domain_page(after)
-    scope = Actor.where(local: false).where.not(domain: [nil, '']).where.not(domain: DomainBlock.select(:domain))
+    scope = Actor.where(local: false).where.not(domain: [nil, '', Actor::INVALID_HANDLE_DOMAIN])
+                 .where.not(domain: DomainBlock.select(:domain))
     scope = scope.where('actors.domain > ?', after) if after.present?
     scope.distinct.order(:domain).limit(DOMAIN_PAGE_SIZE).pluck(:domain)
   end

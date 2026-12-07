@@ -36,7 +36,6 @@ module AccountRelationshipActions
   # フォローできない相手か(Mastodonの FollowService#following_not_allowed? と同じ)。
   # ブロックしている・されている相手と、ドメインブロックしたサーバの相手
   def follow_not_allowed?
-    current_user.blocking?(@account) || current_user.blocked_by?(@account) ||
-      (@account.domain.present? && current_user.domain_blocking?(@account.domain.downcase))
+    current_user.blocking?(@account) || current_user.blocked_by?(@account) || current_user.domain_blocking?(@account)
   end
 end

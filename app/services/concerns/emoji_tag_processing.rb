@@ -31,7 +31,8 @@ module EmojiTagProcessing
     icon_url = emoji_tag.dig('icon', 'url')
 
     return unless shortcode.present? && icon_url.present?
-    return if domain.blank?
+    # ハンドルを失ったアカウントのドメインは、どのサーバも表さないので、そのドメインの絵文字としては記録しない
+    return if domain.blank? || domain == Actor::INVALID_HANDLE_DOMAIN
     return unless CustomEmoji.valid_remote_image_url?(icon_url)
 
     existing = CustomEmoji.find_by(shortcode: shortcode, domain: domain)

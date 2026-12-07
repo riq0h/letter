@@ -213,7 +213,7 @@ class ActivityPubContentProcessor
     return false if target_actor.local?
 
     author = object.actor
-    target_actor.suspended? || author.blocking?(target_actor) || author.domain_blocking?(target_actor.domain)
+    target_actor.suspended? || author.blocking?(target_actor) || author.domain_blocking?(target_actor)
   end
 
   # 保存の前に取りに行ったアカウント(MentionAccountResolver)があれば、それを使う

@@ -90,7 +90,7 @@ module ActivityPubInboxProcessing
     if @target_actor.blocking?(@sender)
       log_blocked_activity('Blocked actor')
       head :forbidden
-    elsif @target_actor.domain_blocking?(author_domain)
+    elsif @target_actor.domain_blocking?(@sender || author_domain)
       log_blocked_activity('Domain blocked actor', "(#{author_domain})")
       head :forbidden
     end

@@ -48,7 +48,7 @@ module RelationshipSerializer
       muting_notifications: mute&.notifications || false,
       requested: following_rel&.pending? || false,
       requested_by: followed_by_rel.present? && !followed_by_rel.accepted?,
-      domain_blocking: account.domain.present? && @relationship_cache[:domain_blocking].include?(account.domain),
+      domain_blocking: account.server_domains.any? { |domain| @relationship_cache[:domain_blocking].include?(domain) },
       endorsed: false,
       note: note&.comment || ''
     }
@@ -72,7 +72,7 @@ module RelationshipSerializer
       muting_notifications: mute&.notifications || false,
       requested: following_relationship&.pending? || false,
       requested_by: followed_by_relationship.present? && !followed_by_relationship.accepted?,
-      domain_blocking: account.domain.present? ? current_user.domain_blocking?(account.domain) : false,
+      domain_blocking: current_user.domain_blocking?(account),
       endorsed: false,
       note: note&.comment || ''
     }

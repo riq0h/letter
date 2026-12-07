@@ -27,14 +27,14 @@ class UserTimelineQuery
     relation = relation.where.not(objects: { actor_id: hidden_ids }) if hidden_ids.any?
     return relation unless blocked_domains.any?
 
-    relation.where.not(objects: { actor_id: Actor.where(domain: blocked_domains).select(:id) })
+    relation.where.not(objects: { actor_id: Actor.on_domains(blocked_domains).select(:id) })
   end
 
   # 読み込み済みの投稿の作者を、ブロック・ミュート・ドメインブロックで隠すか
   def hidden_author?(actor)
     return false unless actor
 
-    blocked_actor_ids.include?(actor.id) || muted_actor_ids.include?(actor.id) || blocked_domains.include?(actor.domain)
+    blocked_actor_ids.include?(actor.id) || muted_actor_ids.include?(actor.id) || actor.server_domains.intersect?(blocked_domains)
   end
 
   private
@@ -50,7 +50,8 @@ class UserTimelineQuery
   end
 
   def blocked_domains
-    @blocked_domains ||= user.domain_blocks.pluck(:domain)
+    # ハンドルを失ったアカウントのドメインは、ブロックがあっても誰にも当てない(Actor#server_domains と同じ)
+    @blocked_domains ||= user.domain_blocks.pluck(:domain) - [Actor::INVALID_HANDLE_DOMAIN]
   end
 
   def followed_actor_ids
@@ -72,9 +73,11 @@ class UserTimelineQuery
   def exclude_domain_blocked_users(query)
     return query unless blocked_domains.any?
 
+    # ハンドルのドメインと、それと違うときの id のホスト(server_host)のどちらもブロックしていないもの
     query.where(
-      'actors.domain IS NULL OR actors.domain NOT IN (?)',
-      blocked_domains
+      '(actors.domain IS NULL OR actors.domain NOT IN (:domains)) AND ' \
+      '(actors.server_host IS NULL OR actors.server_host NOT IN (:domains))',
+      domains: blocked_domains
     )
   end
 

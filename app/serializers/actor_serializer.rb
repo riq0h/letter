@@ -15,6 +15,12 @@ class ActorSerializer
     'manuallyApprovesFollowers' => 'as:manuallyApprovesFollowers',
     'featured' => { '@id' => 'toot:featured', '@type' => '@id' },
     'movedTo' => { '@id' => 'as:movedTo', '@type' => '@id' },
+    # FEP-2c59 の webfinger。語の定義は https://purl.archive.org/socialweb/webfinger と同じ
+    # (受け取る側がその文書を取りに行かなくて済むよう、ここに書く)
+    'webfinger' => {
+      '@id' => 'https://purl.archive.org/socialweb/webfinger#webfinger',
+      '@type' => 'http://www.w3.org/2001/XMLSchema#string'
+    },
     'focalPoint' => {
       '@container' => '@list',
       '@id' => 'toot:focalPoint'
@@ -62,6 +68,9 @@ class ActorSerializer
       ],
       'type' => actor.actor_type || 'Person',
       'id' => actor_url,
+      # FEP-2c59: このアカウントのハンドル(Mastodonと同じく acct: を付けない形)。受け取る側は、
+      # preferredUsername と id のホストから組み立てる代わりにこの値を使い、WebFingerで折り返して確かめる
+      'webfinger' => "#{actor.username}@#{Rails.application.config.activitypub.domain}",
       'preferredUsername' => actor.username,
       'name' => convert_emoji_html_to_shortcode(actor.display_name),
       'summary' => convert_emoji_html_to_shortcode(auto_link_urls(actor.note || '')),

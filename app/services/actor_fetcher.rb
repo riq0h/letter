@@ -74,7 +74,8 @@ class ActorFetcher
 
   private
 
-  # 同一性の根幹(ap_id・username・domain)は変えず、それ以外を取り直した文書の内容にする。
+  # id(ap_id)は変えず、それ以外を取り直した文書の内容にする。名前(username・domain)は、文書が違うハンドルを
+  # 名乗り、WebFingerで確かめられたときだけ変わる(RemoteActorRecorder)。
   # 文書が示すアバター・ヘッダーは、ジョブで取り込む(画像が替わっていれば差し替える)
   def update_existing_actor(actor, actor_data)
     RemoteActorRecorder.update!(actor, actor_data)

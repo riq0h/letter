@@ -17,7 +17,7 @@ module Api
             stats: {
               user_count: Actor.local.count,
               status_count: ActivityPubObject.local_status_count,
-              domain_count: Actor.remote.distinct.count(:domain),
+              domain_count: Actor.remote.where.not(domain: Actor::INVALID_HANDLE_DOMAIN).distinct.count(:domain),
               last_week_users: Actor.local.where('created_at > ?', 1.week.ago).count
             },
             trends: [],

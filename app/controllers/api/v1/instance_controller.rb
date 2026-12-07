@@ -10,7 +10,7 @@ module Api
       def peers
         render json: Rails.cache.fetch('api:v1:instance:peers', expires_in: 30.minutes) {
           Actor.where(local: false)
-          .where.not(domain: nil)
+               .where.not(domain: [nil, Actor::INVALID_HANDLE_DOMAIN])
                .distinct
                .pluck(:domain)
                .compact
@@ -89,7 +89,7 @@ module Api
             user_count: Actor.where(local: true).count,
             # 自分のサーバの投稿数(Mastodonと同じ)
             status_count: ActivityPubObject.local_status_count,
-            domain_count: Actor.where(local: false).distinct.count(:domain)
+            domain_count: Actor.where(local: false).where.not(domain: Actor::INVALID_HANDLE_DOMAIN).distinct.count(:domain)
           },
           languages: %w[ja en],
           registrations: false,

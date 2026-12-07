@@ -13,12 +13,13 @@ module Search
       @web_finger_service = WebFingerService.new
     end
 
-    # user@domain の表記(WebFinger)か、アカウントのURLから、他サーバのアカウントを取得する
+    # user@domain の表記(WebFinger)か、アカウントのURLから、他サーバのアカウントを取得する。
+    # ハンドルを失ったアカウントの表記(<id>@handle.invalid)は、問い合わせる先が無いので引かない
     def resolve_remote_account(query)
       return resolve_remote_url(query, only: :account) if url_query?(query)
 
       identifier = AccountIdentifier.parse_handle(query)
-      return nil unless identifier
+      return nil if identifier.nil? || identifier.domain.to_s.casecmp?(Actor::INVALID_HANDLE_DOMAIN)
 
       begin
         actor_data = @web_finger_service.fetch_actor_data(identifier.to_s)
@@ -137,9 +138,11 @@ module Search
       determine_visibility(data) != 'direct'
     end
 
+    # 取得したアカウントの文書を保存する。既に知っているアカウントなら、文書が名乗るハンドルが変わっていれば
+    # WebFingerで確かめて改名する(新しい名前での検索・メンションで、今の名前のアカウントを返す)
     def create_actor_from_data(data)
       existing_actor = Actor.find_by(ap_id: data['id'])
-      return existing_actor if existing_actor
+      return RemoteActorRecorder.renamed(existing_actor, data) if existing_actor
       return nil unless ActorFetcher.actor_type?(data['type'])
 
       actor_fetcher = ActorFetcher.new

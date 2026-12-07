@@ -30,6 +30,8 @@ module AccountSerializer
 
     # アカウント固有のフラグを設定
     result[:suspended] = account.suspended? if account.respond_to?(:suspended?)
+    # ハンドルを失ったアカウント(acct は「<id>@handle.invalid」)。Mastodonと同じく、そのときだけ載せる
+    result[:invalid_handle] = true if account.respond_to?(:invalid_handle?) && account.invalid_handle?
     result[:roles] = account.admin? ? [{ id: '1', name: 'Admin', color: '' }] : [] if is_self
 
     result[:fields] = account_fields(account)

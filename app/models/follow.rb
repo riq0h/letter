@@ -99,6 +99,23 @@ class Follow < ApplicationRecord
     destroy
   end
 
+  # 相手(他サーバのアカウント)の id が変わったときに、新しい id へフォローを申し込み直す
+  # (MastodonのRefollowWorkerが、こちらでフォローを外してから同じ設定でフォローし直すのと同じ)。
+  # 新しい id のサーバはこのフォローを知らないので、新しい申し込みの id で申し込み中に戻し、Follow を送る。
+  # ブーストの表示・通知・言語の選択はそのまま。ホームに入っている投稿は外さない
+  def request_again!
+    return unless actor.local? && !target_actor.local?
+
+    was_accepted = accepted?
+    new_ap_id = generate_follow_ap_id
+    update!(ap_id: new_ap_id, follow_activity_ap_id: new_ap_id, accepted: false, accepted_at: nil)
+    if was_accepted
+      adjust_remote_follower_counts(-1)
+      UpdateFollowerCountsJob.perform_later(actor_id, target_actor_id)
+    end
+    send_follow_activity
+  end
+
   # === ActivityPub関連メソッド ===
 
   def create_accept_activity

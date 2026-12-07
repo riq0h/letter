@@ -39,11 +39,12 @@ class MentionAccountResolver
   private
 
   # 本文に書かれた他サーバのアカウントのうち、まだ知らないもの([username, 小文字のdomain])。
-  # 本文はクライアントが書いた文なので、プレーンテキストとして探す(保存するときと同じ)
+  # 本文はクライアントが書いた文なので、プレーンテキストとして探す(保存するときと同じ)。
+  # ハンドルを失ったアカウントの表記(<id>@handle.invalid)は、問い合わせる先が無いので除く
   def unknown_handles(content)
-    local_domain = Rails.application.config.activitypub.domain
+    skipped = [Rails.application.config.activitypub.domain, Actor::INVALID_HANDLE_DOMAIN]
     ActivityPubContentProcessor.mention_handles(content, html: false)
-                               .select { |_username, domain| domain.present? && !domain.casecmp?(local_domain) }
+                               .select { |_username, domain| domain.present? && skipped.none? { |name| domain.casecmp?(name) } }
                                .map { |username, domain| [username, domain.downcase] }
                                .uniq { |username, domain| self.class.key(username, domain) }
                                .reject { |username, domain| Actor.find_handle(username, domain) }

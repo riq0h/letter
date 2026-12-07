@@ -117,6 +117,21 @@ class Actor < ApplicationRecord
   scope :local, -> { where(local: true) }
   scope :remote, -> { where(local: false) }
   scope :discoverable, -> { where(discoverable: true) }
+  # ドメイン(小文字)のどれかに属する他サーバのアカウント。ハンドルのドメインか、id のホストが当たるもの
+  scope :on_domains, ->(domains) { where(domain: domains).or(where(server_host: domains)) }
+  # そのドメインのブロックが当たる他サーバのアカウント(server_domains と同じ当て方で、大文字小文字を問わない)。
+  # ハンドルを失ったアカウントのドメインは、どのサーバのものでもないので、誰にも当たらない
+  scope :covered_by_domain_block, lambda { |domain|
+    name = domain.to_s.downcase
+    next none if name.blank? || name == INVALID_HANDLE_DOMAIN
+
+    where('LOWER(actors.domain) = :domain OR actors.server_host = :domain', domain: name)
+  }
+
+  # ハンドルを失った他サーバのアカウントのドメイン。そのアカウントは「<こちらでのid>@handle.invalid」になる
+  # (Mastodonが無効なハンドルをAPIで表す形と同じ)。.invalid は実在しない最上位ドメインなので、
+  # 他サーバのアカウントのハンドルとは重ならない
+  INVALID_HANDLE_DOMAIN = 'handle.invalid'
 
   # コールバック
   before_validation :set_ap_urls, if: :local?, on: :create
@@ -311,10 +326,38 @@ class Actor < ApplicationRecord
     conversation_mutes.exists?(conversation_ap_id: status.conversation_key)
   end
 
-  def domain_blocking?(domain)
-    return false unless domain
+  # ドメインをブロックしているか。アカウントを渡したときは、そのアカウントのハンドルのドメインと
+  # id のホストのどちらかをブロックしていれば真(ハンドルのドメインを変えても、サーバのブロックは外れない)
+  def domain_blocking?(target)
+    domains = target.is_a?(Actor) ? target.server_domains : [target].compact_blank
+    return false if domains.empty?
 
-    domain_blocks.exists?(domain: domain)
+    domain_blocks.exists?(domain: domains)
+  end
+
+  # サーバを単位にする扱い(ドメインブロックなど)で、このアカウントに当てはめるドメイン(小文字)。
+  # ハンドルのドメインと、それと違うときの id のホスト。このサーバのアカウントには無い
+  def server_domains
+    return [] if local?
+
+    [domain, server_host].filter_map { |name| name.presence&.downcase }.uniq - [INVALID_HANDLE_DOMAIN]
+  end
+
+  # ハンドルを失っているか(同じハンドルが、別の id のアカウントのものになった)
+  def invalid_handle?
+    !local? && domain == INVALID_HANDLE_DOMAIN
+  end
+
+  # ハンドルを手放す(MastodonのAccount#invalidate_username!に当たる)。フォロー・投稿・通知などの記録は
+  # このアカウントに残したまま、名前だけを「<id>@handle.invalid」にする。id は記録ごとに違うので、
+  # 手放したアカウントどうしでも重ならない。相手のサーバで名前を変えていれば、文書を取り直したときに新しい名前になる
+  def invalidate_handle!
+    raise ArgumentError, 'A local account keeps its handle' if local?
+    return if invalid_handle?
+
+    update_columns(username: id.to_s, domain: INVALID_HANDLE_DOMAIN,
+                   server_host: server_host.presence || ActivityPubOrigin.host_of(ap_id) || domain,
+                   updated_at: Time.current)
   end
 
   # Mastodon互換のacctメソッド
@@ -366,9 +409,11 @@ class Actor < ApplicationRecord
   # 本文に書かれた @username / @username@domain の表記からアカウントを探す。大文字小文字は区別しない
   # (MastodonのAccount.find_remoteと同じ)。このサーバのドメインが付いた表記は、このサーバのアカウントを指す。
   # 表記どおりのものを先に探し、無ければ大文字小文字を無視して探す。
-  # 他サーバのアカウントは、domain の索引で絞ってからユーザ名を比べる(domain は小文字で保存されている)
+  # 他サーバのアカウントは、domain の索引で絞ってからユーザ名を比べる(domain は小文字で保存されている)。
+  # ハンドルを失ったアカウント(<id>@handle.invalid)は、表記からは探せない(MastodonのAccount.find_remoteと同じ)
   def self.find_handle(username, domain = nil)
     return nil if username.blank?
+    return nil if domain.to_s.casecmp?(INVALID_HANDLE_DOMAIN)
 
     domain = nil if domain.blank? || domain.casecmp?(Rails.application.config.activitypub.domain)
     if domain.nil?
@@ -378,6 +423,16 @@ class Actor < ApplicationRecord
         remote.where(domain: [domain, domain.downcase].uniq)
               .where('LOWER(username) = ?', username.downcase).order(:id).first
     end
+  end
+
+  # API で渡された acct(アカウントの lookup・検索)からアカウントを探す。find_handle と同じだが、
+  # ハンドルを失ったアカウントも「<id>@handle.invalid」で探せる(MastodonのResolveAccountServiceと同じ)。
+  # 名前が id の表記と完全に同じときだけ当たる(先頭に 0 を付けた数字では引けない)
+  def self.find_acct(username, domain = nil)
+    return find_handle(username, domain) unless domain.to_s.casecmp?(INVALID_HANDLE_DOMAIN)
+    return nil unless username.to_s.match?(/\A[1-9]\d*\z/)
+
+    remote.find_by(id: username.to_i, domain: INVALID_HANDLE_DOMAIN)
   end
 
   # Shared inbox URLを取得（ActivityPub federation用）
