@@ -60,10 +60,15 @@ RSpec.describe RedeliverActivityJob do
       .not_to have_enqueued_job
   end
 
-  it 'does not retry when the server answers that it will not take the activity' do
-    remote_answers({ success: false, code: 410, error: '410 - gone' })
+  # 相手が受け取らないと答えた応答は、成功とも失敗とも数えない(Mastodonの unsalvageable と同じ)
+  [410, 404, 501].each do |code|
+    it "neither retries nor touches the failure record of the server when it answers #{code}" do
+      create(:unavailable_server, domain: 'down.example', failure_days: 3, error_count: 5)
+      remote_answers({ success: false, code: code, error: "#{code} - not taken" })
 
-    expect { described_class.perform_now(payload, inbox, actor.id, 1) }.not_to have_enqueued_job
+      expect { described_class.perform_now(payload, inbox, actor.id, 1) }.not_to have_enqueued_job
+      expect(UnavailableServer.find_by(domain: 'down.example')).to have_attributes(failure_days: 3, error_count: 5)
+    end
   end
 
   it 'does not deliver to a server whose failures have lasted for the failure period' do

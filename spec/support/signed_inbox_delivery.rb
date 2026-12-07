@@ -11,7 +11,7 @@ module SignedInboxDelivery
     [create(:actor, :remote, public_key: key.public_key.to_pem, **attributes), key]
   end
 
-  # draft-cavage形式(Mastodon 4.6以前・多くのサーバ)の署名を付けたヘッダー。
+  # draft-cavage形式(Mastodonが先に試す形式・多くのサーバ)の署名を付けたヘッダー。
   # overrides の sign_path・sign_body を変えると、送るものと署名したものが食い違うリクエストを作れる。date は署名の時刻
   def cavage_headers(path:, body:, actor:, key:, **overrides)
     overrides.assert_valid_keys(:date, :sign_path, :sign_body)
@@ -27,7 +27,7 @@ module SignedInboxDelivery
         %(signature="#{Base64.strict_encode64(signature)}") }
   end
 
-  # RFC 9421形式(Mastodon 4.7以降が先に試す形式)の署名を付けたヘッダー
+  # RFC 9421形式(Mastodon 4.7以降が、draft-cavage形式に400か401が返ったときに送り直す形式)の署名を付けたヘッダー
   def rfc9421_headers(path:, body:, actor:, key:, created: Time.now.to_i)
     digest = "sha-256=:#{Base64.strict_encode64(OpenSSL::Digest::SHA256.digest(body))}:"
     params = %(("@method" "@target-uri" "content-digest");created=#{created};keyid="#{actor.ap_id}#main-key";alg="rsa-v1_5-sha256")

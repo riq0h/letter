@@ -23,7 +23,7 @@ class RefreshRemotePollJob < ApplicationJob
 
   def refresh(object, on_behalf_of_id)
     data = ActivityPubHttpClient.fetch_verified(object.ap_id, signing_actor: signing_actor(on_behalf_of_id))
-    return unless authored_document?(object, data)
+    return unless ActivityPubOrigin.authored_document?(data, id: object.ap_id, author: object.actor.ap_id)
 
     @sender = object.actor
     update_object_content(data)
@@ -31,12 +31,6 @@ class RefreshRemotePollJob < ApplicationJob
 
   def signing_actor(actor_id)
     (actor_id && Actor.find_by(id: actor_id, local: true)) || Actor.find_by(local: true)
-  end
-
-  # 取り直した文書が、その投稿の作者のものか(消された投稿の Tombstone は使わない)
-  def authored_document?(object, data)
-    data.is_a?(Hash) && data['id'] == object.ap_id && data['type'] != 'Tombstone' &&
-      ActivityPubOrigin.value_or_id(data['attributedTo']) == object.actor.ap_id
   end
 
   # 締め切った投票の最終の票数を反映できなかったとき(相手のサーバが応答しない・投稿が消えた・

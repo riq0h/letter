@@ -3,7 +3,8 @@
 # 組み立て済みの活動を、宛先(inbox)へ送る。投稿の配送(SendActivityJob)も、プロフィールの更新・ピン留め
 # (ActivityDistribution)も、フォローとその承認・拒否、ブロックとその解除、引用リクエストとその応答も、ここで同じ扱いにする:
 # - 配送を止めているサーバ(UnavailableServer)には送らない
-# - 成否をサーバごとに記録する(失敗が続いたサーバは配送を止め、成功すれば再開する)
+# - 成否をサーバごとに記録する(失敗が続いたサーバは配送を止め、成功すれば再開する)。相手が受け取らないと
+#   答えた応答(401・408・429を除く4xxと501)と転送(3xx)は、成功とも失敗とも数えない
 # - 相手の一時的な不調で届かなければ、RedeliverActivityJob で送り直す
 # - まとめて送るときは、応答しないサーバの待ち時間が積み上がらないよう、並べて送る
 # (MastodonのActivityPub::DeliveryWorker が宛先ごとに行うことと同じ)
@@ -81,13 +82,14 @@ class InboxDelivery
     nil
   end
 
-  # 失敗は記録し、成功は失敗の記録があったサーバだけ消す(成功のたびに問い合わせない)
+  # 失敗は記録し、成功(2xx)は失敗の記録があったサーバだけ消す(成功のたびに問い合わせない)。
+  # どちらでもない応答では記録を変えない(MastodonのActivityPub::DeliveryWorker の unsalvageable と同じ)
   def record(domain, result)
     return if domain.blank?
 
     if UnavailableServer.delivery_failure?(result)
       UnavailableServer.record_failure(domain, result[:error])
-    elsif @failing_servers.key?(domain)
+    elsif result[:success] && @failing_servers.key?(domain)
       UnavailableServer.record_success(domain)
     end
   rescue StandardError => e

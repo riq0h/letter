@@ -30,7 +30,8 @@ class UnavailableServer < ApplicationRecord
 
   # 配送失敗として数え、送り直す結果か。応答が無い(タイムアウト・接続できない・名前解決できない)か、5xxなど。
   # 410などそれ以外の4xxは、相手サーバは動いていて「その宛先は無い」と答えているだけなので数えない。
-  # 501も「その配送は受け付けない」という答えなので数えない(Mastodonも送り直さない)
+  # 501も「その配送は受け付けない」という答えなので数えない(Mastodonも送り直さない)。転送(3xx)も数えない。
+  # 失敗に数えない応答は、成功(2xx)でなければ成功にも数えない(失敗した日の数を消さない)
   def self.delivery_failure?(result)
     return false if result[:success]
 

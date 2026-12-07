@@ -135,7 +135,7 @@ RSpec.describe 'Caps on what is taken in from remote documents' do # rubocop:dis
                     options: [{ 'title' => 'Tea', 'votes_count' => 0 }, { 'title' => 'Coffee', 'votes_count' => 0 }])
     end
     let(:tallies) do
-      { 'id' => status.ap_id, 'type' => 'Question', 'content' => '',
+      { 'id' => status.ap_id, 'type' => 'Question', 'attributedTo' => author.ap_id, 'content' => '',
         'oneOf' => ['not an option', { 'name' => 'Tea', 'replies' => { 'totalItems' => 3 } },
                     { 'name' => 'Coffee', 'replies' => { 'totalItems' => 2 } }] }
     end
@@ -156,7 +156,7 @@ RSpec.describe 'Caps on what is taken in from remote documents' do # rubocop:dis
 
     it 'reads the final tallies in the same way' do
       poll.update_columns(expires_at: 1.hour.ago)
-      allow(ActivityPubHttpClient).to receive(:fetch_object).and_return(tallies)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(tallies)
 
       PollExpirationNotifyJob.new.perform(poll.id)
 

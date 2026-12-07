@@ -15,7 +15,8 @@ class HttpSignatureVerifier
   end
 
   def verify!(actor_uri)
-    # Mastodon 4.7+はRFC9421形式で先に署名してくる(Signature-Inputヘッダで判別)。
+    # RFC9421形式の署名(Signature-Inputヘッダで判別)。Mastodon 4.7+は旧draft形式で先に送り、
+    # 400か401が返ったときだけこの形式で送り直す。
     # 旧draft形式(下記)とは署名ベースもヘッダ構造も別物のため、経路を分ける
     return verify_rfc9421!(actor_uri) if rfc9421_request?
 

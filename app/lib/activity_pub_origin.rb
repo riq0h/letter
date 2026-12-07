@@ -46,4 +46,9 @@ module ActivityPubOrigin
     host_a = host_of(uri_a)
     host_a.present? && host_a == host_of(uri_b)
   end
+
+  # 取り直した文書が、その id の投稿を作者本人が出したものか(消された投稿の Tombstone は使わない)
+  def authored_document?(data, id:, author:)
+    data.is_a?(Hash) && data['id'] == id && data['type'] != 'Tombstone' && value_or_id(data['attributedTo']) == author
+  end
 end

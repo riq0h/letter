@@ -44,6 +44,20 @@ RSpec.describe 'Delivery to servers that keep failing', type: :job do
       expect(UnavailableServer.find_by(domain: 'slow.example')).to have_attributes(error_count: 1, reason: 'timeout')
       expect(UnavailableServer.exists?(domain: 'back.example')).to be(false)
     end
+
+    # 相手が受け取らないと答えた応答(401・408・429を除く4xxと501)は、成功とも失敗とも数えない(Mastodonと同じ)。
+    # 落ちかけのサーバや、どのURLにも404を返すドメインの失敗した日の数を消さない
+    [404, 501].each do |code|
+      it "leaves the failure record of a server that answers #{code}" do
+        follower_on('parked.example')
+        create(:unavailable_server, domain: 'parked.example', failure_days: 3, error_count: 5)
+        allow(sender).to receive(:send_activity).and_return({ success: false, code: code, error: "#{code} - refused" })
+
+        expect { SendProfileUpdateJob.perform_now(me.id) }.not_to have_enqueued_job(RedeliverActivityJob)
+
+        expect(UnavailableServer.find_by(domain: 'parked.example')).to have_attributes(failure_days: 3, error_count: 5)
+      end
+    end
   end
 
   it 'does not send a Reject to a server whose failures have lasted for the failure period' do

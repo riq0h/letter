@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 # RFC9421 (HTTP Message Signatures) の受信検証。
-# Mastodon 4.7+はRFC9421で署名したリクエストを先に送り、401なら旧draft形式で
-# 再送する(double-knocking)。本モジュールが無いと全4.7サーバとの通信が
-# 毎回「401→再送」の2往復になる(実測: 旧パーサの拒否1,700件超/ログ窓)。
+# Mastodon 4.7+は旧draft形式(draft-cavage)で先に署名して送り、400か401が返ったときだけ
+# RFC9421で署名して送り直す(double-knocking)。旧draft形式の署名を受け付けなかった
+# リクエストは、この形式でもう一度届く。
 #
 # 対応範囲(Mastodon interopに必要な最小限):
 # - アルゴリズム: rsa-v1_5-sha256(alg省略時もRSA扱い) と ed25519(FEP-521a鍵)
@@ -118,7 +118,7 @@ module Rfc9421SignatureVerification
     # ed25519はFEP-521a(Multikey)で配布された鍵で検証する
     return true if alg.blank? || %w[rsa-v1_5-sha256 ed25519].include?(alg)
 
-    Rails.logger.info "🔐 Unsupported RFC9421 algorithm: #{alg} (falling back to 401 → sender retries with draft)"
+    Rails.logger.info "🔐 Unsupported RFC9421 algorithm: #{alg} (answering 401)"
     false
   end
 

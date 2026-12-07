@@ -51,16 +51,25 @@ class PollExpirationNotifyJob < ApplicationJob
     Rails.logger.debug { "🗳️  Poll #{@poll.id} not yet expired, rescheduled for #{@poll.expires_at + 5.minutes}" }
   end
 
+  # 締め切った後の票数を元のサーバから取る。その投稿の id で応答した、作者本人の文書だけを反映する
+  # (RefreshRemotePollJob と同じ取り方・確かめ方。Mastodonの ActivityPub::FetchRemotePollService も
+  # 署名して取り、id の合う文書だけを使う)
   def fetch_remote_poll_results(poll)
-    data = ActivityPubHttpClient.fetch_object(poll.object.ap_id)
+    object = poll.object
+    data = ActivityPubHttpClient.fetch_verified(object.ap_id, signing_actor: signing_actor(poll))
 
-    if data
+    if ActivityPubOrigin.authored_document?(data, id: object.ap_id, author: object.actor.ap_id)
       update_poll_from_remote_data(poll, data)
     else
       Rails.logger.warn "🗳️  Failed to fetch remote poll results for poll #{poll.id}"
     end
   rescue StandardError => e
     Rails.logger.error "🗳️  Failed to fetch remote poll results: #{e.message}"
+  end
+
+  # 投票したこのサーバのアカウントの鍵で署名する(フォロワー限定の投票は、署名の無い取得には返らない)
+  def signing_actor(poll)
+    poll.voters.where(local: true).order(:id).first || Actor.find_by(local: true)
   end
 
   def update_poll_from_remote_data(poll, data)

@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 # RFC9421 (HTTP Message Signatures) 受信検証。
-# Mastodon 4.7+はRFC9421で先に署名し、401なら旧draftで再送する(double-knocking)
+# Mastodon 4.7+は旧draft形式で先に署名し、400か401が返ったときだけRFC9421で送り直す(double-knocking)
 RSpec.describe HttpSignatureVerifier do
   let(:keypair) { OpenSSL::PKey::RSA.new(2048) }
   let(:actor) do

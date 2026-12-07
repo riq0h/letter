@@ -65,11 +65,12 @@ class RedeliverActivityJob < ApplicationJob
     object.is_a?(Hash) && object['type'] == 'Follow' && !Follow.exists?(follow_activity_ap_id: object['id'], accepted: true)
   end
 
+  # 失敗は記録し、成功(2xx)なら失敗の記録を消す。相手が受け取らないと答えた応答では記録を変えない。
   # 成否の記録に失敗しても(ロックの競合など)、送り直しの予定は続ける(InboxDelivery#recordと同じ)
   def record_result(domain, result)
     if UnavailableServer.delivery_failure?(result)
       UnavailableServer.record_failure(domain, result[:error])
-    else
+    elsif result[:success]
       UnavailableServer.record_success(domain)
     end
   rescue StandardError => e

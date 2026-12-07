@@ -147,10 +147,28 @@ RSpec.describe ActivityPubHttpClient do
 
       expect(sent['Host']).to eq('origin.example:8443')
       signature = sent['Signature'][/signature="([^"]+)"/, 1]
-      signing_string = ['(request-target): get /users/alice?page=1', 'host: origin.example:8443', "date: #{sent['Date']}",
-                        "accept: #{described_class::ACCEPT_HEADERS}"].join("\n")
+      signing_string = ['(request-target): get /users/alice?page=1', 'host: origin.example:8443', "date: #{sent['Date']}"].join("\n")
       expect(signer.private_key_object.public_key.verify(OpenSSL::Digest.new('SHA256'), Base64.decode64(signature), signing_string))
         .to be(true)
+    end
+
+    # 途中のCDNが Accept を書き換えても署名が合うよう、Accept は送るが署名の対象にしない(Mastodonと同じ)
+    it 'sends the Accept header without signing it, so that a signed request still verifies after a CDN rewrites Accept' do
+      signer = create(:actor, local: true)
+      sent = nil
+      allow(OutboundHttp).to receive(:get) do |_uri, **options|
+        sent = options[:headers]
+        document
+      end
+
+      client.fetch_object(uri, signing_actor: signer)
+
+      expect(sent['Accept']).to eq(described_class::ACCEPT_HEADERS)
+      expect(sent['Signature']).to include('headers="(request-target) host date"')
+      # 受け取った側は、書き換えられた Accept のまま、署名に並んだヘッダだけで検証する
+      received = sent.merge('Accept' => '*/*')
+      verifier = HttpSignatureVerifier.new(method: 'GET', path: '/users/alice?page=1', headers: received, body: '')
+      expect(verifier.verify!(signer.ap_id)).to be(true)
     end
   end
 end

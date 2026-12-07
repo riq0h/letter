@@ -301,12 +301,12 @@ class ActivityPubHttpClient
     uri = URI(url)
 
     # GETリクエスト用の署名対象文字列（content-typeを除外）。(request-target) は実際に送る
-    # パスとクエリ(Mastodonと同じ)。クエリを落とすと、ページ付きのコレクションなどで署名が合わない
+    # パスとクエリ(Mastodonと同じ)。クエリを落とすと、ページ付きのコレクションなどで署名が合わない。
+    # Accept は送るが署名には入れない(Mastodonと同じ)。途中のCDNが Accept を書き換えると、署名が合わなくなる
     signing_string = [
       "(request-target): get #{uri.request_uri}",
       "host: #{OutboundHttp.host_header(uri)}",
-      "date: #{date}",
-      "accept: #{ACCEPT_HEADERS}"
+      "date: #{date}"
     ].join("\n")
 
     private_key = actor.private_key_object
@@ -318,7 +318,7 @@ class ActivityPubHttpClient
     signature_params = [
       "keyId=\"#{actor.ap_id}#main-key\"",
       'algorithm="rsa-sha256"',
-      'headers="(request-target) host date accept"',
+      'headers="(request-target) host date"',
       "signature=\"#{encoded_signature}\""
     ]
 
