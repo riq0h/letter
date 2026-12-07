@@ -7,6 +7,8 @@ class TimelineQuery
   # 余裕(見せないものを除くぶん)を足した数。読んだエントリは投稿と関連をすべて読み込むので、多めに読みすぎない
   FEED_READ_SIZE = 40
   FEED_READ_ROUNDS = 5
+  # 公開タイムラインで、自分だけで続けたスレッドかを確かめるために返信先をたどる段数の上限
+  SELF_THREAD_DEPTH = 100
 
   def initialize(user, params = {})
     @user = user
@@ -105,9 +107,10 @@ class TimelineQuery
 
   # 各タイムラインに載る投稿の条件(並び順・件数・ページングを除く)。ストリーミングで、
   # 新しい投稿がそのタイムラインに載るかを確かめるのにも使う。
-  # local・remote・only_mediaの絞り込みはMastodonのPublicFeedと同じ
+  # local・remote・only_mediaの絞り込みと返信の扱いはMastodonのPublicFeedと同じ。返信は、作者が自分だけで
+  # 続けたスレッドのものだけを載せ、ホームの返信の規則は掛けない(ログインしていてもいなくても同じ投稿が並ぶ)
   def public_timeline_scope
-    apply_feed_filters(base_timeline_query.where(visibility: 'public'))
+    apply_feed_filters(without_replies(base_timeline_query(home_replies: false).where(visibility: 'public')))
   end
 
   # タグのタイムライン。any・all・noneのタグと、local・remote・only_mediaの絞り込みはMastodonのTagFeedと同じ。
@@ -167,6 +170,24 @@ class TimelineQuery
 
   def remote_only?
     filter?(:remote) && !filter?(:local)
+  end
+
+  # 返信でない投稿と、作者が自分だけで続けたスレッドの返信だけにする(Mastodonの Status.without_replies と同じ)。
+  # 返信先を同じ作者の投稿だけでたどり、返信でない投稿に行き着くものを載せる。ほかの人への返信に自分で続けた
+  # ものは、ほかの人宛のままなので載せない(Mastodonの Status#carried_over_reply_to_account_id と同じ)。
+  # 途中の投稿が手元に無いものも、相手が分からないので載せない。たどるのは SELF_THREAD_DEPTH 段まで
+  def without_replies(statuses)
+    statuses.where(
+      'objects.in_reply_to_ap_id IS NULL OR EXISTS (' \
+      'WITH RECURSIVE thread(reply_to, depth) AS (' \
+      'SELECT objects.in_reply_to_ap_id, 0 ' \
+      'UNION ALL ' \
+      'SELECT parents.in_reply_to_ap_id, thread.depth + 1 FROM thread ' \
+      'JOIN objects parents ON parents.ap_id = thread.reply_to AND parents.actor_id = objects.actor_id ' \
+      'WHERE thread.depth < ?) ' \
+      'SELECT 1 FROM thread WHERE reply_to IS NULL)',
+      SELF_THREAD_DEPTH
+    )
   end
 
   def apply_feed_filters(statuses)

@@ -176,6 +176,37 @@ RSpec.describe Streaming::Session do
       expect(sent.pluck('stream')).to eq([%w[public:media]])
     end
 
+    it 'sends a thread continuation but not a reply to someone else to the public streams' do
+      subscribe('public')
+      reply = create(:activity_pub_object, :remote, actor: author, in_reply_to_ap_id: local_status.ap_id)
+      continuation = create(:activity_pub_object, :remote, actor: author, in_reply_to_ap_id: remote_status.ap_id)
+
+      deliver('status', reply.id)
+      deliver('status', continuation.id)
+
+      expect(sent.map { |message| payload(message)['id'] }).to eq([continuation.id.to_s])
+    end
+
+    it 'sends the third post of a thread its author continued alone to the public streams' do
+      subscribe('public')
+      second = create(:activity_pub_object, :remote, actor: author, in_reply_to_ap_id: remote_status.ap_id)
+      third = create(:activity_pub_object, :remote, actor: author, in_reply_to_ap_id: second.ap_id)
+
+      deliver('status', third.id)
+
+      expect(sent.map { |message| payload(message)['id'] }).to eq([third.id.to_s])
+    end
+
+    it 'does not send a post its author added under their own reply to someone else to the public streams' do
+      subscribe('public')
+      reply = create(:activity_pub_object, :remote, actor: author, in_reply_to_ap_id: local_status.ap_id)
+      follow_up = create(:activity_pub_object, :remote, actor: author, in_reply_to_ap_id: reply.ap_id)
+
+      deliver('status', follow_up.id)
+
+      expect(sent).to be_empty
+    end
+
     it 'does not send a followers-only post to the public streams' do
       subscribe('public')
 
