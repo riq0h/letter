@@ -5,7 +5,10 @@ class List < ApplicationRecord
   has_many :list_memberships, dependent: :destroy
   has_many :members, through: :list_memberships, source: :actor
 
-  validates :title, presence: true, length: { maximum: 100 }
+  # 名前の長さの上限。Mastodonは256字(List::TITLE_LENGTH_LIMIT)。その2倍
+  TITLE_LENGTH_LIMIT = 512
+
+  validates :title, presence: true, length: { maximum: TITLE_LENGTH_LIMIT }
   validates :replies_policy, inclusion: { in: %w[list followed none] }
   validates :exclusive, inclusion: { in: [true, false] }
 

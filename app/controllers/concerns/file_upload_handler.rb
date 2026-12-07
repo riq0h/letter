@@ -68,8 +68,9 @@ module FileUploadHandler
     update_params = account_params.except(:avatar, :header, :fields_attributes, :locked, :bot)
     update_params.merge!(locked_and_bot_attributes)
 
-    # fields_attributesをfieldsに変換
-    update_params[:fields] = submitted_fields if params.key?(:fields_attributes)
+    # 補足情報。添字をキーにしたハッシュ(fields_attributes[0][name]=…)でも、JSONの配列でもよい(Mastodonと同じ)。
+    # すべて消したときは空にする(設定画面は、空のときに入力欄を1行出す)
+    update_params[:fields] = ProfileFields.serialize(params[:fields_attributes]) if params.key?(:fields_attributes)
 
     if current_user.update(update_params)
       authorize_all_follow_requests if unlocked?
@@ -81,22 +82,6 @@ module FileUploadHandler
   rescue UploadedMediaSanitizer::Error
     # 途中で壊れている画像など、書き出し直せなかったもの。元のファイルは保存しない
     render_validation_failed('Validation failed: Image could not be processed')
-  end
-
-  # 補足情報。添字をキーにしたハッシュ(fields_attributes[0][name]=…)でも、JSONの配列でもよい(Mastodonと同じ)
-  def submitted_fields
-    submitted = params[:fields_attributes]
-    entries = if submitted.is_a?(Array) then submitted
-              elsif submitted.respond_to?(:values) then submitted.values
-              else []
-              end
-    fields = entries.filter_map do |field|
-      next unless field.is_a?(ActionController::Parameters) || field.is_a?(Hash)
-
-      { 'name' => field[:name].to_s.strip, 'value' => field[:value].to_s.strip }
-    end
-    # すべて消したときは空にする(設定画面は、空のときに入力欄を1行出す)
-    fields.select { |field| field['name'].present? || field['value'].present? }.presence&.to_json
   end
 
   # クライアントの locked は承認制の列に、bot はアカウントの種類(Service/Person)に保存する
@@ -145,9 +130,9 @@ module FileUploadHandler
     current_user.update!(settings: (current_user.settings || {}).merge(defaults))
   end
 
+  # 理由は error に入れる(Mastodonと同じ「Validation failed: 理由」。クライアントは error だけを表示する)
   def render_account_update_errors
-    errors = current_user.errors.full_messages
-    Rails.logger.error "Account update failed: #{errors}"
-    render_validation_failed_with_details('Update failed', errors)
+    Rails.logger.error "Account update failed: #{current_user.errors.full_messages}"
+    render_validation_error(current_user)
   end
 end

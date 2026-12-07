@@ -182,7 +182,7 @@
         </div>
 
         <!-- URL設定欄 -->
-        <div data-controller="profile-links">
+        <div data-controller="profile-links" data-profile-links-max-value="<%= ProfileFields::MAX_FIELDS %>">
           <div class="flex items-center justify-between mb-3">
             <label class="block text-sm text-gray-700" class="text-normal">
               プロフィールリンク
@@ -201,13 +201,13 @@
                 <% existing_links.each_with_index do |link, index| %>
                   <div class="profile-link-item flex items-center gap-3" data-profile-links-target="item">
                     <div class="w-24">
-                      <input type="text" name="actor[fields][][name]" 
+                      <input type="text" name="actor[fields][][name]" maxlength="<%= ProfileFields::MAX_CHARACTERS %>"
                              value="<%= link['name'] %>"
                              placeholder="ラベル"
                              class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm">
                     </div>
                     <div class="flex-1">
-                      <input type="text" name="actor[fields][][value]" 
+                      <input type="text" name="actor[fields][][value]" maxlength="<%= ProfileFields::MAX_CHARACTERS %>"
                              value="<%= link['value'] %>"
                              placeholder="値を入力"
                              class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm">
@@ -224,14 +224,14 @@
                 <!-- JSON解析エラーの場合はデフォルトを表示 -->
                 <div class="profile-link-item flex items-center gap-3" data-profile-links-target="item">
                   <div class="w-24">
-                    <input type="text" name="actor[fields][][name]" 
+                    <input type="text" name="actor[fields][][name]" maxlength="<%= ProfileFields::MAX_CHARACTERS %>"
                            value=""
                            placeholder="ラベル"
                            class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm"
                            class="text-normal">
                   </div>
                   <div class="flex-1">
-                    <input type="text" name="actor[fields][][value]" 
+                    <input type="text" name="actor[fields][][value]" maxlength="<%= ProfileFields::MAX_CHARACTERS %>"
                            value=""
                            placeholder="値を入力"
                            class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm"
@@ -249,14 +249,14 @@
               <!-- 既存データがない場合のデフォルト表示 -->
               <div class="profile-link-item flex items-center gap-3" data-profile-links-target="item">
                 <div class="w-24">
-                  <input type="text" name="actor[fields][][name]" 
+                  <input type="text" name="actor[fields][][name]" maxlength="<%= ProfileFields::MAX_CHARACTERS %>"
                          value=""
                          placeholder="ラベル"
                          class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm"
                          class="text-normal">
                 </div>
                 <div class="flex-1">
-                  <input type="text" name="actor[fields][][value]" 
+                  <input type="text" name="actor[fields][][value]" maxlength="<%= ProfileFields::MAX_CHARACTERS %>"
                          value=""
                          placeholder="値を入力"
                          class="w-full px-3 py-2 border border-gray-300 focus:border-gray-500 transition-colors text-sm"
@@ -273,7 +273,7 @@
           </div>
           
           <p class="text-xs text-gray-500 mt-3" class="page-heading">
-            プロフィールページに表示されるリンクを設定できます（最大5個まで）。ラベルと値で:絵文字名:が使用できます。
+            プロフィールページに表示されるリンクを設定できます（最大<%= ProfileFields::MAX_FIELDS %>個まで）。ラベルと値で:絵文字名:が使用できます。
           </p>
         </div>
       </div>

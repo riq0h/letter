@@ -65,6 +65,11 @@ class MediaAttachment < ApplicationRecord
     'AND (SELECT quoted.local FROM objects quoted WHERE quoted.id = quote_posts.quoted_object_id) = 1'
   ].freeze
 
+  # 自分の添付の代替テキストの長さの上限(Mastodonの MediaAttachment::MAX_DESCRIPTION_LENGTH と同じ)。
+  # クライアントには configuration.media_attachments.description_limit で知らせる。
+  # 他サーバの添付の説明は、受け取るときに切る(ActivityPubMediaHandler::MAX_REMOTE_DESCRIPTION_LENGTH)
+  MAX_DESCRIPTION_LENGTH = 10_000
+
   # 新しい投稿に載せられない添付が指定された(MastodonのPostStatusService#validate_media!が上げる
   # Mastodon::ValidationErrorに当たる)
   class Unattachable < StandardError; end
@@ -102,6 +107,7 @@ class MediaAttachment < ApplicationRecord
   validates :file_size, presence: true, numericality: { greater_than: 0 }
   validates :content_type, presence: true
   validates :file_name, presence: true
+  validates :description, length: { maximum: MAX_DESCRIPTION_LENGTH }, if: -> { will_save_change_to_description? && actor&.local? }
 
   validate :validate_file_size_by_type
   validate :validate_mime_type_by_media_type

@@ -103,7 +103,7 @@ module Api
               max_featured_tags: FeaturedTag::LIMIT,
               # Mastodon 4.6互換: プロフィール編集UIの文字数上限表示に使われる
               max_note_length: 500,
-              max_display_name_length: 30
+              max_display_name_length: 40
             },
             statuses: {
               max_characters: Rails.application.config.activitypub.character_limit,

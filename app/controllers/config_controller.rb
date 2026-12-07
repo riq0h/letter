@@ -250,30 +250,19 @@ class ConfigController < ApplicationController
 
     actor_params = params.expect(actor: [:note, :avatar, :header, :display_name, { fields: %i[name value] }])
 
-    # fieldsパラメータの再構成（配列形式からハッシュの配列へ）。
-    # 入力欄は常に1行以上あるので、全行を空にして送られたときは補足情報をすべて消す(空にすると、次に
-    # 開いたときも入力欄が1行出る)
-    if params[:actor].key?(:fields)
-      fields_array = []
-      Array(params[:actor][:fields]).each do |field|
-        fields_array << { name: field[:name], value: field[:value] } if field[:name].present? || field[:value].present?
-      end
-      actor_params[:fields] = fields_array.presence&.to_json
-    end
+    # 補足情報。入力欄は常に1行以上あるので、全行を空にして送られたときは補足情報をすべて消す(空にすると、次に
+    # 開いたときも入力欄が1行出る)。数と長さの上限は、クライアントからの編集(update_credentials)と同じ
+    actor_params[:fields] = ProfileFields.serialize(params[:actor][:fields]) if params[:actor].key?(:fields)
 
-    # アバター画像の処理
-    if actor_params[:avatar].present?
-      process_avatar_upload(actor_params[:avatar])
-      actor_params.delete(:avatar)
-    end
+    # アバター・ヘッダーは、ほかの項目を保存できてから付ける(保存を断られたときに、画像だけが差し替わらないように。
+    # クライアントからの編集と同じ順)
+    avatar = actor_params.delete(:avatar)
+    header = actor_params.delete(:header)
+    return false unless current_user.update(actor_params)
 
-    # ヘッダー画像の処理
-    if actor_params[:header].present?
-      process_header_upload(actor_params[:header])
-      actor_params.delete(:header)
-    end
-
-    current_user.update(actor_params)
+    process_avatar_upload(avatar) if avatar.present?
+    process_header_upload(header) if header.present?
+    true
   rescue StandardError => e
     Rails.logger.error "User profile update failed: #{e.message}"
     false

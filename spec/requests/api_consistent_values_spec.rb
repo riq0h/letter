@@ -92,7 +92,8 @@ RSpec.describe 'API values consistent with Mastodon', type: :request do
 
       expect(v1.dig('accounts', 'max_featured_tags')).to eq(FeaturedTag::LIMIT)
       expect(v2.dig('accounts', 'max_featured_tags')).to eq(FeaturedTag::LIMIT)
-      expect(v1['media_attachments']).to eq(v2['media_attachments'])
+      # 代替テキストの長さ(description_limit)は、Mastodonと同じくv2だけが出す
+      expect(v1['media_attachments']).to eq(v2['media_attachments'].except('description_limit'))
       expect(v1['polls']).to eq(v2['polls'])
       expect(v1.dig('polls', 'max_expiration')).to eq(Poll::MAX_EXPIRATION.to_i)
     end

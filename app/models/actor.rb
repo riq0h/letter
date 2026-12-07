@@ -91,6 +91,8 @@ class Actor < ApplicationRecord
   validates :password, length: { minimum: 8 }, if: -> { local? && password.present? }
   validates :display_name, length: { maximum: 500 }, allow_nil: true
   validates :note, length: { maximum: 10_000 }, allow_nil: true
+  # このサーバのアカウントの補足情報は、数に上限がある(Mastodonの validates :fields, length と同じ)
+  validate :profile_fields_within_limit, if: -> { local? && will_save_change_to_fields? }
 
   # このサーバのアカウントは1つだけ(ホームのタイムライン・署名付きの取得などは、このサーバのアカウントを
   # 1つとみなして動く)。作るときだけ確かめるので、すでに複数あっても保存はできる。
@@ -384,6 +386,12 @@ class Actor < ApplicationRecord
   end
 
   private
+
+  def profile_fields_within_limit
+    return if ProfileFields.count(fields) <= ProfileFields::MAX_FIELDS
+
+    errors.add(:fields, :too_long, count: ProfileFields::MAX_FIELDS)
+  end
 
   def remote_profile_url
     return nil if raw_data.blank?

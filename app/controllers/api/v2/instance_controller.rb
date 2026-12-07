@@ -64,7 +64,11 @@ module Api
             max_featured_tags: FeaturedTag::LIMIT,
             # Mastodon 4.6互換: プロフィール編集UIの文字数上限表示に使われる
             max_note_length: 500,
-            max_display_name_length: 30
+            max_display_name_length: 40,
+            # 補足情報の数と、名前・値の長さ。update_credentials と設定画面が受け付ける上限と同じ値
+            max_profile_fields: ProfileFields::MAX_FIELDS,
+            profile_field_name_limit: ProfileFields::MAX_CHARACTERS,
+            profile_field_value_limit: ProfileFields::MAX_CHARACTERS
           },
           statuses: {
             max_characters: Rails.application.config.activitypub.character_limit,
@@ -72,6 +76,8 @@ module Api
             characters_reserved_per_url: 23
           },
           media_attachments: {
+            # 代替テキストの長さ。クライアントは、この値が無いと短い既定値で入力を止める
+            description_limit: MediaAttachment::MAX_DESCRIPTION_LENGTH,
             supported_mime_types: MediaAttachmentCreationService::ALLOWED_MIME_TYPES,
             image_size_limit: MediaAttachment::MAX_IMAGE_SIZE,
             image_matrix_limit: UploadedMediaSanitizer::MAX_IMAGE_PIXELS,

@@ -3,7 +3,7 @@
 class MediaAttachmentCreationService
   include BlobStorage
 
-  # 受け付けられないファイル(形式・大きさ)。理由はクライアントに返してよい文
+  # 受け付けられないアップロード(ファイルの形式・大きさ、代替テキストの長さ)。理由はクライアントに返してよい文
   class UnacceptableFile < ArgumentError; end
 
   # focus: 注目点(Mastodon APIの "x,y")。読み取れなければ付けない
@@ -20,6 +20,7 @@ class MediaAttachmentCreationService
   # 画像と動画は、メタデータを取り除いて書き出し直したファイルを保存する。
   # 幅・高さ・blurhashは、保存するファイル(回転を済ませたもの)から求める
   def create_from_file(file)
+    validate_description!
     file_info = extract_file_info(file, validate_file!(file))
 
     with_source_file(file) do |source_path|
@@ -40,6 +41,15 @@ class MediaAttachmentCreationService
   private
 
   attr_reader :user, :description, :focus, :processing_status
+
+  # 代替テキストが長すぎるときは、ファイルを書き出して保存する前に断る(保存の検証で断ると、保存先にファイルが残る)。
+  # 返す文は、Mastodonが検証の失敗で返すものと同じ
+  def validate_description!
+    limit = MediaAttachment::MAX_DESCRIPTION_LENGTH
+    return if description.to_s.length <= limit
+
+    raise UnacceptableFile, "Validation failed: Description is too long (maximum is #{limit} characters)"
+  end
 
   # 受け付けられる形式と大きさかを確かめ、ファイルの形式(MIMEタイプ)を返す
   def validate_file!(file)

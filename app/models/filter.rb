@@ -11,7 +11,10 @@ class Filter < ApplicationRecord
 
   array_field :context
 
-  validates :title, presence: true, length: { maximum: 100 }
+  # 名前の長さの上限。Mastodonは256字(CustomFilter::TITLE_LENGTH_LIMIT)。その2倍
+  TITLE_LENGTH_LIMIT = 512
+
+  validates :title, presence: true, length: { maximum: TITLE_LENGTH_LIMIT }
   validates :context, presence: true
   # 一覧から外すのは hide だけ。warn と blur は一致を filtered で伝え、どう見せるかはクライアントが決める
   # (MastodonのCustomFilterの action と同じ3つ)
