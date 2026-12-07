@@ -163,5 +163,32 @@ RSpec.describe 'Search query interpretation', type: :request do
       expect(search(q: "#{base_url}/@owner")['accounts'].pluck('username')).to eq(['owner'])
       expect(search(q: "#{base_url}/users/owner")['accounts'].pluck('username')).to eq(['owner'])
     end
+
+    context 'when the scheme is written in capital letters' do
+      it 'resolves the URL when resolve is set' do
+        id = 'https://remote.example/users/alice'
+        allow(ActivityPubHttpClient).to receive(:fetch_verified).with('https://remote.example/@alice').and_return(actor_document(id))
+
+        body = search(q: 'HTTPS://remote.example/@alice', resolve: 'true')
+
+        expect(body['accounts'].pluck('acct')).to eq(['alice@remote.example'])
+        expect(body['statuses']).to be_empty
+      end
+
+      it 'returns a known account for its id URL without fetching' do
+        remote('alice', 'remote.example')
+
+        body = search(q: 'Https://remote.example/users/alice', resolve: 'true')
+
+        expect(body['accounts'].pluck('acct')).to eq(['alice@remote.example'])
+        expect(ActivityPubHttpClient).not_to have_received(:fetch_verified)
+      end
+
+      it 'finds the local account by its profile URL' do
+        url = "#{base_url}/@owner".sub('http', 'HTTP')
+
+        expect(search(q: url)['accounts'].pluck('username')).to eq(['owner'])
+      end
+    end
   end
 end

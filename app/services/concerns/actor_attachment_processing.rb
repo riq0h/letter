@@ -27,12 +27,12 @@ module ActorAttachmentProcessing
     decode_html_entities(summary)
   end
 
+  # attachment は配列でも、1つのオブジェクトでもよい(Mastodonの property_values と同じ)。
+  # name か value が文字列でない項目は読まない(Mastodonも、そういう項目をプロフィールに出さない)
   def extract_fields_from_attachments(actor_data)
-    attachments = actor_data['attachment'] || []
-    return [] unless attachments.is_a?(Array)
-
-    attachments.filter_map do |attachment|
+    Array.wrap(actor_data['attachment']).filter_map do |attachment|
       next unless attachment.is_a?(Hash) && attachment['type'] == 'PropertyValue'
+      next unless attachment['name'].is_a?(String) && attachment['value'].is_a?(String)
 
       {
         name: decode_field_text(attachment['name']),

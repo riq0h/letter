@@ -39,6 +39,24 @@ RSpec.describe RemoteActorRecorder do
       expect(CustomEmoji.find_by(shortcode: 'wave', domain: 'origin.example')).to be_present
     end
 
+    it 'reads an attachment that is a single object instead of a list' do
+      field = { 'type' => 'PropertyValue', 'name' => 'Site', 'value' => 'origin.example' }
+
+      actor = described_class.create!(document.merge('attachment' => field))
+
+      expect(JSON.parse(actor.fields)).to eq([{ 'name' => 'Site', 'value' => 'origin.example' }])
+    end
+
+    it 'skips a field whose name or value is not text, and still saves the account' do
+      attachment = [{ 'type' => 'PropertyValue', 'name' => 1, 'value' => 'x' },
+                    { 'type' => 'PropertyValue', 'name' => 'Pronouns', 'value' => { 'en' => 'they' } },
+                    { 'type' => 'PropertyValue', 'name' => 'Site', 'value' => 'origin.example' }]
+
+      actor = described_class.create!(document.merge('attachment' => attachment))
+
+      expect(JSON.parse(actor.fields)).to eq([{ 'name' => 'Site', 'value' => 'origin.example' }])
+    end
+
     it 'saves the same fields whichever way the account is first seen' do
       compared = %w[username domain display_name note actor_type inbox_url outbox_url followers_url following_url
                     featured_url shared_inbox_url public_key fields discoverable manually_approves_followers]

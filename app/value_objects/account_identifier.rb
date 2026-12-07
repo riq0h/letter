@@ -87,8 +87,17 @@ class AccountIdentifier
     new(match[1], match[2])
   end
 
-  # http(s) のURLかどうか。URLはアカウントの表記(user@domain)とは別に、取得して種類を確かめる
+  # http(s) のURLかどうか。URLはアカウントの表記(user@domain)とは別に、取得して種類を確かめる。
+  # スキームは大文字でもよい(MastodonのSearchService#url_query?と同じ)
   def self.url_query?(string)
-    string.to_s.match?(/\Ahttps?:\/\/\S+\z/)
+    string.to_s.match?(/\Ahttps?:\/\/\S+\z/i)
+  end
+
+  # URLなら、スキームを小文字にして返す(保存してある識別子やこのサーバのURLと比べられるようにする)。
+  # URLでなければそのまま返す
+  def self.downcase_url_scheme(string)
+    return string unless url_query?(string)
+
+    string.to_s.sub(/\A[a-z]+/i, &:downcase)
   end
 end

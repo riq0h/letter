@@ -155,7 +155,7 @@ class SearchInteractor
   end
 
   def search_query
-    @search_query ||= params[:q].to_s.strip
+    @search_query ||= AccountIdentifier.downcase_url_scheme(params[:q].to_s.strip)
   end
 
   def search_type

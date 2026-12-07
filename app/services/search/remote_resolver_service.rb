@@ -37,6 +37,7 @@ module Search
     def resolve_remote_url(url, only: nil, fetch_quote: true)
       return nil unless url_query?(url)
 
+      url = AccountIdentifier.downcase_url_scheme(url)
       begin
         known = known_resource(url)
         return permitted_resource(known, only) if known
@@ -61,6 +62,7 @@ module Search
     def resolve_remote_status(url, fetch_quote: true, temporary_failure: false)
       return nil unless url_query?(url)
 
+      url = AccountIdentifier.downcase_url_scheme(url)
       begin
         response = temporary_failure ? ActivityPubHttpClient.fetch_verified!(url) : fetch_activitypub_object(url)
         return nil unless response
@@ -86,6 +88,7 @@ module Search
     def resolve_remote_status_for_pinned(url, expected_actor_uri:)
       return nil unless url_query?(url)
 
+      url = AccountIdentifier.downcase_url_scheme(url)
       begin
         response = fetch_activitypub_object(url)
         return nil unless response
