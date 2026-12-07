@@ -12,6 +12,7 @@ class Block < ApplicationRecord
 
   # コールバック
   after_create :send_block_activity, if: :should_send_block_activity?
+  after_create :withdraw_feature_authorizations
   after_destroy :send_unblock_activity, if: :should_send_unblock_activity?
 
   def unblock!
@@ -37,6 +38,17 @@ class Block < ApplicationRecord
 
     # ローカルユーザが外部ユーザのブロックを解除する場合のみ送信
     @actor_was_local && @target_actor_was_remote
+  end
+
+  # ブロックした相手のコレクションに載ることへの同意は、取り消して相手のサーバに伝える
+  # (MastodonのBlockService#handle_collectionsと同じ)。相手にブロックされたときは、相手の側で
+  # コレクションから外されるので、同意の記録を消すだけにする
+  def withdraw_feature_authorizations
+    if actor.local?
+      actor.feature_authorizations.given_to(target_actor).find_each(&:revoke!)
+    elsif target_actor.local?
+      target_actor.feature_authorizations.given_to(actor).destroy_all
+    end
   end
 
   def send_block_activity

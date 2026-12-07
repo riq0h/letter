@@ -9,6 +9,7 @@ module ActivityPubCollectionHandlers
   # 送り主本人の投稿だけをピン留めにする(Mastodonと同じ)。他人の投稿の作者のアクターは作らない。
   # 手元に無い投稿は、受信の処理の中では取りに行かず(その間、受信のスレッドが塞がるため)、ジョブで取り込む
   def handle_add_activity
+    return handle_featured_item_added if featured_item_added?
     return head(:accepted) unless featured_collection_target?
 
     object_ap_id = extract_activity_object_id(@activity['object'])
@@ -24,9 +25,9 @@ module ActivityPubCollectionHandlers
 
   # Remove Activity処理（ピン留め解除）
   def handle_remove_activity
-    return head(:accepted) unless featured_collection_target?
-
     object_ap_id = extract_activity_object_id(@activity['object'])
+    return handle_feature_withdrawn(object_ap_id) if feature_withdrawn?(object_ap_id)
+    return head(:accepted) unless featured_collection_target?
     return head(:accepted) unless object_ap_id
 
     # ピン留めにできるのは送り主本人の投稿だけなので、本人の投稿だけを探す

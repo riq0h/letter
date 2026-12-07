@@ -3,6 +3,8 @@
 Rails.application.routes.draw do
   # QuoteAuthorization endpoint for FEP-044f
   get '/quote_auth/:id', to: 'activity_pub/quote_authorizations#show', as: :quote_authorization
+  # コレクションに載ることへの同意の証明(FEP-7aa9のFeatureAuthorization)
+  get '/feature_auth/:id', to: 'activity_pub/feature_authorizations#show', as: :feature_authorization
   # プッシュ通知の送信先から購読を解除する口(送信時のUnsubscribe-URL)
   delete '/api/web/push_subscriptions/:id', to: 'api/web/push_subscriptions#destroy', as: :web_push_unsubscribe
   # ヘルスチェックエンドポイント

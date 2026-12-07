@@ -16,6 +16,10 @@ class Actor < ApplicationRecord
   has_many :featured_tags, dependent: :destroy
   has_many :followed_tags, dependent: :destroy
   has_many :quote_posts, dependent: :destroy
+  # 他サーバの人のコレクションに載ることへの同意(載る側として・コレクションの持ち主として)
+  has_many :feature_authorizations, dependent: :destroy
+  has_many :received_feature_authorizations, class_name: 'FeatureAuthorization', foreign_key: :collection_owner_id,
+                                             dependent: :destroy, inverse_of: :collection_owner
   has_many :markers, dependent: :destroy
   has_many :scheduled_statuses, dependent: :destroy
   has_many :poll_votes, dependent: :destroy

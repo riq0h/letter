@@ -134,6 +134,7 @@ module ActivityPubObjectHandlers
     object_id = extract_delete_object_id
     return handle_account_deletion if account_deletion?(object_id)
     return handle_quote_authorization_revoked(object_id) if revoked_quote_authorization?(object_id)
+    return handle_feature_withdrawn(object_id) if feature_withdrawn?(object_id)
 
     object = ActivityPubObject.find_by(ap_id: object_id)
     # 投稿より先に削除が届いても、後から届いたCreateで投稿を作らないよう覚えておく

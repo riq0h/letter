@@ -11,6 +11,7 @@ module ActivityPubInboxProcessing
     include ActivityPubHandlers
     include ActivityPubObjectHandlers
     include ActivityPubCollectionHandlers
+    include ActivityPubFeatureHandlers
     include RelayActivityHandling
     include ErrorResponseHelper
 
@@ -50,6 +51,7 @@ module ActivityPubInboxProcessing
     when 'Add' then handle_add_activity
     when 'Remove' then handle_remove_activity
     when 'QuoteRequest' then handle_quote_request_activity
+    when 'FeatureRequest' then handle_feature_request_activity
     when 'Move' then handle_move_activity
     else handle_unsupported_activity
     end
@@ -78,8 +80,11 @@ module ActivityPubInboxProcessing
   end
 
   # 宛先のアクターが、送り主(アカウントかドメイン)をブロックしていれば受け取らない。
-  # 転送・リレー経由の活動では作者を取りに行かないので、手元に無い作者はドメインだけで確かめる
+  # 転送・リレー経由の活動では作者を取りに行かないので、手元に無い作者はドメインだけで確かめる。
+  # コレクションに載せたいという依頼(FeatureRequest)は受け取り、ジョブが拒否(Reject)を返す
+  # (Mastodonと同じ。ここで受け取らないと、相手の側では項目が承認待ちのまま残る)
   def reject_blocked_sender
+    return if @activity&.dig('type') == 'FeatureRequest'
     return unless @target_actor&.local? && (@sender || forwarded_activity?)
 
     if @target_actor.blocking?(@sender)

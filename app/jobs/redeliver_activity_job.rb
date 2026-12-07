@@ -55,7 +55,7 @@ class RedeliverActivityJob < ApplicationJob
     when 'Create', 'Announce', 'Like' then !Activity.exists?(ap_id: id)
     when 'Follow' then !Follow.exists?(follow_activity_ap_id: id)
     when 'Block' then !Block.exists?(ap_id: id)
-    when 'Accept' then follow_accept_withdrawn?(payload['object'])
+    when 'Accept' then follow_accept_withdrawn?(payload['object']) || feature_accept_withdrawn?(payload)
     when 'QuoteRequest' then QuotePost.from_quote_request_ap_id(id).then { |quote_post| quote_post.nil? || quote_post.approved? }
     else false
     end
@@ -63,6 +63,11 @@ class RedeliverActivityJob < ApplicationJob
 
   def follow_accept_withdrawn?(object)
     object.is_a?(Hash) && object['type'] == 'Follow' && !Follow.exists?(follow_activity_ap_id: object['id'], accepted: true)
+  end
+
+  # コレクションに載ることへの承認で、同意をもう取り消してあるか(resultは同意の証明のURL)
+  def feature_accept_withdrawn?(payload)
+    payload['id'].to_s.include?('#accepts/feature_requests/') && !FeatureAuthorization.exists?(ap_id: payload['result'])
   end
 
   # 失敗は記録し、成功(2xx)なら失敗の記録を消す。相手が受け取らないと答えた応答では記録を変えない。

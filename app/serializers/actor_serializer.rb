@@ -18,7 +18,11 @@ class ActorSerializer
     'focalPoint' => {
       '@container' => '@list',
       '@id' => 'toot:focalPoint'
-    }
+    },
+    'gts' => 'https://gotosocial.org/ns#',
+    'interactionPolicy' => { '@id' => 'gts:interactionPolicy', '@type' => '@id' },
+    'canFeature' => { '@id' => 'https://w3id.org/fep/7aa9#canFeature', '@type' => '@id' },
+    'automaticApproval' => { '@id' => 'gts:automaticApproval', '@type' => '@id' }
   }.freeze
 
   # プロフィール欄のURLの先頭のうち、表示では隠す部分と、表示する長さ(MastodonのTextFormatterと同じ)
@@ -65,7 +69,9 @@ class ActorSerializer
       'discoverable' => actor.discoverable,
       # 公開の投稿を他サーバの全文検索に載せてよいか。見つけやすさ(discoverable)とは別の設定(Mastodonと同じ)
       'indexable' => actor.indexable || false,
-      'manuallyApprovesFollowers' => actor.manually_approves_followers
+      'manuallyApprovesFollowers' => actor.manually_approves_followers,
+      # 他サーバの人が、このアカウントを自分のコレクションに載せてよいか(FEP-7aa9。Mastodon 4.6以降が読む)
+      'interactionPolicy' => FeaturePolicy.new(actor).to_interaction_policy
     }
   end
 
