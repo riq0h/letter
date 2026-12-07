@@ -1,10 +1,10 @@
 require_relative 'boot'
 
-# 環境変数の明示的な読み込み。.envを読めないとき(コンテナの中から、ホストのほかのユーザだけが
-# 読める.envを見ている場合)は、composeのenv_fileなどで渡された環境変数だけで動く。
-# dotenvはRailsより先に読み込むので、dotenv-railsのRailtie(.envを無条件に開く)は入らない
+# .envの読み込み。.envを読めないとき(コンテナの中から、ホストのほかのユーザだけが読める.envを
+# 見ている場合)や無いときは、composeのenv_fileなどで渡された環境変数だけで動く。
+# dotenvは config/boot.rb がRailsより先に読み込んでいるので、dotenvのRailtie(.envを確かめずに開く)は
+# どの起動経路でも入らない。読むのは.envだけで、すでにある環境変数は上書きしない
 env_file = File.expand_path('../.env', __dir__)
-require 'dotenv'
 Dotenv.load(env_file) if File.readable?(env_file)
 
 require 'rails'
