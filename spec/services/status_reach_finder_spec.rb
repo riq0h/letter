@@ -42,6 +42,12 @@ RSpec.describe StatusReachFinder do
       .to contain_exactly('https://followers.example/inbox', stranger.inbox_url, relay.inbox_url)
   end
 
+  it 'sends a public post to a relay set to send only as well' do
+    relay.update!(direction: 'broadcast')
+
+    expect(inboxes(own_post)).to contain_exactly('https://followers.example/inbox', relay.inbox_url)
+  end
+
   it 'does not reach the author of the replied-to post for a followers-only or direct reply' do
     parent = remote_post(stranger)
 

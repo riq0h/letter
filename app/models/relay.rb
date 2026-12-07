@@ -4,6 +4,12 @@ class Relay < ApplicationRecord
   validates :inbox_url, presence: true, uniqueness: true, format: { with: URI::DEFAULT_PARSER.make_regexp(%w[http https]) }
   validates :state, inclusion: { in: %w[idle pending accepted rejected] }
 
+  # 向き。bidirectional(双方向)は公開投稿を送り、リレーが中継した投稿も受け取る。
+  # broadcast(送るだけ)は公開投稿を送るが、リレーが中継した投稿は受け取らない(Mastodonの Relay#direction と同じ)。
+  # 購読(Follow)はどちらの向きでも同じで、向きを変えても申し込み直さない
+  DIRECTIONS = %w[bidirectional broadcast].freeze
+  validates :direction, inclusion: { in: DIRECTIONS }
+
   # 消す前に外す印を、1回の更新で外す投稿の数
   RELEASE_BATCH_SIZE = 1_000
 
@@ -32,6 +38,11 @@ class Relay < ApplicationRecord
 
   def idle?
     state == 'idle'
+  end
+
+  # リレーが中継した投稿を受け取る向きか
+  def bidirectional?
+    direction == 'bidirectional'
   end
 
   def reject!

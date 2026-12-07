@@ -72,6 +72,10 @@ en:
     already_processing: "This relay is already being processed"
     disconnected: "Disconnected from the relay"
     reset: "The relay state was reset"
+    invalid_direction: "Invalid relay direction"
+    direction_changed:
+      bidirectional: "The relay is now two-way. Posts it relays are received"
+      broadcast: "The relay is now send-only. Posts it relays are not received"
   pages:
     home:
       title: "Home - letter"

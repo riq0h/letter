@@ -40,6 +40,21 @@ class CreateActivityOrganizer
     @delivered_to = delivered_to
   end
 
+  # 届いた内容(作者本人のものとは確かめていない)のかぎりで、リレーが中継したことを理由にしなくても、
+  # こちらのだれかと関わる投稿か。「送るだけ」のリレーが中継した投稿を、元のサーバへ取りに行くかを決めるのに使う。
+  # 投稿がURLだけで届いたときは、返信先や引用元が分からないので関わりがあるものとし、取り直した中身で判定する
+  # (Mastodonも取りに行ってから判定する)
+  def self.concerns_local_accounts?(activity, sender)
+    new(activity, sender).concerns_local_accounts?
+  end
+
+  def concerns_local_accounts?
+    object_data = ActivityPubVisibilityHelper.with_activity_audience(@activity)
+    return true unless object_data.is_a?(Hash)
+
+    related_to_local_activity?(object_data)
+  end
+
   # Create アクティビティを処理
   def call
     Rails.logger.info '📝 Processing Create activity'
@@ -145,7 +160,14 @@ class CreateActivityOrganizer
 
   # 購読している(承認待ちを含む)リレーが中継した投稿か
   def requested_through_relay?
-    @preserve_relay_info.present? && (@preserve_relay_info.accepted? || @preserve_relay_info.pending?)
+    relay = receiving_relay
+    relay.present? && (relay.accepted? || relay.pending?)
+  end
+
+  # 中継したリレーのうち、中継を受け取る向き(双方向)のもの。「送るだけ」のリレーが中継した投稿は、
+  # 受け取る理由にせず、リレーから届いた投稿の印も付けない(Mastodonの Relay.may_forward_to_mastodon と同じ)
+  def receiving_relay
+    @preserve_relay_info if @preserve_relay_info&.bidirectional?
   end
 
   # こちらの投稿か、こちらがフォローしている人の投稿への返信か
@@ -209,7 +231,7 @@ class CreateActivityOrganizer
   end
 
   def import_object(object_data)
-    RemoteStatusImporter.new(object_data, @sender, relay: @preserve_relay_info, pushed: true).import!
+    RemoteStatusImporter.new(object_data, @sender, relay: receiving_relay, pushed: true).import!
   end
 
   def handle_vote_activity_only(object_data)

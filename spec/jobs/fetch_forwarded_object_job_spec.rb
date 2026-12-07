@@ -86,5 +86,16 @@ RSpec.describe FetchForwardedObjectJob do
 
       expect(ActivityPubObject.exists?(ap_id: object_uri)).to be false
     end
+
+    it 'does not fetch it when the relay has been set to send only in the meantime' do
+      create(:follow, :accepted, actor: create(:actor, local: true), target_actor: author)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified!).and_return(original)
+      relay.update!(direction: 'broadcast')
+
+      described_class.perform_now(object_uri, nil, relay.id)
+
+      expect(ActivityPubHttpClient).not_to have_received(:fetch_verified!)
+      expect(ActivityPubObject.exists?(ap_id: object_uri)).to be false
+    end
   end
 end

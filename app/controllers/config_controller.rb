@@ -199,6 +199,8 @@ class ConfigController < ApplicationController
       enable_relay(relay)
     when 'disable'
       disable_relay(relay)
+    when 'direction'
+      change_relay_direction(relay)
     else
       redirect_to config_relays_path, alert: t('relays.invalid_action')
     end
@@ -373,6 +375,18 @@ class ConfigController < ApplicationController
     else
       relay.update!(state: 'idle')
       redirect_to config_relays_path, notice: t('relays.reset')
+    end
+  end
+
+  # 向きを変える。購読(Follow)はどちらの向きでも同じ(Mastodonも向きで Follow を変えない)なので、申し込み直さない
+  def change_relay_direction(relay)
+    direction = params[:direction].to_s
+
+    if Relay::DIRECTIONS.include?(direction)
+      relay.update!(direction: direction)
+      redirect_to config_relays_path, notice: t("relays.direction_changed.#{direction}")
+    else
+      redirect_to config_relays_path, alert: t('relays.invalid_direction')
     end
   end
 end

@@ -158,3 +158,7 @@ ja:
     already_processing: "このリレーは既に処理中です"
     disconnected: "リレーから切断しました"
     reset: "リレーの状態をリセットしました"
+    invalid_direction: "リレーの向きが正しくありません"
+    direction_changed:
+      bidirectional: "リレーを「双方向」にしました。このリレーから届く投稿も受け取ります"
+      broadcast: "リレーを「送るだけ」にしました。このリレーから届く投稿は受け取りません"

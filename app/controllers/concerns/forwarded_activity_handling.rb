@@ -7,6 +7,9 @@
 # - Create: 投稿を元のサーバから取り直して取り込む(リプライ転送の取りこぼしを防ぐ)
 # - 購読しているリレーが中継したAnnounce: ブーストされた投稿だけを元のサーバから取り直して取り込む
 #   (ブースト自体は本人のものと確かめられないので記録しない)
+# - 「送るだけ」のリレーが中継したもの: リレーを理由には受け取らず、ほかのサーバからの転送と同じに扱う
+#   (Mastodonの Relay.may_forward_to_mastodon と同じ)。Createは、届いた内容のかぎりでこちらのだれとも
+#   関わりが無ければ、元のサーバへ取りに行かない
 # - 手元にある投稿のUpdate/Delete: 元のサーバで今の状態を確かめて反映する(ApplyForwardedChangeJob)
 # - それ以外(Like/Follow、手元にない投稿やアカウントのUpdate/Delete等): 本人の操作と確認できないので無視する
 # 作者(actor)は受信の処理の中では取りに行かない。手元に無い作者は、作者のURIのホストでドメインブロックだけを確かめる
@@ -38,12 +41,16 @@ module ForwardedActivityHandling
 
     if %w[Create Announce].include?(@activity['type']) && object_uri && ActivityPubObject.exists?(ap_id: object_uri)
       Rails.logger.info "🔀 Forwarded #{@activity['type']} by #{@forwarded_by}: #{object_uri} is already here"
+    elsif @activity['type'] == 'Create' && object_uri && actor_uri && unrelated_post_from_send_only_relay?
+      Rails.logger.info "🔀 Ignored Create relayed by send-only relay #{@forwarded_by}: #{object_uri} concerns nobody here"
     elsif @activity['type'] == 'Create' && object_uri && actor_uri
-      FetchForwardedObjectJob.perform_later(object_uri, actor_uri, forwarding_relay&.id)
+      FetchForwardedObjectJob.perform_later(object_uri, actor_uri, receiving_relay&.id)
       Rails.logger.info "🔀 Forwarded Create by #{@forwarded_by}: fetching #{object_uri} from its origin"
-    elsif @activity['type'] == 'Announce' && object_uri && forwarding_relay
-      FetchForwardedObjectJob.perform_later(object_uri, nil, forwarding_relay.id)
+    elsif @activity['type'] == 'Announce' && object_uri && receiving_relay
+      FetchForwardedObjectJob.perform_later(object_uri, nil, receiving_relay.id)
       Rails.logger.info "🔀 Relayed boost by #{actor_uri}: fetching #{object_uri} from its origin"
+    elsif @activity['type'] == 'Announce' && object_uri && forwarding_relay
+      Rails.logger.info "🔀 Ignored boost by #{actor_uri} relayed by send-only relay #{@forwarded_by}: #{object_uri}"
     elsif %w[Update Delete].include?(@activity['type']) && actor_uri && held_remote_object?(object_uri)
       ApplyForwardedChangeJob.perform_later(@activity['type'], object_uri, actor_uri)
       Rails.logger.info "🔀 Forwarded #{@activity['type']} by #{@forwarded_by}: checking #{object_uri} at its origin"
@@ -63,5 +70,15 @@ module ForwardedActivityHandling
     return @forwarding_relay if defined?(@forwarding_relay)
 
     @forwarding_relay = subscribed_relays.find { |relay| relay.actor_uri == @forwarded_by }
+  end
+
+  # 中継したリレーのうち、中継を受け取る向き(双方向)のもの
+  def receiving_relay
+    forwarding_relay if forwarding_relay&.bidirectional?
+  end
+
+  # 「送るだけ」のリレーが中継した投稿で、届いた内容のかぎりでは、こちらのだれとも関わりが無いか
+  def unrelated_post_from_send_only_relay?
+    forwarding_relay.present? && receiving_relay.nil? && !CreateActivityOrganizer.concerns_local_accounts?(@activity, @sender)
   end
 end

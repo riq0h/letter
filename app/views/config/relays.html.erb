@@ -71,6 +71,23 @@
                   <% end %>
                 </div>
               </div>
+
+              <!-- リレーの向き -->
+              <div class="flex items-center space-x-2" style="margin-top: 0.5rem;">
+                <p class="flex-1 text-xs text-gray-600 text-normal">
+                  <% if relay.bidirectional? %>
+                    向き: 双方向(公開投稿を送り、このリレーから届く投稿も受け取ります)
+                  <% else %>
+                    向き: 送るだけ(公開投稿は送りますが、このリレーから届く投稿は受け取りません)
+                  <% end %>
+                </p>
+                <%= form_with url: config_relay_path(relay), method: :patch, local: true, class: "inline" do |f| %>
+                  <%= f.hidden_field :action_type, value: 'direction' %>
+                  <%= f.hidden_field :direction, value: relay.bidirectional? ? 'broadcast' : 'bidirectional' %>
+                  <%= f.submit relay.bidirectional? ? "送るだけにする" : "双方向にする",
+                      class: "btn-secondary btn-sm h-10" %>
+                <% end %>
+              </div>
             </div>
           <% end %>
         </div>

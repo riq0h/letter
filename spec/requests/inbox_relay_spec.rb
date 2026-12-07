@@ -91,6 +91,96 @@ RSpec.describe 'Activities from a subscribed relay', type: :request do
         expect(response).to have_http_status(:accepted)
         expect(ActivityPubObject.exists?(status.id)).to be(true)
       end
+
+      context 'when the relay is set to send only' do
+        let(:note) do
+          { 'id' => 'https://origin.example/notes/5', 'type' => 'Note', 'attributedTo' => author.ap_id,
+            'content' => '<p>hello</p>', 'to' => ['https://www.w3.org/ns/activitystreams#Public'] }
+        end
+
+        before { relay.update!(direction: 'broadcast') }
+
+        it 'does not fetch a post the relay announces, though the subscription is confirmed' do
+          expect do
+            post path, params: activity('Announce', 'https://origin.example/notes/1'), headers: headers
+          end.not_to have_enqueued_job(FetchForwardedObjectJob)
+
+          expect(response).to have_http_status(:accepted)
+          expect(relay.reload).to be_accepted
+        end
+
+        it 'does not fetch a post the relay passes on for an author nobody here follows' do
+          expect do
+            post path, params: activity('Create', note, actor: author.ap_id), headers: headers
+          end.not_to have_enqueued_job(FetchForwardedObjectJob)
+
+          expect(response).to have_http_status(:accepted)
+        end
+
+        it 'does not fetch the post a relayed boost points to' do
+          booster = create(:actor, :remote, domain: 'other.example', ap_id: 'https://other.example/users/bob')
+
+          expect do
+            post path, params: activity('Announce', 'https://origin.example/notes/4', actor: booster.ap_id), headers: headers
+          end.not_to have_enqueued_job(FetchForwardedObjectJob)
+
+          expect(response).to have_http_status(:accepted)
+        end
+
+        it 'still fetches a post of a followed author, as one forwarded by any other server' do
+          create(:follow, :accepted, actor: local_actor, target_actor: author)
+
+          expect do
+            post path, params: activity('Create', note, actor: author.ap_id), headers: headers
+          end.to have_enqueued_job(FetchForwardedObjectJob).with(note['id'], author.ap_id, nil)
+        end
+
+        it 'still fetches a post that mentions someone here' do
+          mentioning = note.merge('cc' => [local_actor.ap_id])
+
+          expect do
+            post path, params: activity('Create', mentioning, actor: author.ap_id), headers: headers
+          end.to have_enqueued_job(FetchForwardedObjectJob).with(note['id'], author.ap_id, nil)
+        end
+
+        it 'still fetches a reply to a post written here, from an author not known here' do
+          parent = create(:activity_pub_object, actor: local_actor, local: true)
+          stranger_uri = 'https://faraway.example/users/carol'
+          reply = { 'id' => 'https://faraway.example/notes/9', 'type' => 'Note', 'attributedTo' => stranger_uri,
+                    'content' => '<p>reply</p>', 'inReplyTo' => parent.ap_id,
+                    'to' => ['https://www.w3.org/ns/activitystreams#Public'] }
+
+          expect do
+            post path, params: activity('Create', reply, actor: stranger_uri), headers: headers
+          end.to have_enqueued_job(FetchForwardedObjectJob).with(reply['id'], stranger_uri, nil)
+        end
+
+        it 'still fetches a post quoting a post written here, from an author not known here' do
+          quoted = create(:activity_pub_object, actor: local_actor, local: true)
+          stranger_uri = 'https://faraway.example/users/carol'
+          quoting = { 'id' => 'https://faraway.example/notes/10', 'type' => 'Note', 'attributedTo' => stranger_uri,
+                      'content' => '<p>quote</p>', 'quote' => quoted.ap_id,
+                      'to' => ['https://www.w3.org/ns/activitystreams#Public'] }
+
+          expect do
+            post path, params: activity('Create', quoting, actor: stranger_uri), headers: headers
+          end.to have_enqueued_job(FetchForwardedObjectJob).with(quoting['id'], stranger_uri, nil)
+        end
+
+        it 'fetches a post passed on only by its URL, to judge it by what its origin returns' do
+          expect do
+            post path, params: activity('Create', note['id'], actor: author.ap_id), headers: headers
+          end.to have_enqueued_job(FetchForwardedObjectJob).with(note['id'], author.ap_id, nil)
+        end
+
+        it 'still checks a relayed deletion of a post held here at its origin' do
+          status = create(:activity_pub_object, :remote, actor: author, ap_id: 'https://origin.example/notes/3')
+
+          expect do
+            post path, params: activity('Delete', status.ap_id, actor: author.ap_id), headers: headers
+          end.to have_enqueued_job(ApplyForwardedChangeJob).with('Delete', status.ap_id, author.ap_id)
+        end
+      end
     end
   end
 end

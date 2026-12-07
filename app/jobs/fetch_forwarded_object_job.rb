@@ -25,6 +25,11 @@ class FetchForwardedObjectJob < ApplicationJob
     return if ActivityPubObject.exists?(ap_id: object_uri)
     return if claimed_actor_uri && !ActivityPubOrigin.same_host?(object_uri, claimed_actor_uri)
 
+    relay = relay_id && Relay.find_by(id: relay_id)
+    # URLだけで中継された投稿は、中継されたことだけが受け取る理由になる。待っている間にそのリレーを
+    # 「送るだけ」にしていたら、取りに行かない
+    return if claimed_actor_uri.nil? && relay && !relay.bidirectional?
+
     object = ActivityPubHttpClient.fetch_verified!(object_uri, signing_actor: Actor.find_by(local: true))
     return unless object.is_a?(Hash) && object['id'] == object_uri
 
@@ -44,7 +49,7 @@ class FetchForwardedObjectJob < ApplicationJob
       'to' => object['to'], 'cc' => object['cc']
     }
     result = CreateActivityOrganizer.call(activity, author,
-                                          preserve_relay_info: relay_id && Relay.find_by(id: relay_id),
+                                          preserve_relay_info: relay,
                                           delivered_to: delivered_to_id && Actor.find_by(id: delivered_to_id, local: true))
     raise CreateActivityOrganizer::RetryableFailure, result.error if result.retryable?
 

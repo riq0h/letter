@@ -55,6 +55,25 @@ RSpec.describe CreateActivityOrganizer do
     expect(object.relay_id).to eq(relay.id)
   end
 
+  it 'drops a post that came through a relay set to send only' do
+    relay = create(:relay, :accepted, direction: 'broadcast')
+
+    result = described_class.call(activity, sender, preserve_relay_info: relay)
+
+    expect(result).to be_success
+    expect(stored?).to be false
+  end
+
+  it 'stores a post of a followed account that came through a send-only relay, not as a relayed post' do
+    relay = create(:relay, :accepted, direction: 'broadcast')
+    follow!(sender)
+
+    object = described_class.call(activity, sender, preserve_relay_info: relay).object
+
+    expect(object).to be_a(ActivityPubObject)
+    expect(object.relay_id).to be_nil
+  end
+
   it 'stores a reply to a local post' do
     parent = create(:activity_pub_object, actor: local_user, local: true)
 
