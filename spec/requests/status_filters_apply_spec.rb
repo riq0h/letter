@@ -315,4 +315,24 @@ RSpec.describe 'Applying filters to statuses', type: :request do
       expect(response.headers['Link']).not_to include('rel="prev"')
     end
   end
+
+  describe 'a blur filter' do
+    let!(:plain) { post_by(friend, 'A calm morning') }
+    let!(:matching) { post_by(friend, 'A spoiler for the finale') }
+
+    it 'is accepted from the API and keeps matching posts, marked with the blur action' do
+      post '/api/v2/filters', headers: auth.merge('Content-Type' => 'application/json'),
+                              params: { title: 'Spoilers', context: %w[public], filter_action: 'blur',
+                                        keywords_attributes: [{ keyword: 'spoiler' }] }.to_json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['filter_action']).to eq('blur')
+
+      get '/api/v1/timelines/public', headers: auth
+
+      expect(listed_ids).to eq([matching.id.to_s, plain.id.to_s])
+      expect(response.parsed_body.first['filtered'].first.dig('filter', 'filter_action')).to eq('blur')
+      expect(response.parsed_body.last['filtered']).to eq([])
+    end
+  end
 end

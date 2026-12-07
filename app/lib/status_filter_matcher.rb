@@ -22,7 +22,7 @@ class StatusFilterMatcher
 
   delegate :empty?, to: :@rules
 
-  # 投稿に一致したフィルタ。文脈や動作(warn・hide)では絞らない。どこでどう見せるかは、
+  # 投稿に一致したフィルタ。文脈や動作(warn・blur・hide)では絞らない。どこでどう見せるかは、
   # 受け取ったクライアントがフィルタの文脈を見て決める(Mastodonと同じ)
   def results_for(status)
     return [] if @rules.empty? || status.nil?

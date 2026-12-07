@@ -13,7 +13,9 @@ class Filter < ApplicationRecord
 
   validates :title, presence: true, length: { maximum: 100 }
   validates :context, presence: true
-  validates :filter_action, inclusion: { in: %w[warn hide] }
+  # 一覧から外すのは hide だけ。warn と blur は一致を filtered で伝え、どう見せるかはクライアントが決める
+  # (MastodonのCustomFilterの action と同じ3つ)
+  validates :filter_action, inclusion: { in: %w[warn blur hide] }
   validate :keywords_must_be_unique
 
   scope :active, -> { where('expires_at IS NULL OR expires_at > ?', Time.current) }
