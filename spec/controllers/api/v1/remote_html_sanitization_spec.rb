@@ -63,6 +63,19 @@ RSpec.describe 'Remote HTML in API responses' do # rubocop:disable RSpec/Describ
       expect(Nokogiri::HTML5.fragment(content).css('a').pluck('href')).to eq(['https://b.example/page'])
     end
 
+    it 'keeps gemini: and magnet: links of a remote status and removes a javascript: link' do
+      magnet = 'magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a&dn=notes'
+      status = remote_status('<p><a href="gemini://capsule.example/log.gmi">capsule</a> ' \
+                             "<a href=\"#{CGI.escapeHTML(magnet)}\">notes</a> <a href=\"javascript:alert(3)\">click</a></p>")
+      get :show, params: { id: status.id }
+
+      content = Nokogiri::HTML5.fragment(response.parsed_body['content'])
+      expect(content.css('a').map { |link| [link.text, link['href']] })
+        .to eq([['capsule', 'gemini://capsule.example/log.gmi'], ['notes', magnet]])
+      expect(content.css('a').pluck('rel', 'target').uniq).to eq([['nofollow noopener', '_blank']])
+      expect(content.text).to eq('capsule notes click')
+    end
+
     it 'sanitizes the edit history of a remote status' do
       get :history, params: { id: remote_status(hostile_html).id }
 

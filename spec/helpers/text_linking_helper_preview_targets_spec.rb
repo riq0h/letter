@@ -24,6 +24,14 @@ RSpec.describe TextLinkingHelper, type: :helper do
     expect(preview_urls(content)).to eq(['https://news.example/articles/tea'])
   end
 
+  it 'skips links with a scheme other than http(s)' do
+    content = '<p><a href="gemini://capsule.example/log.gmi">capsule</a> ' \
+              '<a href="magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a&amp;tr=https://tracker.example/announce">notes</a> ' \
+              '<a href="https://news.example/articles/tea">article</a></p>'
+
+    expect(preview_urls(content)).to eq(['https://news.example/articles/tea'])
+  end
+
   it 'keeps articles under an @author path and posts of other servers' do
     content = '<p><a href="https://blog.example/@author/a-story-about-tea">story</a> ' \
               '<a href="https://social.example/@kumo/1234">post</a></p>'

@@ -16,6 +16,27 @@ RSpec.describe StrictHtmlSanitizer do
     expect(sanitize('<a href="javascript:alert(1)">one</a> <a href="/relative">two</a> <a>three</a>')).to eq('one two three')
   end
 
+  it 'keeps links with the other schemes that Mastodon keeps' do
+    hrefs = %w[gemini://capsule.example/log.gmi magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a&dn=notes
+               xmpp:mika@chat.example ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/ GEMINI://capsule.example/]
+
+    hrefs.each do |href|
+      link = Nokogiri::HTML5.fragment(sanitize(%(<a href="#{CGI.escapeHTML(href)}" onclick="alert(1)">x</a>))).at_css('a')
+
+      expect(link.to_h).to eq('href' => href, 'rel' => 'nofollow noopener', 'target' => '_blank')
+    end
+  end
+
+  it 'turns links with any other scheme into text' do
+    hrefs = ['javascript:alert(1)', ' JavaScript:alert(1)', "java\tscript:alert(1)", 'data:text/html,<script>alert(1)</script>',
+             'vbscript:msgbox(1)', 'file:///etc/hosts', 'mailto:mika@remote.example', 'tel:0000', 'gemini:', 'xmagnet:?xt=1',
+             'javascript://gemini:%0aalert(1)', '//gemini:x']
+
+    hrefs.each do |href|
+      expect(sanitize(%(<a href="#{CGI.escapeHTML(href)}">x</a>))).to eq('x')
+    end
+  end
+
   it 'drops style and classes that are not on the allow-list' do
     html = '<span class="fixed inset-0 invisible text-4xl" style="color:red" title="t">x</span>'
 

@@ -22,8 +22,9 @@ class StrictHtmlSanitizer
 
   # マイクロフォーマットと、クライアントが表示に使うclassだけを残す
   CLASS_PATTERN = /\A(?:(?:h|p|u|dt|e)-[A-Za-z0-9_-]+|mention|hashtag|ellipsis|invisible|quote-inline)\z/
-  # リンク先はホストのあるhttp(s)だけ。Mastodonはgeminiやmagnetなども通すが、ここでは通さない
-  HREF_PATTERN = /\Ahttps?:\/\/[^\s<>[:cntrl:]]+\z/i
+  # リンクとして残すスキーム(MastodonのSanitize::Config::LINK_PROTOCOLSと同じ)。http(s)は // の付くものだけ
+  LINK_SCHEMES = %w[http https dat dweb ipfs ipns ssb gopher xmpp magnet gemini].freeze
+  HREF_PATTERN = /\A(?:https?:\/\/|(?:#{(LINK_SCHEMES - %w[http https]).join('|')}):)[^\s<>[:cntrl:]]+\z/i
   KEPT_REL_VALUES = %w[tag me].freeze
   LANG_PATTERN = /\A[A-Za-z0-9-]{1,35}\z/
   INTEGER_PATTERN = /\A-?\d{1,9}\z/
