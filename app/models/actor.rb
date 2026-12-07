@@ -3,6 +3,10 @@
 class Actor < ApplicationRecord
   has_secure_password validations: false
 
+  # アバター・ヘッダーの説明(代替テキスト)の長さの上限。Mastodonは150字(Account::Avatar::MAX_DESCRIPTION_LENGTH)。その2倍。
+  # instance API の max_avatar_description_length・max_header_description_length もこの値を返す
+  MAX_IMAGE_DESCRIPTION_LENGTH = 300
+
   attribute :settings, :json, default: -> { {} }
 
   # アソシエーション
@@ -97,6 +101,12 @@ class Actor < ApplicationRecord
   validates :note, length: { maximum: 10_000 }, allow_nil: true
   # このサーバのアカウントの補足情報は、数に上限がある(Mastodonの validates :fields, length と同じ)
   validate :profile_fields_within_limit, if: -> { local? && will_save_change_to_fields? }
+  # このサーバのアカウントのアバター・ヘッダーの説明は、変えたときだけ長さを確かめる(Mastodonの Account::Avatar・
+  # Account::Header と同じ)。他サーバのアカウントの説明は、受け取るときに切って保存する(RemoteActorRecorder)
+  validates :avatar_description, length: { maximum: MAX_IMAGE_DESCRIPTION_LENGTH },
+                                 if: -> { local? && will_save_change_to_avatar_description? }
+  validates :header_description, length: { maximum: MAX_IMAGE_DESCRIPTION_LENGTH },
+                                 if: -> { local? && will_save_change_to_header_description? }
 
   # このサーバのアカウントは1つだけ(ホームのタイムライン・署名付きの取得などは、このサーバのアカウントを
   # 1つとみなして動く)。作るときだけ確かめるので、すでに複数あっても保存はできる。

@@ -190,4 +190,78 @@ RSpec.describe RemoteActorRecorder do
       expect(local.reload.display_name).to eq('Owner')
     end
   end
+
+  # アバター・ヘッダーの説明(代替テキスト)は、icon・image の summary、無ければ name から読む
+  # (MastodonのActivityPub::ProcessAccountService#image_url_and_description と同じ)
+  describe 'descriptions of the avatar and the header' do
+    def image(**fields)
+      { 'type' => 'Image', 'url' => 'https://origin.example/media/picture.png' }.merge(fields.transform_keys(&:to_s))
+    end
+
+    it 'saves the summary of the icon and of the image' do
+      actor = described_class.create!(document.merge('icon' => image(summary: 'A cup of tea'),
+                                                     'image' => image(summary: 'A tea field')))
+
+      expect(actor).to have_attributes(avatar_description: 'A cup of tea', header_description: 'A tea field')
+    end
+
+    it 'uses the name when there is no summary' do
+      actor = described_class.create!(document.merge('icon' => image(name: ' A cup of tea ', summary: '')))
+
+      expect(actor.avatar_description).to eq('A cup of tea')
+    end
+
+    it 'reads a language-tagged text, a list and a language map' do
+      actor = described_class.create!(
+        document.merge('icon' => [image(summary: [{ '@value' => 'A cup of tea', '@language' => 'en' }])],
+                       'image' => image(nameMap: { 'en' => 'A tea field' }))
+      )
+
+      expect(actor).to have_attributes(avatar_description: 'A cup of tea', header_description: 'A tea field')
+    end
+
+    it 'cuts a description that is too long, and still saves the account' do
+      actor = described_class.create!(document.merge('icon' => image(summary: 'a' * 30_000)))
+
+      expect(actor.avatar_description.length).to eq(20_000)
+    end
+
+    it 'saves no description for an image without one, or for something that is not text' do
+      actor = described_class.create!(document.merge('icon' => image, 'image' => image(summary: { 'en' => 1 }, name: 7)))
+
+      expect(actor).to have_attributes(avatar_description: '', header_description: '')
+    end
+
+    it 'follows a later update, and clears the description when it is gone' do
+      actor = described_class.create!(document.merge('icon' => image(summary: 'A cup of tea'),
+                                                     'image' => image(summary: 'A tea field')))
+
+      described_class.update!(actor, document.merge('icon' => image(summary: 'A pot of tea'), 'image' => image))
+
+      expect(actor.reload).to have_attributes(avatar_description: 'A pot of tea', header_description: '')
+    end
+
+    describe '.backfill_image_descriptions' do
+      let!(:described) do
+        create(:actor, :remote, domain: 'origin.example',
+                                raw_data: document.merge('icon' => image(summary: 'A cup of tea')).to_json)
+      end
+      let!(:plain) { create(:actor, :remote, domain: 'plain.example', raw_data: document.merge('icon' => image).to_json) }
+      let!(:broken) { create(:actor, :remote, domain: 'broken.example', raw_data: 'not json') }
+
+      it 'fills in the descriptions found in the stored documents, and counts them' do
+        expect(described_class.backfill_image_descriptions).to eq(1)
+
+        expect(described.reload).to have_attributes(avatar_description: 'A cup of tea', header_description: '')
+        expect(plain.reload.avatar_description).to eq('')
+        expect(broken.reload.avatar_description).to eq('')
+      end
+
+      it 'only counts when asked for a dry run' do
+        expect(described_class.backfill_image_descriptions(dry_run: true)).to eq(1)
+
+        expect(described.reload.avatar_description).to eq('')
+      end
+    end
+  end
 end

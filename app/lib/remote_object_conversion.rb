@@ -71,8 +71,13 @@ module RemoteObjectConversion
     %(<p><a href="#{escaped}" rel="nofollow noopener" target="_blank">#{escaped}</a></p>)
   end
 
+  # name・summary の文字列。値は、文字列のほか、言語付きの文字列(rdf:langString)の { '@value' => ... } や、
+  # それらの配列(先頭を使う)で届くことがある。無ければ nameMap・summaryMap の最初の値
+  # (Mastodonの JsonLdHelper#first_lang_string と同じ)
   def text_or_first_of_map(object_data, key)
     value = object_data[key]
+    value = value.first if value.is_a?(Array)
+    value = value['@value'] if value.is_a?(Hash)
     return value if value.is_a?(String) && value.present?
 
     map = object_data["#{key}Map"]

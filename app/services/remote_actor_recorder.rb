@@ -25,6 +25,8 @@ class RemoteActorRecorder
   MAX_NOTE_LENGTH = 10_000
   # プロフィール欄の数の上限。超えた分は捨てる。Mastodonは50(ActivityPub::ProcessAccountService::MAX_PROFILE_FIELDS)。その2倍
   MAX_PROFILE_FIELDS = 100
+  # 他サーバのアバター・ヘッダーの説明の長さの上限(自分の説明は Actor::MAX_IMAGE_DESCRIPTION_LENGTH)。Mastodonは10,000字(MediaAttachment::MAX_DESCRIPTION_HARD_LENGTH_LIMIT)。その2倍
+  MAX_REMOTE_IMAGE_DESCRIPTION_LENGTH = 20_000
 
   # 文書から公開鍵のPEMを読む。publicKey.publicKeyPem を優先し、無ければ FEP-521a の
   # assertionMethod(Multikey)から復元する。読めなければnil
@@ -42,6 +44,27 @@ class RemoteActorRecorder
   # 既存のActorを文書の内容に更新する。反映できない文書なら Error
   def self.update!(actor, actor_data, images: true)
     new(actor_data, uri: actor.ap_id).update!(actor, images: images)
+  end
+
+  # アバター・ヘッダーの説明をどちらも持たない他サーバのアカウントについて、保存済みの文書(raw_data)から
+  # 説明を読んで保存する(rake actors:backfill_image_descriptions から呼ぶ。自動では動かさない)。
+  # 説明の見つかったアカウントの数を返す。dry_run なら数えるだけで保存しない
+  def self.backfill_image_descriptions(dry_run: false)
+    found = 0
+    Actor.remote.where(avatar_description: '', header_description: '').select(:id, :raw_data).find_each do |actor|
+      descriptions = new(parse_document(actor.raw_data)).image_descriptions
+      next if descriptions.values.all?(&:blank?)
+
+      found += 1
+      Actor.where(id: actor.id).update_all(descriptions) unless dry_run
+    end
+    found
+  end
+
+  def self.parse_document(raw_data)
+    JSON.parse(raw_data.to_s)
+  rescue JSON::ParserError
+    nil
   end
 
   def initialize(actor_data, uri: nil)
@@ -77,6 +100,10 @@ class RemoteActorRecorder
     actor
   rescue ActiveRecord::RecordInvalid => e
     raise Error, "Actor #{@uri} could not be updated: #{e.message}"
+  end
+
+  def image_descriptions
+    { avatar_description: image_description('icon'), header_description: image_description('image') }
   end
 
   def public_key_pem
@@ -127,8 +154,20 @@ class RemoteActorRecorder
       raw_data: @data.to_json,
       fields: extract_fields_from_attachments(@data, limit: MAX_PROFILE_FIELDS).to_json,
       discoverable: @data['discoverable'] == true,
-      manually_approves_followers: @data['manuallyApprovesFollowers'] == true
+      manually_approves_followers: @data['manuallyApprovesFollowers'] == true,
+      **image_descriptions
     }
+  end
+
+  # icon・image(Image。配列なら先頭)の説明。summary・name の順に空でないものを使い、前後の空白を除いて
+  # 上限の長さまでにする。無ければ空文字(MastodonのActivityPub::ProcessAccountService#image_url_and_description と同じ)
+  def image_description(key)
+    image = @data[key]
+    image = image.first if image.is_a?(Array)
+    return '' unless image.is_a?(Hash) && Array.wrap(image['type']).include?('Image')
+
+    text = %w[summary name].lazy.map { |name| RemoteObjectConversion.text_or_first_of_map(image, name) }.find(&:present?)
+    text.to_s.strip.slice(0, MAX_REMOTE_IMAGE_DESCRIPTION_LENGTH)
   end
 
   # inboxやコレクションのURL。文字列、{ 'id' => ... }、それらの配列から、http(s)のURLだけを取り出す

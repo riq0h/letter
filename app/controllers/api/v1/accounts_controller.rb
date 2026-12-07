@@ -44,7 +44,7 @@ module Api
         return render_authentication_required unless current_user
 
         process_file_uploads
-        update_account_attributes
+        update_account_attributes { serialized_account(current_user, is_self: true) }
       end
 
       # GET /api/v1/accounts/:id/statuses
@@ -304,11 +304,6 @@ module Api
         @account = Actor.find(params[:id])
       rescue ActiveRecord::RecordNotFound
         render_not_found
-      end
-
-      def account_params
-        params.permit(:display_name, :note, :locked, :bot, :discoverable, :indexable, :avatar, :header,
-                      fields_attributes: %i[name value])
       end
 
       def process_block_action

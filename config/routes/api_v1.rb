@@ -11,9 +11,12 @@ Rails.application.routes.draw do
       # アカウント
       get '/accounts/verify_credentials', to: 'accounts#verify_credentials'
       patch '/accounts/update_credentials', to: 'accounts#update_credentials'
-      # Mastodon 4.6互換: 新プロフィール編集エンドポイント(既存実装のエイリアス)
-      get '/profile', to: 'accounts#verify_credentials'
-      patch '/profile', to: 'accounts#update_credentials'
+      # プロフィールの編集(Mastodon 4.6の Profile の形)。更新はPATCHでもPUTでも受け付ける(Mastodonと同じ)
+      get '/profile', to: 'profiles#show'
+      patch '/profile', to: 'profiles#update'
+      put '/profile', to: 'profiles#update'
+      delete '/profile/avatar', to: 'profiles#destroy_avatar'
+      delete '/profile/header', to: 'profiles#destroy_header'
       get '/accounts/relationships', to: 'accounts#relationships'
       get '/accounts/search', to: 'accounts#search'
       get '/accounts/lookup', to: 'accounts#lookup'

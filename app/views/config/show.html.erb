@@ -116,6 +116,24 @@
               </div>
             </label>
           </div>
+          <div class="mt-3">
+            <%= form.label "actor[avatar_description]", "プロフィール画像の説明", class: "form-label" %>
+            <%= form.text_area "actor[avatar_description]",
+                value: current_user&.avatar_description,
+                rows: 2,
+                maxlength: Actor::MAX_IMAGE_DESCRIPTION_LENGTH,
+                placeholder: "画像に写っているものを言葉で説明します",
+                class: "w-full form-input" %>
+            <p class="text-xs text-gray-500 mt-1">
+              画像を見られない人に読み上げられる説明（代替テキスト）です。<%= Actor::MAX_IMAGE_DESCRIPTION_LENGTH %>文字まで入力できます。
+            </p>
+            <% if current_user&.avatar&.attached? %>
+              <label class="block text-sm text-gray-700 mt-2">
+                <input type="checkbox" name="actor[remove_avatar]" value="1">
+                プロフィール画像を削除する
+              </label>
+            <% end %>
+          </div>
         </div>
 
         <div>
@@ -153,6 +171,24 @@
                 </p>
               </div>
             </label>
+          </div>
+          <div class="mt-3">
+            <%= form.label "actor[header_description]", "ヘッダー画像の説明", class: "form-label" %>
+            <%= form.text_area "actor[header_description]",
+                value: current_user&.header_description,
+                rows: 2,
+                maxlength: Actor::MAX_IMAGE_DESCRIPTION_LENGTH,
+                placeholder: "画像に写っているものを言葉で説明します",
+                class: "w-full form-input" %>
+            <p class="text-xs text-gray-500 mt-1">
+              画像を見られない人に読み上げられる説明（代替テキスト）です。<%= Actor::MAX_IMAGE_DESCRIPTION_LENGTH %>文字まで入力できます。
+            </p>
+            <% if current_user&.header&.attached? %>
+              <label class="block text-sm text-gray-700 mt-2">
+                <input type="checkbox" name="actor[remove_header]" value="1">
+                ヘッダー画像を削除する
+              </label>
+            <% end %>
           </div>
         </div>
 

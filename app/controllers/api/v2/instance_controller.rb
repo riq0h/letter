@@ -37,8 +37,9 @@ module Api
           contact: contact_info,
           rules: [],
           api_versions: {
-            # Mastodon 4.5と同じ7。クライアントは7以上のときに引用の作成(quoted_status_id)を使う
-            mastodon: 7
+            # クライアントは7以上のときに引用の作成(quoted_status_id)を、9以上のときにプロフィールの編集の
+            # /api/v1/profile(8)とアバター・ヘッダーの説明(9)を使う。10以上が示す機能(コレクションなど)は無い
+            mastodon: 9
           }
         }
       end
@@ -68,7 +69,9 @@ module Api
             # 補足情報の数と、名前・値の長さ。update_credentials と設定画面が受け付ける上限と同じ値
             max_profile_fields: ProfileFields::MAX_FIELDS,
             profile_field_name_limit: ProfileFields::MAX_CHARACTERS,
-            profile_field_value_limit: ProfileFields::MAX_CHARACTERS
+            profile_field_value_limit: ProfileFields::MAX_CHARACTERS,
+            max_avatar_description_length: Actor::MAX_IMAGE_DESCRIPTION_LENGTH,
+            max_header_description_length: Actor::MAX_IMAGE_DESCRIPTION_LENGTH
           },
           statuses: {
             max_characters: Rails.application.config.activitypub.character_limit,

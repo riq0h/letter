@@ -104,6 +104,20 @@ module ErrorResponseHelper
     render json: { error: error, details: messages }, status: :unprocessable_content
   end
 
+  # 保存できなかった記録の理由を、Mastodonの ValidationErrorFormatter と同じ形で返す。
+  # error は「Validation failed: 理由, 理由」、details は項目ごとの { error: 'ERR_種類', description: 理由 } の配列
+  def render_record_invalid(record)
+    errors = record.errors
+    details = errors.details.to_h do |attribute, attribute_errors|
+      messages = errors.messages[attribute]
+      [attribute, attribute_errors.each_with_index.map do |error, index|
+        { error: "ERR_#{error[:error].to_s.upcase}", description: messages[index] }
+      end]
+    end
+    render json: { error: "Validation failed: #{errors.full_messages.join(', ')}", details: details },
+           status: :unprocessable_content
+  end
+
   # 汎用エラーハンドリング（JSONレスポンス付き）
   def handle_general_error(error, context = nil)
     log_prefix = context || self.class.name.demodulize.downcase.gsub('controller', '')

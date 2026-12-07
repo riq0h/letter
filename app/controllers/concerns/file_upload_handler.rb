@@ -9,10 +9,20 @@ module FileUploadHandler
   PROFILE_IMAGE_SIZE_LIMITS = { avatar: 16.megabytes, header: 16.megabytes }.freeze
   # 新しい投稿の既定の公開範囲にできるもの(Mastodonの UserSettings の default_privacy と同じ)
   DEFAULT_PRIVACY_SETTINGS = %w[public unlisted private].freeze
+  IMAGE_DESCRIPTION_PARAMS = %i[avatar_description header_description].freeze
 
   private
 
-  # 送られたアバター・ヘッダーを確かめる。形式か大きさが合わなければ、何も変えずに422を返す(Mastodonと同じ)。
+  # プロフィールの編集で受け取る項目(update_credentials と /api/v1/profile で同じ)。
+  # Mastodonが受け取る hide_collections・show_media・show_media_replies・show_featured・attribution_domains は、
+  # このサーバに設定が無いので、送られても何も変えない
+  def account_params
+    params.permit(:display_name, :note, :locked, :bot, :discoverable, :indexable, :avatar, :header,
+                  :avatar_description, :header_description, fields_attributes: %i[name value])
+  end
+
+  # 送られたアバター・ヘッダーを確かめる。形式か大きさが合わなければ、何も変えずに422を返す(Mastodonと同じ。
+  # 応答は項目の保存に失敗したときと同じ形で、details の avatar・header に理由が入る)。
   # 画像を付けるのは、ほかの項目を保存できた後(update_account_attributes)。項目の保存に失敗したときに、
   # 画像だけが変わらないようにする
   def process_file_uploads
@@ -21,22 +31,25 @@ module FileUploadHandler
       file = params[kind]
       next if file.blank?
 
-      error = profile_image_error(kind, file, limit)
-      return render_validation_failed("Validation failed: #{error}") if error
+      type, message = profile_image_error(file, limit)
+      if type
+        current_user.errors.add(kind, type, message: message)
+        return render_record_invalid(current_user)
+      end
 
       @profile_image_uploads[kind] = file
     end
   end
 
-  def profile_image_error(kind, file, limit)
-    name = kind.to_s.capitalize
+  # 受け付けられない画像なら、誤りの種類と理由を返す
+  def profile_image_error(file, limit)
     # Marcel gemを使って実際のファイル内容からMIMEタイプを判定
-    return "#{name} must be a JPEG, PNG, GIF or WebP image" unless file.respond_to?(:tempfile) &&
-                                                                   PROFILE_IMAGE_TYPES.include?(Marcel::MimeType.for(file))
+    unless file.respond_to?(:tempfile) && PROFILE_IMAGE_TYPES.include?(Marcel::MimeType.for(file))
+      return [:invalid, 'must be a JPEG, PNG, GIF or WebP image']
+    end
+    return [:less_than, "must be smaller than #{limit / 1.megabyte} MB"] if file.size > limit
 
-    return "#{name} must be smaller than #{limit / 1.megabyte} MB" if file.size > limit
-
-    "#{name} could not be processed" unless readable_image?(file)
+    [:invalid, 'could not be processed'] unless readable_image?(file)
   end
 
   # libvipsが画像として開けるか(ヘッダだけを読む)。開けない画像は、向きを直してメタデータを外す処理ができない
@@ -60,13 +73,17 @@ module FileUploadHandler
     end
   end
 
-  def update_account_attributes
+  # 送られた項目を保存し、ブロックの返す値(更新後のアカウント)を応答にする。
+  # posting_defaults: 新しい投稿の既定値(source[...])も受け取るか
+  def update_account_attributes(posting_defaults: true)
     # アバター・ヘッダーが受け付けられなかったときは、すでに422を返している
     return if performed?
 
-    update_posting_defaults
+    update_posting_defaults if posting_defaults
     update_params = account_params.except(:avatar, :header, :fields_attributes, :locked, :bot)
     update_params.merge!(locked_and_bot_attributes)
+    # 説明の列はNULLを許さないので、nullで送られた説明は空文字として保存する
+    IMAGE_DESCRIPTION_PARAMS.each { |key| update_params[key] = update_params[key].to_s if update_params.key?(key) }
 
     # 補足情報。添字をキーにしたハッシュ(fields_attributes[0][name]=…)でも、JSONの配列でもよい(Mastodonと同じ)。
     # すべて消したときは空にする(設定画面は、空のときに入力欄を1行出す)
@@ -75,13 +92,14 @@ module FileUploadHandler
     if current_user.update(update_params)
       authorize_all_follow_requests if unlocked?
       attach_profile_images
-      render json: serialized_account(current_user, is_self: true)
+      render json: yield
     else
       render_account_update_errors
     end
   rescue UploadedMediaSanitizer::Error
     # 途中で壊れている画像など、書き出し直せなかったもの。元のファイルは保存しない
-    render_validation_failed('Validation failed: Image could not be processed')
+    current_user.errors.add(:base, :invalid, message: 'Image could not be processed')
+    render_record_invalid(current_user)
   end
 
   # クライアントの locked は承認制の列に、bot はアカウントの種類(Service/Person)に保存する
@@ -133,6 +151,6 @@ module FileUploadHandler
   # 理由は error に入れる(Mastodonと同じ「Validation failed: 理由」。クライアントは error だけを表示する)
   def render_account_update_errors
     Rails.logger.error "Account update failed: #{current_user.errors.full_messages}"
-    render_validation_error(current_user)
+    render_record_invalid(current_user)
   end
 end

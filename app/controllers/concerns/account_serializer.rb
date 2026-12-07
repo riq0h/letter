@@ -57,6 +57,7 @@ module AccountSerializer
     }
   end
 
+  # 画像の説明(代替テキスト)は、無ければ空文字。停止中のアカウントでは出さない(MastodonのREST::AccountSerializerと同じ)
   def image_attributes(account)
     avatar = account.avatar_url || default_avatar_url
     header = account.header_url || default_header_url
@@ -64,8 +65,10 @@ module AccountSerializer
     {
       avatar: avatar,
       avatar_static: avatar,
+      avatar_description: account.suspended? ? '' : account.avatar_description.to_s,
       header: header,
-      header_static: header
+      header_static: header,
+      header_description: account.suspended? ? '' : account.header_description.to_s
     }
   end
 

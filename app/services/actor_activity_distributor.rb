@@ -2,7 +2,8 @@
 
 class ActorActivityDistributor
   # 変わったら他サーバへUpdateを配る列。どれもActorSerializerの出力に載る
-  PROFILE_ATTRIBUTES = %w[display_name note discoverable indexable manually_approves_followers fields actor_type].freeze
+  PROFILE_ATTRIBUTES = %w[display_name note discoverable indexable manually_approves_followers fields actor_type
+                          avatar_description header_description].freeze
 
   def initialize(actor)
     @actor = actor

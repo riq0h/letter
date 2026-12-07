@@ -5,6 +5,8 @@ class ConfigController < ApplicationController
   include ConfigBuilder
   include EmojiFiltering
 
+  PROFILE_IMAGES = %i[avatar header].freeze
+
   before_action :authenticate_user!
   before_action :load_failed_job_count, only: %i[show update]
 
@@ -248,7 +250,15 @@ class ConfigController < ApplicationController
   def update_user_profile
     return true if params[:actor].blank?
 
-    actor_params = params.expect(actor: [:note, :avatar, :header, :display_name, { fields: %i[name value] }])
+    actor_params = params.expect(actor: [:note, :avatar, :header, :display_name, :avatar_description, :header_description,
+                                         :remove_avatar, :remove_header, { fields: %i[name value] }])
+    # 「削除する」を選んだ画像。同時に新しい画像を選んだときは、新しい画像を残す
+    removals = PROFILE_IMAGES.select { |kind| actor_params.delete("remove_#{kind}") == '1' && actor_params[kind].blank? }
+    # 説明の入力欄(textarea)は改行を CRLF で送る。API から保存した説明と同じ LF にそろえる
+    PROFILE_IMAGES.each do |kind|
+      key = "#{kind}_description"
+      actor_params[key] = actor_params[key].gsub("\r\n", "\n") if actor_params[key].is_a?(String)
+    end
 
     # 補足情報。入力欄は常に1行以上あるので、全行を空にして送られたときは補足情報をすべて消す(空にすると、次に
     # 開いたときも入力欄が1行出る)。数と長さの上限は、クライアントからの編集(update_credentials)と同じ
@@ -258,10 +268,13 @@ class ConfigController < ApplicationController
     # クライアントからの編集と同じ順)
     avatar = actor_params.delete(:avatar)
     header = actor_params.delete(:header)
+    # 画像を外すときは、その説明も消す。画像を外すのも、ほかの項目を保存できた後
+    removals.each { |kind| actor_params["#{kind}_description"] = '' }
     return false unless current_user.update(actor_params)
 
     process_avatar_upload(avatar) if avatar.present?
     process_header_upload(header) if header.present?
+    removals.each { |kind| ActorImageProcessor.new(current_user).remove_image(kind) }
     true
   rescue StandardError => e
     Rails.logger.error "User profile update failed: #{e.message}"

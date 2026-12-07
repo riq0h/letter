@@ -116,16 +116,19 @@ class ActorSerializer
 
   def activitypub_images(_request = nil)
     {
-      'icon' => build_image_object(actor.avatar_url, actor.avatar),
-      'image' => build_image_object(actor.header_url, actor.header)
+      'icon' => build_image_object(actor.avatar_url, actor.avatar, actor.avatar_description),
+      'image' => build_image_object(actor.header_url, actor.header, actor.header_description)
     }
   end
 
-  def build_image_object(url, attachment)
+  # 画像の説明(代替テキスト)は summary に出す(MastodonのActivityPub::ImageSerializerと同じ)。
+  # 説明を出すのは、設定した画像があるときだけ(既定のアイコンには付けない)
+  def build_image_object(url, attachment, description)
     return nil unless url
 
     obj = { 'type' => 'Image', 'url' => url }
     obj['mediaType'] = attachment.blob.content_type if attachment.attached? && attachment.blob&.content_type
+    obj['summary'] = description if attachment.attached? && description.present?
     obj
   end
 

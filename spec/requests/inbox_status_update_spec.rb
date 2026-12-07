@@ -60,6 +60,19 @@ RSpec.describe 'Updates of a remote post received in the inbox', type: :request 
       expect(status.reload.edited_at).to be_present
     end
 
+    # 言語付きの文字列(rdf:langString)は { '@value' => ... } の形で届く。配列で届くこともある
+    # (Mastodonの JsonLdHelper#first_lang_string と同じ読み方)
+    it 'reads a description sent as a language-tagged text or as a list' do
+      deliver(note(updated: 2.hours.ago.iso8601,
+                   attachment: [attachment(photo_url, mediaType: 'image/jpeg',
+                                                      summary: { '@value' => 'Tagged text', '@language' => 'en' })]))
+      expect(photo.reload.description).to eq('Tagged text')
+
+      deliver(note(updated: 1.hour.ago.iso8601,
+                   attachment: [attachment(photo_url, mediaType: 'image/jpeg', name: ['First of a list', 'Second'])]))
+      expect(photo.reload.description).to eq('First of a list')
+    end
+
     it 'adds a new attachment by the same rules as a new post (Image type, no mediaType) and queues its download' do
       added_url = 'https://files.origin.example/added.jpg'
 

@@ -53,6 +53,37 @@ RSpec.describe ActorSerializer do
       expect(fp_ns).to be_present
     end
 
+    # アバター・ヘッダーの説明(代替テキスト)は、画像の summary に出す(MastodonのActivityPub::ImageSerializerと同じ)
+    describe 'descriptions of the avatar and the header' do
+      def attach_images
+        image = Rails.root.join('spec/fixtures/files/test_image.png')
+        actor.attach_avatar_with_folder(io: image.open('rb'), filename: 'face.png', content_type: 'image/png')
+        ActorImageProcessor.new(actor).attach_header_with_folder(io: image.open('rb'), filename: 'sky.png',
+                                                                 content_type: 'image/png')
+      end
+
+      it 'puts each description in the summary of its image' do
+        attach_images
+        actor.update!(avatar_description: 'A cup of tea', header_description: 'A tea field')
+
+        expect(result['icon']).to include('type' => 'Image', 'mediaType' => 'image/png', 'summary' => 'A cup of tea')
+        expect(result['image']).to include('type' => 'Image', 'summary' => 'A tea field')
+      end
+
+      it 'leaves the summary out when there is no description' do
+        attach_images
+
+        expect(result['icon']).not_to have_key('summary')
+        expect(result['image']).not_to have_key('summary')
+      end
+
+      it 'does not describe the default icon with the description of a removed avatar' do
+        actor.update!(avatar_description: 'A cup of tea')
+
+        expect(result['icon']).not_to have_key('summary')
+      end
+    end
+
     it 'includes verified_at in attachment when present' do
       actor.update!(fields: [
         { name: 'Website', value: 'https://example.com', verified_at: '2024-01-01T00:00:00Z' }
