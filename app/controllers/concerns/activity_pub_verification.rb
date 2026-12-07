@@ -139,14 +139,16 @@ module ActivityPubVerification
 
   # keyIdが、actor自身の鍵を指しているか。GoToSocialなどは keyId を「アクターのURI/main-key」の
   # ようなパスにするので、#以降を除いてもアクターのURIにならない。Mastodonと同じく、アクター文書の
-  # publicKey.id と照らして確かめる。保存してある文書と合わなければ、取り直して確かめる
+  # publicKey.id と照らして確かめる。保存してある文書と合わなければ、取り直して確かめる。
+  # 相手のサーバの一時的な不調で取り直せなければ、本人の鍵かどうかを決められないので、
+  # ActivityPubHttpClient::TemporaryFailure を上げる(503で返し、送り直してもらう)
   def actor_own_key?(key_id, actor_uri)
     return false unless actor_uri.is_a?(String) && ActivityPubOrigin.same_host?(key_id, actor_uri)
 
     stored = stored_actor_document(actor_uri)
     return true if public_key_ids(stored).include?(key_id)
 
-    public_key_ids(ActivityPubHttpClient.fetch_verified(actor_uri)).include?(key_id)
+    public_key_ids(ActivityPubHttpClient.fetch_verified!(actor_uri)).include?(key_id)
   end
 
   def stored_actor_document(actor_uri)
@@ -195,6 +197,9 @@ module ActivityPubVerification
       Rails.logger.debug { "✅ Signature verification result: #{signature_result}" }
 
       return resume_delivery_to(verify_actor_uri) if signature_result
+    rescue ActivityPubHttpClient::TemporaryFailure
+      # 鍵を取りに行った相手のサーバの一時的な不調。署名が合わなかったのとは分けて、503で返す
+      raise
     rescue StandardError => e
       Rails.logger.warn "🔐 Signature verification error for #{verify_actor_uri}: #{e.message}"
       Rails.logger.debug { "   Error class: #{e.class}" }
@@ -235,13 +240,10 @@ module ActivityPubVerification
     active_relays.any? { |relay| strict_relay_keyid_check(key_id, relay) }
   end
 
-  # 署名に使われた鍵のID。RFC9421の署名(Signature-Inputヘッダがある)では、その keyid パラメータに書かれている。
-  # 旧draft形式では、Signatureヘッダの keyId に書かれている。検証(HttpSignatureVerifier)と同じ形式の判別をする
+  # 署名に使われた鍵のID。検証(HttpSignatureVerifier)と同じ読み方で読む(SignatureHeaderParser)。
+  # 旧draft形式のSignatureヘッダに同じパラメータが重なっていれば、SignatureError が上がる
   def signature_key_id
-    signature_input = request.headers['Signature-Input']
-    return signature_input[/;\s*keyid="([^"]*)"/, 1] if signature_input.present?
-
-    request.headers['Signature'].to_s[/keyId="([^"]*)"/, 1]
+    SignatureHeaderParser.key_id(signature: request.headers['Signature'], signature_input: request.headers['Signature-Input'])
   end
 
   # keyIdがリレーの鍵か。ホストが同じで、keyIdがリレーのアクターのURIで始まれば(「アクターのURI#main-key」など)
@@ -278,11 +280,11 @@ module ActivityPubVerification
     fetch_remote_actor(actor_uri)
   end
 
-  # 送り主を取得できなかったときは、一時的な失敗かもしれないので、相手が送り直す401で返す
-  # (Mastodonの SignatureVerification も、署名の主を取得できないときは401)
+  # 送り主を取得できなかったときは401で返す。相手のサーバの一時的な不調で取得できなかったときは、
+  # ActivityPubHttpClient::TemporaryFailure が上がり、503で返す(handle_signer_fetch_failure)
   def fetch_remote_actor(actor_uri)
     fetcher = ActorFetcher.new
-    @sender = fetcher.fetch_and_create(actor_uri)
+    @sender = fetcher.fetch_and_create(actor_uri, temporary_failure: true)
 
     raise ActivityPub::SignatureError, "Failed to fetch actor: #{actor_uri}" unless @sender
   end

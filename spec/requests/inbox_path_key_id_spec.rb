@@ -18,7 +18,7 @@ RSpec.describe 'Signatures whose keyId is a path under the actor', type: :reques
 
   before do
     allow(HttpSignatureVerifier).to receive(:new).and_return(verifier)
-    allow(ActivityPubHttpClient).to receive(:fetch_verified).and_return(nil)
+    allow(ActivityPubHttpClient).to receive(:fetch_verified!).and_return(nil)
   end
 
   def deliver(activity, key:)
@@ -56,7 +56,7 @@ RSpec.describe 'Signatures whose keyId is a path under the actor', type: :reques
     end
 
     it 'checks the key against the fetched actor document and treats the activity as the actor\'s own' do
-      allow(ActivityPubHttpClient).to receive(:fetch_verified).with(alice_uri).and_return(alice_document)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified!).with(alice_uri).and_return(alice_document)
 
       deliver(follow, key: key_id)
 
@@ -67,7 +67,7 @@ RSpec.describe 'Signatures whose keyId is a path under the actor', type: :reques
 
     it 'treats the activity as forwarded when the fetched actor document names another key' do
       other_key = alice_document.merge('publicKey' => alice_document['publicKey'].merge('id' => "#{alice_uri}/other-key"))
-      allow(ActivityPubHttpClient).to receive(:fetch_verified).with(alice_uri).and_return(other_key)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified!).with(alice_uri).and_return(other_key)
 
       deliver(follow, key: key_id)
 

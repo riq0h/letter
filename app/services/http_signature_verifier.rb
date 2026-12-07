@@ -26,32 +26,16 @@ class HttpSignatureVerifier
     return false unless validate_date_header(signature_params)
     return false unless verify_digest_header
 
-    # 初回署名検証試行
-    public_key = fetch_actor_public_key(actor_uri)
-    return false unless public_key
-
     signing_string = build_signing_string(signature_params['headers'], signature_params)
-
-    result = verify_signature(
-      signature: signature_params['signature'],
-      signing_string: signing_string,
-      public_key: public_key
-    )
-
-    # 失敗時のフォールバック: アクターキーリフレッシュ
-    if !result && actor_key_needs_refresh?(actor_uri)
-      public_key = fetch_actor_public_key(actor_uri, refresh: true)
-      result = verify_signature(
-        signature: signature_params['signature'],
-        signing_string: signing_string,
-        public_key: public_key
-      )
-    end
+    result = signature_matches_actor_key?(actor_uri, signature: signature_params['signature'], signing_string: signing_string)
 
     Rails.logger.warn "🔐 Signature mismatch (headers: #{signature_params['headers']})" unless result
     result
+  rescue ActivityPubHttpClient::TemporaryFailure
+    # 鍵を取りに行った相手のサーバの一時的な不調。署名が合うかどうかはまだ分からないので、失敗とは分けて呼び出し側へ伝える
+    raise
   rescue ActivityPub::SignatureError => e
-    # 鍵を取得できない(相手のアカウントが消えた・サーバが応答しないなど)のは相手側の事情
+    # 鍵を取得できない(相手のアカウントが消えた・鍵が無いなど)のは相手側の事情
     Rails.logger.warn "Signature verification failed: #{e.message}"
     false
   rescue StandardError => e
@@ -140,18 +124,12 @@ class HttpSignatureVerifier
     signature_params['headers'].to_s.downcase.split
   end
 
-  # Signature header解析
+  # Signature header解析(読み方は SignatureHeaderParser)
   def parse_signature_header
     signature_header = headers['Signature']
     raise ActivityPub::SignatureError, 'Missing Signature header' unless signature_header
 
-    params = {}
-
-    # keyId="...",algorithm="...",headers="...",signature="..."
-    # hs2019の created / expires は引用符なしの整数(created=1402170695)
-    signature_header.scan(/(\w+)=(?:"([^"]*)"|(\d+))/) do |key, quoted, number|
-      params[key] = quoted || number
-    end
+    params = SignatureHeaderParser.parse_draft_signature(signature_header)
 
     required_params = %w[keyId algorithm headers signature]
     missing = required_params - params.keys
@@ -159,6 +137,16 @@ class HttpSignatureVerifier
     raise ActivityPub::SignatureError, "Missing signature parameters: #{missing.join(', ')}" if missing.any?
 
     params
+  end
+
+  # アクターの鍵で署名を確かめる。合わなければ、鍵が替わったのかもしれないので、取り直してもう一度だけ確かめる
+  def signature_matches_actor_key?(actor_uri, signature:, signing_string:)
+    public_key = fetch_actor_public_key(actor_uri)
+    return true if verify_signature(signature: signature, signing_string: signing_string, public_key: public_key)
+    return false unless actor_key_needs_refresh?(actor_uri)
+
+    public_key = fetch_actor_public_key(actor_uri, refresh: true)
+    verify_signature(signature: signature, signing_string: signing_string, public_key: public_key)
   end
 
   # アクター公開鍵取得
@@ -187,12 +175,14 @@ class HttpSignatureVerifier
   end
 
   # アクターの文書を取りに行く。転送は各段のURLを確かめながら追い、文書のidと応答したURLが一致することを
-  # 確かめる(ActivityPubHttpClient#fetch_verified)。署名を求めるサーバ(401・403)には署名付きで取り直す
+  # 確かめる(ActivityPubHttpClient#fetch_verified)。署名を求めるサーバ(401・403)には署名付きで取り直す。
+  # 相手のサーバの一時的な不調(応答が無い・5xx・429など)で取れなかったときは、ActivityPubHttpClient::TemporaryFailure
+  # が上がる。アカウントが消えている(404・410)などは SignatureError
   def fetch_actor_data(actor_uri)
     raise ActivityPub::SignatureError, 'SSRF protection: blocked' unless validate_url_for_ssrf!(actor_uri)
 
     client = ActivityPubHttpClient.new
-    data = client.fetch_verified(actor_uri)
+    data = client.fetch_verified!(actor_uri)
     raise ActivityPub::SignatureError, "Failed to fetch actor: HTTP #{client.last_status || 'no response'}" unless data
 
     # 鍵の出所の確認: 文書が名乗るidは、要求したアクターと同じホストのものに限る

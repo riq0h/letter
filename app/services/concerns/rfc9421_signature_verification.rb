@@ -33,22 +33,16 @@ module Rfc9421SignatureVerification
       return false
     end
 
-    public_key = fetch_actor_public_key(actor_uri)
-    return false unless public_key
-
-    base = build_rfc9421_signature_base(input)
-    result = verify_signature(signature: signature, signing_string: base, public_key: public_key)
-
-    # 鍵ローテーション対策: 失敗時は鍵を再取得して1回だけ再試行(draft経路と同じ方針)
-    if !result && actor_key_needs_refresh?(actor_uri)
-      public_key = fetch_actor_public_key(actor_uri, refresh: true)
-      result = verify_signature(signature: signature, signing_string: base, public_key: public_key)
-    end
+    # 合わなければ、鍵を取り直して1回だけ確かめ直す(draft経路と同じ)
+    result = signature_matches_actor_key?(actor_uri, signature: signature, signing_string: build_rfc9421_signature_base(input))
 
     Rails.logger.warn "🔐 RFC9421 signature mismatch (components: #{input[:components].join(' ')})" unless result
     result
+  rescue ActivityPubHttpClient::TemporaryFailure
+    # 鍵を取りに行った相手のサーバの一時的な不調。旧draft形式と同じく、失敗とは分けて呼び出し側へ伝える
+    raise
   rescue ActivityPub::SignatureError => e
-    # 鍵を取得できない(相手のアカウントが消えた・サーバが応答しないなど)のは相手側の事情
+    # 鍵を取得できない(相手のアカウントが消えた・鍵が無いなど)のは相手側の事情
     Rails.logger.warn "RFC9421 signature verification failed: #{e.message}"
     false
   rescue StandardError => e
@@ -58,34 +52,17 @@ module Rfc9421SignatureVerification
 
   private
 
-  # Signature-Input: sig1=("@method" "@target-uri" ...);created=...;keyid="...";alg="..."
-  # params_raw(ラベル以降の全文)は署名ベースの"@signature-params"行で原文のまま使う
+  # Signature-Input の読み方は SignatureHeaderParser。params_raw は、署名ベースの"@signature-params"行に使う
   def parse_signature_input
-    header = find_header_value('signature-input')
-    return nil if header.blank?
-
-    label, params_raw = header.split('=', 2)
-    return nil if label.blank? || params_raw.blank?
-
-    components = params_raw[/\A\(([^)]*)\)/, 1].to_s.scan(/"([^"]+)"/).flatten
-    return nil if components.empty?
-
-    {
-      label: label.strip,
-      params_raw: params_raw,
-      components: components,
-      created: params_raw[/;created=(\d+)/, 1]&.to_i,
-      expires: params_raw[/;expires=(\d+)/, 1]&.to_i,
-      alg: params_raw[/;alg="([^"]+)"/, 1]
-    }
+    SignatureHeaderParser.parse_signature_input(find_header_value('signature-input'))
   end
 
-  # Signature: sig1=:Base64:
+  # Signature: sig1=:Base64:(辞書の要素の頭にあるラベルだけを見る。同じラベルが重なれば最初のもの。linzer と同じ)
   def extract_rfc9421_signature(label)
     header = find_header_value('signature')
     return nil if header.blank?
 
-    header[/#{Regexp.escape(label)}=:([A-Za-z0-9+\/=]+):/, 1]
+    header[/(?:\A|,)\s*#{Regexp.escape(label)}=:([A-Za-z0-9+\/=]+):/, 1]
   end
 
   # 署名が守っている範囲の確認(MastodonのSignedRequest::HttpMessageSignature#verify_signature_strength!

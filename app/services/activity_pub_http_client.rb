@@ -28,9 +28,12 @@ class ActivityPubHttpClient
   # fetch_verified と同じ。ただし、相手のサーバの一時的な不調で取得できなかったときは TemporaryFailure を上げる
   # (時間を置いて取り直すジョブが使う)。それ以外で取得できなければ nil
   def self.fetch_verified!(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
-    client = new
-    json = client.fetch_verified(uri, timeout: timeout, signing_actor: signing_actor)
-    raise TemporaryFailure, "#{uri} (HTTP #{client.last_status || 'no response'})" if json.nil? && client.temporarily_unavailable?
+    new.fetch_verified!(uri, timeout: timeout, signing_actor: signing_actor)
+  end
+
+  def fetch_verified!(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil)
+    json = fetch_verified(uri, timeout: timeout, signing_actor: signing_actor)
+    raise TemporaryFailure, "#{uri} (HTTP #{last_status || 'no response'})" if json.nil? && temporarily_unavailable?
 
     json
   end

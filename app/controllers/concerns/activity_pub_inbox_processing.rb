@@ -15,6 +15,7 @@ module ActivityPubInboxProcessing
     include ErrorResponseHelper
 
     rescue_from ActivityPub::SignatureError, with: :handle_signature_error
+    rescue_from ActivityPubHttpClient::TemporaryFailure, with: :handle_signer_fetch_failure
     rescue_from ActivityPub::ValidationError, with: :handle_validation_error
 
     # 外部からのPOSTなので、CSRFトークンは確かめない
@@ -95,12 +96,25 @@ module ActivityPubInboxProcessing
                       "tried to send #{@activity['type']} to #{@target_actor.ap_id}"
   end
 
-  # 署名を確かめられなかったときは、こちらの障害ではないので401で返す
+  # 署名を確かめられなかったときは、こちらの障害ではないので401で返す。
+  # 重なったパラメータで断るときは、Mastodonと同じ理由を本文に書く
   def handle_signature_error(error)
     actor_uri = ActivityPubOrigin.value_or_id(@activity&.dig('actor')) || 'unknown'
     Rails.logger.warn "🔐 HTTP signature verification failed for #{actor_uri}: #{error.message}"
 
-    render json: { error: 'Signature verification failed' }, status: :unauthorized
+    message = error.is_a?(ActivityPub::DuplicateSignatureParameterError) ? error.message : 'Signature verification failed'
+    render json: { error: message }, status: :unauthorized
+  end
+
+  # 署名を確かめるのに要る相手の文書(署名者の鍵・送り主のアカウント)を、相手のサーバの一時的な不調
+  # (応答が無い・5xx・429など)で取れなかった。署名が合うかどうかはまだ分からないので、時間を置いて
+  # 送り直してもらえるよう503で返す。401を受けると送り直さずに諦める実装が多い。
+  # (Mastodonも鍵の取得の失敗で503を返すが、接続の失敗・時間切れのときだけ。letterは相手の一時的な応答でも503にする)
+  def handle_signer_fetch_failure(error)
+    actor_uri = ActivityPubOrigin.value_or_id(@activity&.dig('actor')) || 'unknown'
+    Rails.logger.warn "🔐 Could not fetch remote data for signature verification of #{actor_uri}: #{error.message}"
+
+    render json: { error: "Failed to fetch remote data: #{error.message}" }, status: :service_unavailable
   end
 
   # 読めない本文(JSONでない・大きすぎる・@contextが無いなど)は、こちらの障害ではないので422で返す

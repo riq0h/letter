@@ -84,7 +84,8 @@ RSpec.describe HttpSignatureVerifier do
   end
 
   it 'treats a key that cannot be fetched as a failed verification, not as an error of this server' do
-    allow(verifier).to receive_messages(parse_signature_header: { 'keyId' => "#{actor_uri}#main-key" },
+    allow(verifier).to receive_messages(parse_signature_header: { 'keyId' => "#{actor_uri}#main-key", 'headers' => 'date',
+                                                                  'signature' => 'x' },
                                         signature_strong_enough?: true, validate_date_header: true,
                                         verify_digest_header: true)
     origin_answers(actor_uri, response(404))
