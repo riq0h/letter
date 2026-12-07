@@ -65,6 +65,16 @@ RSpec.describe PostsController, type: :controller do
     end
   end
 
+  it 'shows the math of a remote reply body as TeX' do
+    math = '<math display="block" onclick="alert(1)"><semantics><mfrac><mi>a</mi><mi>b</mi></mfrac>' \
+           '<annotation encoding="application/x-tex">\frac{a}{b} &lt; <a href="javascript:alert(2)">c</a></annotation></semantics></math>'
+    reply_from(display_name: 'Mallory', content: "<p>so #{math} holds</p>")
+    body = rendered_page.at_css('.post-reply-content')
+
+    expect(body.text).to include('so $$\frac{a}{b} < c$$ holds')
+    expect(body.css('math, a, [onclick]')).to be_empty
+  end
+
   it 'still links a URL in the text of a remote reply body' do
     reply_from(display_name: 'Mallory', content: '<span>see</span> https://b.example/page')
 

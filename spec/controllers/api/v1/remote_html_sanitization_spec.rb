@@ -76,6 +76,17 @@ RSpec.describe 'Remote HTML in API responses' do # rubocop:disable RSpec/Describ
       expect(content.text).to eq('capsule notes click')
     end
 
+    it 'shows the math of a remote status as TeX' do
+      math = '<math onclick="alert(1)"><semantics><mrow><msup><mi>x</mi><mi>n</mi></msup><mo>+</mo><mi>y</mi></mrow>' \
+             '<annotation encoding="application/x-tex">x^n+y &lt; <a href="javascript:alert(3)">z</a></annotation></semantics></math>'
+      get :show, params: { id: remote_status("<p>so #{math} holds</p>").id }
+
+      content = response.parsed_body['content']
+      expect_harmless(content)
+      expect(Nokogiri::HTML5.fragment(content).css('*').map(&:name)).to eq(['p'])
+      expect(Nokogiri::HTML5.fragment(content).text).to eq('so $x^n+y < z$ holds')
+    end
+
     it 'sanitizes the edit history of a remote status' do
       get :history, params: { id: remote_status(hostile_html).id }
 

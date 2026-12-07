@@ -9,12 +9,41 @@ class ApplicationController < ActionController::Base
   # コントローラは、それぞれで確認を外している。/api/ は ActionController::API で、CSRFの確認が無い
   protect_from_forgery with: :exception
   around_action :switch_locale
+  around_action :reject_formats_without_template
   after_action :set_x_frame_options
 
   # 認証ヘルパーメソッドをビューでも使用可能にする
   helper_method :current_user, :user_signed_in?, :blog_title, :blog_footer
 
   private
+
+  # 公開ページで、対象が見つからないときの応答。JSONを求められたらJSONで、それ以外の形式にはHTMLの404ページを返す
+  # (Mastodonの ErrorResponses#respond_with_error と同じ応答)
+  def render_page_not_found
+    not_found_page = lambda do
+      # 形式をHTMLに決めてから描く。JavaScript として求められたときも、レイアウト付きのページになる
+      self.formats = [:html]
+      render 'errors/not_found', status: :not_found, content_type: 'text/html'
+    end
+
+    respond_to do |format|
+      format.html(&not_found_page)
+      format.json { render json: { error: 'Not Found' }, status: :not_found }
+      format.any(&not_found_page)
+    end
+  end
+
+  # HTMLのテンプレートしか無いページを、ほかの形式(.json の拡張子や Accept: application/json)で求められたときは406にする。
+  # テンプレートを名指しで描く所でも、名指ししないページ(RailsがUnknownFormatにする)と同じ応答になる。
+  # 拾うのは、アクションが描こうとしたテンプレートそのものが無いときだけ。HTMLを描ける要求の場合と、
+  # ビューの中の部分テンプレートが無い場合(ActionView::Template::Error に包まれて届く)は、不具合なのでそのまま上げる
+  def reject_formats_without_template
+    yield
+  rescue ActionView::MissingTemplate
+    raise if lookup_context.formats.include?(:html)
+
+    raise ActionController::UnknownFormat
+  end
 
   def activitypub_request?
     request.content_type == 'application/activity+json' ||

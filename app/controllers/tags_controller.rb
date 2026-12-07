@@ -8,10 +8,7 @@ class TagsController < ApplicationController
   def show
     @tag = Tag.find_normalized(params[:name])
 
-    unless @tag
-      render 'errors/not_found', status: :not_found
-      return
-    end
+    return render_page_not_found unless @tag
 
     @posts = load_tag_timeline
     @page_title = "##{@tag.display_name.presence || @tag.name}"

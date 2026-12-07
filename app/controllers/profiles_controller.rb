@@ -47,10 +47,7 @@ class ProfilesController < ApplicationController
     username = params[:username]
     @actor = Actor.find_by(username: username, local: true)
 
-    unless @actor
-      render 'errors/not_found', status: :not_found
-      return
-    end
+    return render_page_not_found unless @actor
 
     # 凍結されたアカウントのプロフィールは出さない(Mastodonの AccountOwnedConcern#check_account_suspension と同じ403)
     return unless @actor.suspended?
