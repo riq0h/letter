@@ -81,9 +81,7 @@ module Api
           short_description: InstanceConfig.get('instance_description'),
           description: InstanceConfig.get('instance_description'),
           email: InstanceConfig.get('instance_contact_email'),
-          # クライアントはこの文字列でAPI機能を出し分ける(4.5未満だと引用UI等が無効化される)。
-          # 4.5互換API(公式引用・grouped notifications等)を実装しているため4.5.0を名乗る
-          version: '4.5.0 (compatible; letter 0.1)',
+          version: InstanceConfig.api_version_string,
           urls: {
             streaming_api: "wss://#{local_domain}"
           },

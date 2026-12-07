@@ -12,8 +12,8 @@ module Api
         # GET /api/v1/admin/dashboard
         def show
           render json: {
-            software: 'letter',
-            version: '0.1',
+            software: InstanceConfig::APPLICATION_NAME,
+            version: InstanceConfig::APPLICATION_VERSION,
             stats: {
               user_count: Actor.local.count,
               status_count: ActivityPubObject.local_status_count,

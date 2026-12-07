@@ -148,8 +148,18 @@ class InstanceConfig < ApplicationRecord
   end
 
   APPLICATION_NAME = 'letter'
-  APPLICATION_VERSION = '0.1'
+  APPLICATION_VERSION = '1.0'
   REPOSITORY_URL = 'https://github.com/riq0h/letter'
+
+  # クライアントに名乗るMastodonの版。クライアントはこの版で機能を出し分ける(4.5未満だと引用の画面などが
+  # 出ない)。4.5の API(公式の引用・グループにした通知など)を実装しているので4.5.0を名乗る。
+  # 「(compatible; …)」は、Mastodonそのものではないことを示す決まった書き方
+  MASTODON_COMPATIBLE_VERSION = '4.5.0'
+
+  # /api/v1/instance と /api/v2/instance の version
+  def self.api_version_string
+    "#{MASTODON_COMPATIBLE_VERSION} (compatible; #{APPLICATION_NAME} #{APPLICATION_VERSION})"
+  end
 
   # 他のサーバへのリクエストに付けるUser-Agent。Mastodonと同じく、ソフトウェアの名前と版に、
   # このサーバのURLを添える(相手のサーバの管理者が、どこからのアクセスかを見分けられる)。

@@ -18,8 +18,7 @@ module Api
           domain: Rails.application.config.activitypub.domain,
           # 設定の値と、未設定のときの値は InstanceConfig.get が決める(v1・NodeInfo・画面と同じ)
           title: InstanceConfig.get('instance_name'),
-          # v1と同じくクライアントの機能判定に使われる(4.5互換を名乗る)
-          version: '4.5.0 (compatible; letter 0.1)',
+          version: InstanceConfig.api_version_string,
           source_url: InstanceConfig::REPOSITORY_URL,
           description: InstanceConfig.get('instance_description'),
           usage: usage_stats,

@@ -1,6 +1,6 @@
 {
   "name": "letter",
-  "version": "0.1",
+  "version": "1.0",
   "type": "module",
   "description": "General Letter Publication System based on ActivityPub",
   "scripts": {
