@@ -48,17 +48,20 @@ class WebFingerService
     nil
   end
 
+  # 応答の形が違う(links が配列でない・要素がハッシュでないなど)ときは、見つからなかったものとして扱う
   def extract_actor_uri(webfinger_data)
-    links = webfinger_data['links'] || []
+    links = webfinger_data['links'] if webfinger_data.is_a?(Hash)
+    return nil unless links.is_a?(Array)
+
     # application/activity+json と application/ld+json の両方をサポート
     actor_link = links.find do |link|
-      link['rel'] == 'self' &&
+      link.is_a?(Hash) && link['rel'] == 'self' &&
         (link['type'] == 'application/activity+json' ||
-         link['type']&.start_with?('application/ld+json'))
+         link['type'].to_s.start_with?('application/ld+json'))
     end
 
     href = actor_link&.dig('href')
-    return nil unless href
+    return nil unless href.is_a?(String)
 
     # 取得先URLもSSRFチェック
     return nil unless validate_url_for_ssrf!(href)

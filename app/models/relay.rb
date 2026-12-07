@@ -54,6 +54,15 @@ class Relay < ApplicationRecord
     end
   end
 
+  # 同じリレーがすでに登録されているか。受信箱が同じか、覚えているアクターが同じなら同じリレーとみなす
+  # (受信箱のURLで登録したものと、ハンドルで登録したものを区別しない)
+  def already_registered?
+    normalize_inbox_url
+    same = Relay.where(inbox_url: inbox_url)
+    same = same.or(Relay.where(actor_uri: self[:actor_uri])) if self[:actor_uri].present?
+    same.where.not(id: id).exists?
+  end
+
   # リレーのアクターURIを取得（DB保存値優先、未設定時はinbox_urlから導出）。
   # 導出したURIが違っていても、購読の申し込みへの応答(Accept)の送り主から覚え直す(RelayActivityHandling)
   def actor_uri

@@ -166,21 +166,27 @@ class ConfigController < ApplicationController
   # === Relay Management Actions ===
 
   # POST /config/relays
+  # 受信箱のURLか、リレーのハンドル(@relay@relay.example)で登録する。
+  # ハンドルのときは、リレーのアクターを取得して受信箱を決める(RelayHandleResolver)
   def create_relay
-    inbox_url = params[:inbox_url]&.strip
+    entry = params[:inbox_url]&.strip
 
-    if inbox_url.blank?
+    if entry.blank?
       redirect_to config_relays_path, alert: t('relays.url_required')
       return
     end
 
-    relay = Relay.new(inbox_url: inbox_url, state: 'idle')
+    relay = build_relay(entry)
 
-    if relay.save
+    if relay.already_registered?
+      redirect_to config_relays_path, alert: t('relays.already_registered')
+    elsif relay.save
       redirect_to config_relays_path, notice: t('relays.added')
     else
       redirect_to config_relays_path, alert: "リレーの追加に失敗しました: #{relay.errors.full_messages.join(', ')}"
     end
+  rescue RelayHandleResolver::Error => e
+    redirect_to config_relays_path, alert: e.message
   end
 
   # PATCH /config/relays/:id
@@ -326,6 +332,13 @@ class ConfigController < ApplicationController
     blob.purge if blob&.persisted?
   rescue StandardError => e
     Rails.logger.warn "Failed to discard an unsaved emoji image: #{e.message}"
+  end
+
+  def build_relay(entry)
+    return Relay.new(inbox_url: entry, state: 'idle') unless RelayHandleResolver.handle?(entry)
+
+    resolved = RelayHandleResolver.new.call(entry)
+    Relay.new(inbox_url: resolved.inbox_url, actor_uri: resolved.actor_uri, state: 'idle')
   end
 
   def enable_relay(relay)

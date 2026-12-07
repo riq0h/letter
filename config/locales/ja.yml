@@ -140,8 +140,17 @@ ja:
     discovery_started: "接触済みドメインからの絵文字発見を開始しました"
     discovery_running: "接触済みドメインからの絵文字発見は実行中です"
   relays:
-    url_required: "リレーのinbox URLを入力してください"
+    url_required: "リレーの受信箱のURLか、リレーのハンドルを入力してください"
     added: "リレーが追加されました"
+    already_registered: "このリレーはすでに登録されています"
+    handle:
+      invalid: "リレーのハンドルは @relay@relay.example.com の形で入力してください"
+      local: "%{handle} はこのサーバのアカウントなので、リレーとして登録できません"
+      not_found: "%{handle} が見つからないか、取得できませんでした。ハンドルが正しいか、相手のサーバが応答しているかを確かめてください"
+      not_a_relay: "%{handle} はリレーのアカウントではありません(種類: %{type})。リレーのアカウントは Application か Service です"
+      unknown_type: "不明"
+      no_inbox: "%{handle} の受信箱が分かりませんでした"
+      unconfirmed: "%{handle} はハンドルと違うアカウント(%{actor})を指していて、そのアカウントのサーバで確かめられませんでした"
     invalid_action: "無効な操作です"
     not_found: "リレーが見つかりません"
     deletion_started: "リレーの削除を始めました。受け取った投稿の記録を整理してから、一覧から消えます"

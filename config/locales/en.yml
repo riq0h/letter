@@ -54,8 +54,17 @@ en:
     discovery_started: "Started discovering emojis from the domains this server knows"
     discovery_running: "Emoji discovery from the domains this server knows is already running"
   relays:
-    url_required: "Please enter the inbox URL of the relay"
+    url_required: "Please enter the inbox URL or the handle of the relay"
     added: "The relay was added"
+    already_registered: "This relay is already registered"
+    handle:
+      invalid: "Enter the relay handle as @relay@relay.example.com"
+      local: "%{handle} is an account on this server and cannot be registered as a relay"
+      not_found: "%{handle} was not found or could not be fetched. Check the handle and whether the server responds"
+      not_a_relay: "%{handle} is not a relay account (type: %{type}). A relay account is an Application or a Service"
+      unknown_type: "unknown"
+      no_inbox: "Could not determine the inbox of %{handle}"
+      unconfirmed: "%{handle} points to an account under another name (%{actor}) that its own server does not confirm"
     invalid_action: "Invalid action"
     not_found: "Relay not found"
     deletion_started: "Started removing the relay. It leaves the list after the records of the posts received from it are tidied up"
