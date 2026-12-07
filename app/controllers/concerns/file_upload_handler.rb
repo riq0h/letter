@@ -34,7 +34,17 @@ module FileUploadHandler
     return "#{name} must be a JPEG, PNG, GIF or WebP image" unless file.respond_to?(:tempfile) &&
                                                                    PROFILE_IMAGE_TYPES.include?(Marcel::MimeType.for(file))
 
-    "#{name} must be smaller than #{limit / 1.megabyte} MB" if file.size > limit
+    return "#{name} must be smaller than #{limit / 1.megabyte} MB" if file.size > limit
+
+    "#{name} could not be processed" unless readable_image?(file)
+  end
+
+  # libvipsが画像として開けるか(ヘッダだけを読む)。開けない画像は、向きを直してメタデータを外す処理ができない
+  def readable_image?(file)
+    Vips::Image.new_from_file(file.tempfile.path)
+    true
+  rescue Vips::Error
+    false
   end
 
   # 確かめたアバター・ヘッダーを付ける。画像の処理とプロフィールの更新の配信はActorImageProcessorが行う
@@ -62,12 +72,15 @@ module FileUploadHandler
     update_params[:fields] = submitted_fields if params.key?(:fields_attributes)
 
     if current_user.update(update_params)
-      attach_profile_images
       authorize_all_follow_requests if unlocked?
+      attach_profile_images
       render json: serialized_account(current_user, is_self: true)
     else
       render_account_update_errors
     end
+  rescue UploadedMediaSanitizer::Error
+    # 途中で壊れている画像など、書き出し直せなかったもの。元のファイルは保存しない
+    render_validation_failed('Validation failed: Image could not be processed')
   end
 
   # 補足情報。添字をキーにしたハッシュ(fields_attributes[0][name]=…)でも、JSONの配列でもよい(Mastodonと同じ)

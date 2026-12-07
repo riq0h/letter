@@ -32,6 +32,7 @@ class ActorImageProcessor
     @actor = actor
   end
 
+  # 自分のアバターは、処理できなければ UploadedMediaSanitizer::Error を投げる
   def attach_avatar_with_folder(io:, filename:, content_type:, source_url: nil)
     # アバターはPNGへ再エンコードされるため、保存するcontent_type/filenameもそれに揃える
     processed = process_avatar_image(io, fallback_filename: filename, fallback_content_type: content_type)
@@ -50,13 +51,22 @@ class ActorImageProcessor
     processed[:io].close if processed && !processed[:io].equal?(io)
   end
 
+  # 自分のヘッダーは、EXIFの向きに合わせて回し、メタデータ(位置情報・機器の情報など)を外してから保存する
+  # (投稿に付ける画像と同じ。Mastodonもヘッダーを書き出し直す)。書き出せなければ
+  # UploadedMediaSanitizer::Error を投げる。他サーバのアカウントのヘッダーは、受け取ったまま保存する
   def attach_header_with_folder(io:, filename:, content_type:, source_url: nil)
-    blob = create_storage_blob(io: io, filename: filename, content_type: content_type, folder: 'header',
-                               metadata: source_url ? { 'source_url' => source_url } : {})
+    cleaned = actor.local? ? clean_header_image(io, filename) : nil
+    upload = cleaned ? cleaned.slice(:io, :filename, :content_type) : { io: io, filename: filename, content_type: content_type }
+    blob = create_storage_blob(**upload, folder: 'header', metadata: source_url ? { 'source_url' => source_url } : {})
     actor.header.attach(blob)
 
     # ヘッダ更新をActivityPubで配信
     distribute_profile_update_after_image_change('header')
+  ensure
+    if cleaned
+      cleaned[:io].close
+      cleaned[:tempfile].unlink
+    end
   end
 
   # 表示に使うアバターのURL。相手のサーバへはここでは問い合わせない。
@@ -172,44 +182,32 @@ class ActorImageProcessor
     Rails.logger.debug { "Avatar refresh enqueue skipped for actor #{actor.id}: #{e.message}" }
   end
 
-  # アバターを400px正方形PNGへ再エンコードして返す。
+  # アバターを400px正方形PNGへ再エンコードして返す。EXIFの向きに合わせて回し、ICCプロファイル以外の
+  # メタデータ(位置情報・機器の情報など)は書き出さない(Mastodonと同じ)。
   # 返り値は { io:, content_type:, filename: }。成功時はPNGに揃え(mediaType/Content-Type/
-  # 実バイトが一致し、Misskey等の厳格なメディアプロキシでも壊れない)、libvips失敗時は
-  # 元の画像・元のtype/filenameにフォールバックする。
+  # 実バイトが一致し、Misskey等の厳格なメディアプロキシでも壊れない)、libvips失敗時は、
+  # 他サーバのアカウントのアバターに限って元の画像・元のtype/filenameにフォールバックする。
+  # 自分のアバターは、元の画像をメタデータごと公開しないよう、UploadedMediaSanitizer::Error を投げる
   def process_avatar_image(io, fallback_filename:, fallback_content_type:)
-    io.rewind
+    temp_input = copy_to_tempfile(io, 'avatar_input')
 
-    # 一時ファイルに保存
-    temp_input = Tempfile.new(['avatar_input', '.tmp'])
-    temp_input.binmode
-    temp_input.write(io.read)
-    temp_input.close
-    io.rewind
-
-    # libvipsで画像を読み込み
-    image = Vips::Image.new_from_file(temp_input.path)
-
-    # リサイズ（crop to fill）
-    # まず適切な倍率でリサイズしてから中央をクロップ
-    scale = [AVATAR_SIZE.to_f / image.width, AVATAR_SIZE.to_f / image.height].max
-    resized = image.resize(scale)
-
-    # 中央から正方形をクロップ
-    left = [(resized.width - AVATAR_SIZE) / 2, 0].max
-    top = [(resized.height - AVATAR_SIZE) / 2, 0].max
-    cropped = resized.extract_area(left, top, AVATAR_SIZE, AVATAR_SIZE)
+    # 向きを直し、短い辺を合わせて拡大・縮小し、中央から正方形に切り出す
+    image = Vips::Image.thumbnail(temp_input.path, AVATAR_SIZE, height: AVATAR_SIZE, crop: :centre)
+    image = UploadedMediaSanitizer.without_metadata(image)
 
     # 出力用一時ファイル
     temp_output = Tempfile.new(['avatar_output', '.png'])
     temp_output.close
 
     # PNGとして保存
-    cropped.write_to_file(temp_output.path)
+    image.write_to_file(temp_output.path, keep: UploadedMediaSanitizer::KEEP_ICC)
 
     base = File.basename(fallback_filename.to_s, '.*').presence || 'avatar'
     { io: File.open(temp_output.path, 'rb'), content_type: 'image/png', filename: "#{base}.png" }
   rescue StandardError => e
     Rails.logger.warn "Failed to process avatar image with libvips: #{e.message}"
+    raise UploadedMediaSanitizer::Error, 'Failed to process image' if actor.local?
+
     # 変換できない場合は、ラスタ画像の形式なら元の画像・元のtypeをそのまま使う。
     # SVGなど、それ以外の形式は保存しない(公開のストレージから、そのまま開かれうるため)。
     # 相手の名乗った形式だけでなく、中身もラスタ画像でなければ保存しない(画像のURLが返したエラーページなど)。
@@ -224,6 +222,33 @@ class ActorImageProcessor
   ensure
     temp_input&.unlink
     temp_output&.unlink
+  end
+
+  # 書き出し直したヘッダーを { io:, filename:, content_type:, tempfile: } で返す。
+  # そのまま保存する形式(GIF・動く画像)はnil。ラスタ画像でないファイルは受け付けない
+  def clean_header_image(io, filename)
+    source = copy_to_tempfile(io, 'header_input')
+    type = Marcel::MimeType.for(Pathname.new(source.path))
+    raise UploadedMediaSanitizer::Error, 'Failed to process image' unless RASTER_IMAGE_TYPES.include?(type)
+
+    result = UploadedMediaSanitizer.sanitize(source.path, type)
+    return nil unless result
+
+    base = File.basename(filename.to_s, '.*').presence || 'header'
+    { io: File.open(result.path, 'rb'), filename: "#{base}#{result.extension}", content_type: result.content_type,
+      tempfile: result.tempfile }
+  ensure
+    source&.unlink
+  end
+
+  # 渡されたioの中身を一時ファイルに写す(libvipsにパスで渡すため)。ioは先頭に戻しておく
+  def copy_to_tempfile(io, name)
+    tempfile = Tempfile.new([name, '.tmp'], binmode: true)
+    io.rewind
+    IO.copy_stream(io, tempfile)
+    io.rewind
+    tempfile.close
+    tempfile
   end
 
   def distribute_profile_update_after_image_change(image_type)

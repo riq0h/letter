@@ -31,6 +31,19 @@ RSpec.describe 'PATCH /api/v1/accounts/update_credentials with images', type: :r
     expect(user.reload.display_name).to eq('Owner')
   end
 
+  it 'refuses an image that cannot be read and keeps the other fields' do
+    file = Tempfile.new(['photo', '.jpg'], binmode: true)
+    file.write("\xFF\xD8\xFF\xE0\x00\x10JFIF\x00 cut off here".b)
+    file.rewind
+
+    patch '/api/v1/accounts/update_credentials',
+          params: { display_name: 'New name', header: Rack::Test::UploadedFile.new(file.path, 'image/jpeg') }, headers: auth
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(user.reload.display_name).to eq('Owner')
+    expect(user.header).not_to be_attached
+  end
+
   it 'refuses an image over the size limit' do
     stub_const('FileUploadHandler::PROFILE_IMAGE_SIZE_LIMITS', { avatar: 1.kilobyte, header: 1.kilobyte })
 

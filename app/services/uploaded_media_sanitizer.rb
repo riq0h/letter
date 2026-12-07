@@ -64,10 +64,7 @@ module UploadedMediaSanitizer
     return nil if output_type == content_type && animated?(header, path, content_type)
 
     width, height = target_size(header)
-    image = Vips::Image.thumbnail(path.to_s, width, height: height, size: :down)
-    image = image.mutate do |mutable|
-      (mutable.get_fields - KEPT_FIELDS).each { |field| mutable.remove!(field) }
-    end
+    image = without_metadata(Vips::Image.thumbnail(path.to_s, width, height: height, size: :down))
 
     output = Tempfile.new(['upload', extension], binmode: true)
     output.close
@@ -96,6 +93,13 @@ module UploadedMediaSanitizer
     output&.unlink
     Rails.logger.warn "Failed to process uploaded video: #{e.message}"
     raise Error, 'Failed to process video'
+  end
+
+  # ICCプロファイル以外のメタデータを外した画像を返す。書き出すときは keep: KEEP_ICC を付ける
+  def without_metadata(image)
+    image.mutate do |mutable|
+      (mutable.get_fields - KEPT_FIELDS).each { |field| mutable.remove!(field) }
+    end
   end
 
   # 回転した後の向きで、画素数の上限に収まる幅と高さを返す
