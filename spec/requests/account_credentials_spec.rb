@@ -101,6 +101,24 @@ RSpec.describe 'Account credentials', type: :request do
     end
   end
 
+  describe 'state' do
+    let(:usable) { { 'functional' => true, 'confirmed' => true, 'approved' => true, 'error_code' => nil, 'error' => nil } }
+
+    it 'tells clients that the account is usable' do
+      get '/api/v1/accounts/verify_credentials', headers: auth
+      expect(response.parsed_body['state']).to eq(usable)
+
+      update_credentials(display_name: 'Owner')
+      expect(response.parsed_body['state']).to eq(usable)
+    end
+
+    it 'is not part of the account that others see' do
+      get "/api/v1/accounts/#{user.id}", headers: auth
+
+      expect(response.parsed_body).not_to have_key('state')
+    end
+  end
+
   describe 'source.fields' do
     before do
       user.update!(fields: [{ 'name' => 'Tom & Jerry', 'value' => 'https://shop.example/?a=1&b=2' },

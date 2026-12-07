@@ -169,7 +169,9 @@ module AccountSerializer
 
   # 自分のアカウントにだけ付ける値(MastodonのCredentialAccountSerializerと同じ)。indexable(全文検索に
   # 載せてよいか)は自分のものだけを持っているので、ここで返す。
-  # 投稿の既定値(privacy・sensitive・language・quote_policy)は、update_credentials で保存した設定
+  # 投稿の既定値(privacy・sensitive・language・quote_policy)は、update_credentials で保存した設定。
+  # state は、アカウントが使える状態か(Mastodon 5.0のCredentialAccountと同じ形)。このサーバには
+  # メールの確認待ち・登録の承認待ちが無く、トークンの通ったアカウントは常にAPIを使えるので、決まった値を返す
   def self_account_attributes(account)
     {
       indexable: account.indexable || false,
@@ -184,7 +186,8 @@ module AccountSerializer
         follow_requests_count: account.reverse_follows.where(accepted: false).limit(40).count,
         discoverable: account.discoverable || false,
         indexable: account.indexable || false
-      }
+      },
+      state: { functional: true, confirmed: true, approved: true, error_code: nil, error: nil }
     }
   end
 
