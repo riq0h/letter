@@ -5,11 +5,12 @@ require 'rails_helper'
 RSpec.describe AccountSearchService do
   subject(:service) { described_class.new(viewer, remote_resolver: remote_resolver) }
 
-  let(:viewer) { create(:actor, username: 'owner') }
+  let(:viewer) { create(:actor, username: 'owner', display_name: 'Owner') }
   let(:remote_resolver) { instance_double(Search::RemoteResolverService, resolve_remote_account: nil) }
 
-  def remote(username, domain, **attrs)
-    create(:actor, :remote, username: username, domain: domain, ap_id: "https://#{domain}/users/#{username}", **attrs)
+  def remote(username, domain, display_name: 'Someone', **attrs)
+    create(:actor, :remote, username: username, domain: domain, display_name: display_name,
+                            ap_id: "https://#{domain}/users/#{username}", **attrs)
   end
 
   def follow(target)

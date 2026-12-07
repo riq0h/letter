@@ -4,7 +4,7 @@ require 'rails_helper'
 
 # 検索語の読み方(/api/v2/search と /api/v1/accounts/search)
 RSpec.describe 'Search query interpretation', type: :request do
-  let(:user) { create(:actor, username: 'owner') }
+  let(:user) { create(:actor, username: 'owner', display_name: 'Owner') }
   let(:application) do
     Doorkeeper::Application.create!(name: 'Test App', redirect_uri: 'https://localhost', confidential: false)
   end
@@ -15,8 +15,9 @@ RSpec.describe 'Search query interpretation', type: :request do
   let(:auth) { { 'Authorization' => "Bearer #{access_token.token}" } }
   let(:base_url) { Rails.application.config.activitypub.base_url }
 
-  def remote(username, domain, **attrs)
-    create(:actor, :remote, username: username, domain: domain, ap_id: "https://#{domain}/users/#{username}", **attrs)
+  def remote(username, domain, display_name: 'Someone', **attrs)
+    create(:actor, :remote, username: username, domain: domain, display_name: display_name,
+                            ap_id: "https://#{domain}/users/#{username}", **attrs)
   end
 
   def actor_document(id)
