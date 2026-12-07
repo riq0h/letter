@@ -16,11 +16,14 @@ class InstanceConfig < ApplicationRecord
     link_preview_retention_days
     tag_history_retention_days
     failed_job_retention_days
+    interaction_client_url
   ].freeze
 
   validates :config_key, presence: true, inclusion: { in: ALLOWED_KEYS }
   validates :value, presence: true
   validates :config_key, uniqueness: true
+  before_validation :normalize_interaction_client_url, if: -> { config_key == 'interaction_client_url' }
+  validate :interaction_client_url_usable, if: -> { config_key == 'interaction_client_url' }
 
   # 未設定のときの値。画面・API・NodeInfo・設定画面は、どれも get を通してこの値を使う
   DEFAULTS = {
@@ -41,7 +44,10 @@ class InstanceConfig < ApplicationRecord
     # ハッシュタグの日ごとの利用数(RetentionCleanupJob)
     'tag_history_retention_days' => '0',
     # 失敗したジョブの記録(RetentionCleanupJob)
-    'failed_job_retention_days' => '0'
+    'failed_job_retention_days' => '0',
+    # 他サーバのページの「フォロー」「ブースト」などから来た人を送るクライアント(Phanpy)のURL。
+    # /authorize_interaction が、ここで開く(AuthorizeInteractionsController)
+    'interaction_client_url' => 'https://phanpy.social'
   }.freeze
 
   # 名前・説明・連絡先・管理者・フッターの未設定のときの値は、設定ファイルの値
@@ -55,6 +61,9 @@ class InstanceConfig < ApplicationRecord
   }.freeze
 
   MEDIA_CACHE_RETENTION_RANGE = (1..365)
+
+  # クライアントのURLの形: http(s)://ホスト(:ポート)(/パス)
+  CLIENT_URL_FORMAT = /\Ahttps?:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?(\/[a-z0-9._~%\/-]*)?\z/i
 
   # 保持期間の設定ごとの下限(日)。これより短い値は下限まで延ばし、入力の誤りで最近のデータまで消さない。
   # リンクプレビューは取得から14日は消さない(Mastodonの tootctl preview_cards remove の説明と同じ)。
@@ -80,6 +89,26 @@ class InstanceConfig < ApplicationRecord
     days = get('media_cache_retention_days').to_i
     days = DEFAULTS['media_cache_retention_days'].to_i unless days.positive?
     days.clamp(MEDIA_CACHE_RETENTION_RANGE).days
+  end
+
+  # /authorize_interaction の転送先にするクライアントのURL(末尾の / は除く)。
+  # 保存した値が使えない形なら、未設定のときの値
+  def self.interaction_client_url
+    url = get('interaction_client_url').to_s.strip
+    url = DEFAULTS['interaction_client_url'] unless client_url?(url)
+    url.sub(/\/+\z/, '')
+  end
+
+  # クライアントのURLとして使えるか。http(s)で、ホスト(とポート、パス)だけのもの。
+  # 後ろに「/#/<開くURL>」を付けて転送先にするので、?以降・#以降・ユーザ情報があるものは受け付けない
+  def self.client_url?(value)
+    value.to_s.strip.match?(CLIENT_URL_FORMAT)
+  end
+
+  # 設定画面に入れたクライアントのURLを、保存する形にする。前後の空白と、
+  # Phanpyを開いたアドレス欄からそのまま貼ったときに付く末尾の「#」「#/」と「/」を除く
+  def self.normalize_client_url(value)
+    value.to_s.strip.sub(/\/*#\/?\z/, '').sub(/\/+\z/, '')
   end
 
   # 設定値。保存した値が無ければ、未設定のときの値(default_value)
@@ -171,5 +200,15 @@ class InstanceConfig < ApplicationRecord
     else
       "#{APPLICATION_NAME}/#{APPLICATION_VERSION} (+#{Rails.application.config.activitypub.base_url}/)"
     end
+  end
+
+  private
+
+  def normalize_interaction_client_url
+    self.value = self.class.normalize_client_url(value)
+  end
+
+  def interaction_client_url_usable
+    errors.add(:value, :invalid) unless self.class.client_url?(value)
   end
 end

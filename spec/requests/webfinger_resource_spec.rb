@@ -62,12 +62,6 @@ RSpec.describe 'WebFinger', type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
-  it 'does not offer a remote follow page, which this server does not have' do
-    webfinger("acct:#{owner.username}@#{domain}")
-
-    expect(link('http://ostatus.org/schema/1.0/subscribe')).to be_nil
-  end
-
   it 'gives the default avatar as a PNG image' do
     webfinger("acct:#{owner.username}@#{domain}")
 

@@ -18,7 +18,8 @@ module ConfigBuilder
       instance_contact_email: InstanceConfig.get('instance_contact_email'),
       instance_maintainer: InstanceConfig.get('instance_maintainer'),
       background_color: InstanceConfig.get('background_color'),
-      blog_footer: InstanceConfig.get('blog_footer')
+      blog_footer: InstanceConfig.get('blog_footer'),
+      interaction_client_url: InstanceConfig.get('interaction_client_url')
     }
   end
 

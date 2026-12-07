@@ -22,6 +22,9 @@ Rails.application.routes.draw do
   post '/login', to: 'sessions#create'
   delete '/logout', to: 'sessions#destroy', as: :logout
 
+  # 他サーバのページの「フォロー」「ブースト」などから、投稿・アカウントをクライアントで開く
+  get '/authorize_interaction', to: 'authorize_interactions#show', as: :authorize_interaction
+
   # ハッシュタグタイムライン
   get '/tags/:name', to: 'tags#show', as: :tag
 

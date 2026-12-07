@@ -19,7 +19,7 @@ class ConfigController < ApplicationController
       redirect_to config_path, notice: I18n.t('config.updated')
     else
       @config = current_instance_config
-      flash.now[:alert] = I18n.t('config.update_failed')
+      flash.now[:alert] = update_failed_message
       render :show, status: :unprocessable_content
     end
   end
@@ -286,6 +286,15 @@ class ConfigController < ApplicationController
     )
   end
 
+  # 保存できなかったときの知らせ。どの欄が悪いか分かるものは、その欄のことを書く
+  def update_failed_message
+    client_url = params.dig(:config, :interaction_client_url)
+    normalized = InstanceConfig.normalize_client_url(client_url)
+    return I18n.t('config.invalid_interaction_client_url') if normalized.present? && !InstanceConfig.client_url?(normalized)
+
+    I18n.t('config.update_failed')
+  end
+
   def save_config(new_config)
     InstanceConfig.bulk_update(new_config.compact)
   end
@@ -299,7 +308,8 @@ class ConfigController < ApplicationController
                  instance_contact_email
                  instance_maintainer
                  blog_footer
-                 background_color]
+                 background_color
+                 interaction_client_url]
     )
   end
 

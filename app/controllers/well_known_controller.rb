@@ -125,8 +125,17 @@ class WellKnownController < ApplicationController
           type: 'text/html',
           href: profile_url
         },
-        # 他サーバからのフォローを受けるページ(http://ostatus.org/schema/1.0/subscribe)は持たないので、載せない。
-        # 載せると、他サーバの「フォロー」の画面からこちらの存在しないページへ案内されてしまう
+        # 他サーバのページの「フォロー」「ブースト」などから、こちらで開く口(/authorize_interaction)。
+        # OStatusの subscribe と、FEP-3b86(Activity Intents)の Object(どの操作にも使う汎用の口)。
+        # FEP-3b86 の Create(本文を渡して投稿画面を開く)は、受ける画面が無いので載せない
+        {
+          rel: 'http://ostatus.org/schema/1.0/subscribe',
+          template: "#{base_url}/authorize_interaction?uri={uri}"
+        },
+        {
+          rel: 'https://w3id.org/fep/3b86/Object',
+          template: "#{base_url}/authorize_interaction?uri={object}"
+        },
         {
           rel: 'http://webfinger.net/rel/avatar',
           type: avatar_content_type(actor),

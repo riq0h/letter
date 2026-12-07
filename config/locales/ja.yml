@@ -60,6 +60,7 @@ ja:
   config:
     updated: "設定を更新しました"
     update_failed: "設定の更新に失敗しました"
+    invalid_interaction_client_url: "クライアントのURLは https://phanpy.example のように、http(s):// で始まるアドレス(# や ? より前)を入力してください。ほかの項目も保存していません"
     invalid_background_color: "背景色は#から始まる6桁のカラーコードで入力してください（例: #fdfbfb）"
   pages:
     home:

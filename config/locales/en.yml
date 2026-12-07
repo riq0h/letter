@@ -39,6 +39,7 @@ en:
   config:
     updated: "Settings updated successfully"
     update_failed: "Failed to update settings"
+    invalid_interaction_client_url: "Enter the client URL as an http(s):// address without # or ?, such as https://phanpy.example. No other settings were saved"
   custom_emojis:
     created: "The emoji was created."
     updated: "The emoji was updated."

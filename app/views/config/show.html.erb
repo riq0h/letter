@@ -279,6 +279,27 @@
       </div>
     </section>
 
+    <!-- 他サーバのページから開くクライアントのセクション -->
+    <section class="border border-gray-300 p-6 mt-8">
+      <h2 class="text-lg section-heading mb-4">
+        クライアント
+      </h2>
+
+      <div class="space-y-4">
+        <div>
+          <%= form.label "config[interaction_client_url]", "クライアントのURL",
+              class: "form-label" %>
+          <%= form.url_field "config[interaction_client_url]",
+              value: @config[:interaction_client_url],
+              placeholder: InstanceConfig::DEFAULTS['interaction_client_url'],
+              class: "w-full form-input" %>
+          <p class="text-xs text-gray-500 mt-1">
+            他サーバのページで「フォロー」「ブースト」などを押し、このサーバのアカウントを入力したときに、その投稿やアカウントを開くクライアント（Phanpy）のURLです。自分で使っているPhanpyのURL（Phanpyを開いたときのアドレス欄の、# より前）に変えられます。空にすると <%= InstanceConfig::DEFAULTS['interaction_client_url'] %> に戻ります。
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- インスタンス管理セクション -->
     <section class="border border-gray-300 p-6 mt-8">
       <h2 class="text-lg section-heading mb-4">
