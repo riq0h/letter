@@ -3,7 +3,8 @@
 # 配送に失敗した宛先へ、間隔を広げながら送り直すジョブ(1つの宛先につき1つ)。
 # Mastodonの配送(ActivityPub::DeliveryWorker)に合わせ、相手が応答しない・5xx・401/408/429のときだけ送り直す。
 # 410などそのほかの4xxと501は、相手が受け取らないと答えているので送り直さない(UnavailableServer.delivery_failure?)。
-# 回数はMastodonと同じ16回で、間隔はその2倍。失敗が続けば、最初の失敗から4〜6日ほどで諦める
+# 回数はMastodonと同じ16回で、間隔はその2倍。失敗が続けば、最初の失敗から4〜6日ほどで諦める。
+# そのあいだの失敗は日ごとに数えられ、失敗した日が重なったサーバへは配送を止める(UnavailableServer)
 class RedeliverActivityJob < ApplicationJob
   queue_as :default
 

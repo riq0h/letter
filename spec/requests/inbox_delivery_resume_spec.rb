@@ -17,7 +17,7 @@ RSpec.describe 'Resuming delivery to a server that sends us activities', type: :
 
   before do
     allow(HttpSignatureVerifier).to receive(:new).and_return(verifier)
-    create(:unavailable_server, domain: 'remote.example.com', first_error_at: 20.days.ago, last_error_at: 1.day.ago)
+    create(:unavailable_server, :stopped, domain: 'remote.example.com')
   end
 
   it 'clears the failure record of the sending server' do

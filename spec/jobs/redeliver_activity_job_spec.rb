@@ -67,7 +67,7 @@ RSpec.describe RedeliverActivityJob do
   end
 
   it 'does not deliver to a server whose failures have lasted for the failure period' do
-    create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+    create(:unavailable_server, :stopped, domain: 'down.example')
     allow(sender).to receive(:send_activity)
 
     expect { described_class.perform_now(payload, inbox, actor.id, 1) }.not_to have_enqueued_job

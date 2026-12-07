@@ -14,14 +14,14 @@ RSpec.describe UnavailableServer, type: :model do
   end
 
   describe '.unavailable?' do
-    it 'stops delivery once failures have lasted for the failure period' do
-      create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+    it 'stops delivery once deliveries have failed on 14 days' do
+      create(:unavailable_server, domain: 'down.example', failure_days: 14)
 
       expect(described_class.unavailable?('down.example')).to be true
     end
 
-    it 'keeps delivering while failures are more recent than the failure period' do
-      create(:unavailable_server, domain: 'flaky.example', first_error_at: 3.days.ago, last_error_at: 1.hour.ago)
+    it 'keeps delivering while deliveries have failed on fewer days' do
+      create(:unavailable_server, domain: 'flaky.example', failure_days: 13)
 
       expect(described_class.unavailable?('flaky.example')).to be false
     end
@@ -31,7 +31,7 @@ RSpec.describe UnavailableServer, type: :model do
     end
 
     it 'normalizes domain names' do
-      create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+      create(:unavailable_server, :stopped, domain: 'down.example')
 
       expect(described_class.unavailable?('DOWN.EXAMPLE')).to be true
     end
@@ -62,7 +62,8 @@ RSpec.describe UnavailableServer, type: :model do
     it 'starts a failure record for a new domain' do
       server = described_class.record_failure('down.example', 'Timeout: execution expired')
 
-      expect(server).to have_attributes(reason: 'timeout', error_count: 1, last_error_message: 'Timeout: execution expired')
+      expect(server).to have_attributes(reason: 'timeout', error_count: 1, failure_days: 1,
+                                        last_error_message: 'Timeout: execution expired')
       expect(server.first_error_at).to eq(server.last_error_at)
     end
 
@@ -80,7 +81,7 @@ RSpec.describe UnavailableServer, type: :model do
 
   describe '.record_success' do
     it 'removes the failure record so that delivery resumes' do
-      create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+      create(:unavailable_server, :stopped, domain: 'down.example')
 
       described_class.record_success('down.example')
 

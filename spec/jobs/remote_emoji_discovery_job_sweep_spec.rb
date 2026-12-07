@@ -53,7 +53,7 @@ RSpec.describe RemoteEmojiDiscoveryJob do
   it 'skips blocked servers and servers that stopped answering' do
     %w[a.example blocked.example dead.example d.example].each { |domain| remote_actor(domain) }
     create(:domain_block, actor: Actor.find_by(local: true), domain: 'blocked.example')
-    create(:unavailable_server, domain: 'dead.example', first_error_at: 30.days.ago, last_error_at: 1.day.ago)
+    create(:unavailable_server, :stopped, domain: 'dead.example')
 
     described_class.perform_now
 

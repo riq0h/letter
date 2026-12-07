@@ -24,7 +24,7 @@ RSpec.describe 'Delivery to servers that keep failing', type: :job do
     it 'skips a server whose failures have lasted for the failure period' do
       follower_on('down.example')
       follower_on('up.example')
-      create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+      create(:unavailable_server, :stopped, domain: 'down.example')
 
       SendProfileUpdateJob.perform_now(me.id)
 
@@ -49,7 +49,7 @@ RSpec.describe 'Delivery to servers that keep failing', type: :job do
   it 'does not send a Reject to a server whose failures have lasted for the failure period' do
     follower = create(:actor, :remote, domain: 'down.example', ap_id: 'https://down.example/users/fan',
                                        inbox_url: 'https://down.example/users/fan/inbox')
-    create(:unavailable_server, domain: 'down.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+    create(:unavailable_server, :stopped, domain: 'down.example')
 
     SendRejectFollowJob.perform_now(me.id, follower.id, 'https://down.example/follows/1')
 

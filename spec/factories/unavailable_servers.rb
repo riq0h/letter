@@ -9,5 +9,12 @@ FactoryBot.define do
     error_count { 1 }
     last_error_message { 'HTTP 410 Gone' }
     auto_detected { true }
+    failure_days { 1 }
+    last_failure_on { last_error_at.utc.to_date }
+
+    # 配送を止めているサーバ
+    trait :stopped do
+      failure_days { UnavailableServer::FAILURE_DAYS_THRESHOLD }
+    end
   end
 end

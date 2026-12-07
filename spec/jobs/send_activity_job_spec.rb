@@ -61,7 +61,7 @@ RSpec.describe SendActivityJob do
     end
 
     it 'skips a server whose failures have lasted for the failure period' do
-      create(:unavailable_server, domain: 'server1.example', first_error_at: 15.days.ago, last_error_at: 1.hour.ago)
+      create(:unavailable_server, :stopped, domain: 'server1.example')
 
       described_class.new.perform(activity.id, inboxes)
 

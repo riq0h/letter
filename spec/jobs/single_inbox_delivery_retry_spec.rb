@@ -33,7 +33,7 @@ RSpec.describe 'Delivery of an activity to a single inbox', type: :job do
   end
 
   def stopped_server
-    create(:unavailable_server, domain: 'far.example', first_error_at: 30.days.ago, last_error_at: 1.hour.ago)
+    create(:unavailable_server, :stopped, domain: 'far.example')
   end
 
   describe SendAcceptJob do
