@@ -54,6 +54,7 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
 
     it 'answers 404 for a post we cannot see' do
       expect_refused(remote_status('private'), :not_found)
+      expect(response.parsed_body['error']).to eq('Record not found')
     end
 
     it 'boosts public and unlisted posts' do

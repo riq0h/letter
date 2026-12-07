@@ -41,6 +41,7 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
       post :create, params: { status: 'x', quoted_status_id: 'nonexistent' }
 
       expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body['error']).to eq('The post you are trying to quote does not appear to exist.')
       expect(QuotePost.count).to eq(0)
     end
 

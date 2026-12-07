@@ -81,6 +81,28 @@ RSpec.describe ProcessAccountMoveJob do
     described_class.perform_now(old.id, target_uri)
 
     expect(me.muting?(target)).to be true
-    expect(ListMembership.exists?(list: list, actor: target)).to be true
+    expect(list.members).to contain_exactly(target)
+  end
+
+  it 'carries list memberships over when the user already follows the new account' do
+    follow!(me, old)
+    follow!(me, target)
+    list = create(:list, actor: me)
+    create(:list_membership, list: list, actor: old)
+
+    described_class.perform_now(old.id, target_uri)
+
+    expect(list.members).to contain_exactly(target)
+  end
+
+  it 'does not put a new account we block into the list' do
+    follow!(me, old)
+    create(:block, actor: me, target_actor: target)
+    list = create(:list, actor: me)
+    create(:list_membership, list: list, actor: old)
+
+    described_class.perform_now(old.id, target_uri)
+
+    expect(list.members).to be_empty
   end
 end

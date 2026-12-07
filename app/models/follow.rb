@@ -43,6 +43,7 @@ class Follow < ApplicationRecord
   # フォローをやめた・フォローリクエストを取り下げたら、それを指す follow・follow_request の通知も消す
   # (Mastodonの Follow・FollowRequest の has_one :notification, dependent: :destroy と同じ)
   after_destroy -> { Notification.remove_for_activity!('Follow', id) }
+  after_destroy :remove_target_from_lists
   after_commit :merge_into_home_feed, on: %i[create update], if: :merge_into_home_feed?
   after_commit :remove_from_home_feed, on: :destroy, if: :remove_from_home_feed?
   after_commit :apply_show_reblogs_to_home_feed, on: :update, if: :show_reblogs_changed_for_home_feed?
@@ -201,6 +202,13 @@ class Follow < ApplicationRecord
     target_actor_record.update_followers_count!
   rescue StandardError => e
     Rails.logger.error "Failed to sync follower counts: #{e.message}"
+  end
+
+  # フォローやフォローリクエストが消えたら、相手を自分のリストからも外す。外す・取り下げる・断られる・
+  # ブロックするのどれでも同じ(Mastodonの list_accounts は follows・follow_requests に
+  # on_delete: :cascade で付いている)。リストのタイムラインは所属から組むので、相手の投稿もリストから消える
+  def remove_target_from_lists
+    ListMembership.where(actor_id: target_actor_id, list_id: List.where(actor_id: actor_id).select(:id)).delete_all
   end
 
   # フォローが成立したら、相手の最近の投稿とブーストをホームに入れる(Mastodonの MergeWorker と同じ)

@@ -15,6 +15,8 @@ module Api
       REPLIES_QUICK_BUDGET_SECONDS = 2.5
       # GET /api/v1/statuses?id[]=… で一度に指定できる数。Mastodonは20件。その2倍
       MAX_STATUS_IDS = 40
+      QUOTED_STATUS_NOT_FOUND = 'The post you are trying to quote does not appear to exist.'
+      ACTION_NOT_ALLOWED = 'This action is not allowed'
 
       # 必要なスコープはMastodonの Api::V1::StatusesController と Api::V1::Statuses 以下の各コントローラと同じ
       before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: %i[index show context history]
@@ -28,7 +30,8 @@ module Api
       before_action -> { doorkeeper_authorize! :write, :'write:mutes' }, only: %i[mute unmute]
       after_action :insert_pagination_headers, only: %i[reblogged_by favourited_by quotes]
       before_action :set_status, except: %i[index create]
-      before_action :check_status_visibility, only: %i[show context history reblogged_by favourited_by quoted_by quotes]
+      before_action :check_status_visibility,
+                    only: %i[show context history reblogged_by favourited_by quoted_by quotes favourite reblog]
       around_action :with_status_idempotency, only: [:create]
 
       # GET /api/v1/statuses?id[]=…
@@ -78,7 +81,7 @@ module Api
         # Mastodon 4.5公式の引用パラメータ(予約投稿でも同じ)。既存のQuotePost機構にマッピングする
         if params[:quoted_status_id].present?
           @quoted_status = ActivityPubObject.find_by(id: params[:quoted_status_id])
-          return render_not_found('Status') unless @quoted_status&.visible_to?(current_user)
+          return render_error(QUOTED_STATUS_NOT_FOUND, :not_found) unless quotable_target?(@quoted_status)
           return render_validation_failed('You are not allowed to quote this post') unless QuotePolicy.new(@quoted_status).allows?(current_user)
         end
 
@@ -92,9 +95,11 @@ module Api
       end
 
       # POST /api/v1/statuses/:id/favourite
-      # お気に入り済みなら、Likeを作り直したり送り直したりせず、今の状態を返す(Mastodonと同じ)
+      # お気に入り済みなら、Likeを作り直したり送り直したりせず、今の状態を返す(Mastodonと同じ)。
+      # 見えない投稿は404、自分がブロックした相手の投稿は403(Mastodonの StatusPolicy#favourite? と同じ)
       def favourite
         return render_authentication_required unless current_user
+        return render_error(ACTION_NOT_ALLOWED, :forbidden) if current_user.blocking?(@status.actor)
 
         unless current_user.favourites.exists?(object: @status)
           favourite = current_user.favourites.create(object: @status)
@@ -123,10 +128,11 @@ module Api
       end
 
       # POST /api/v1/statuses/:id/reblog
+      # 見えない投稿は404。広げてはいけない公開範囲の投稿と、自分がブロックした相手の投稿は403
+      # (Mastodonの StatusPolicy#reblog? と同じ)
       def reblog
         return render_authentication_required unless current_user
-        return render_not_found('Status') unless @status.visible_to?(current_user)
-        return render json: { error: 'This action is not allowed' }, status: :forbidden unless @status.boostable_by?(current_user)
+        return render_error(ACTION_NOT_ALLOWED, :forbidden) unless reblog_allowed?
 
         # ブースト済みなら、Announceを作り直したり送り直したりしない(Mastodonと同じ)
         reblog = current_user.reblogs.find_by(object: @status)
@@ -437,6 +443,15 @@ module Api
 
       def check_status_visibility
         render_not_found unless @status.visible_to?(current_user)
+      end
+
+      # 引用できるのは、見える投稿で、作者を自分がブロックしていないもの(Mastodonの StatusPolicy#quote? と同じ)
+      def quotable_target?(status)
+        status.present? && status.visible_to?(current_user) && !current_user.blocking?(status.actor)
+      end
+
+      def reblog_allowed?
+        @status.boostable_by?(current_user) && !current_user.blocking?(@status.actor)
       end
 
       # 投稿をブースト・お気に入りしたアカウントを、ブースト・お気に入りの新しい順に、そのIDでページングして返す

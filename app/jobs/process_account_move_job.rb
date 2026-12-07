@@ -17,7 +17,6 @@ class ProcessAccountMoveJob < ApplicationJob
 
     carry_over_blocks_and_mutes(old, target)
     move_follows(old, target)
-    carry_over_list_memberships(old, target)
     Rails.logger.info "🚚 Moved #{old.ap_id} to #{target.ap_id}"
   end
 
@@ -48,6 +47,7 @@ class ProcessAccountMoveJob < ApplicationJob
         Follow.create!(actor: local, target_actor: target, show_reblogs: follow.show_reblogs,
                        notify: follow.notify, languages: follow.languages)
       end
+      carry_over_list_memberships(local, old, target)
       follow.keep_home_feed = true
       follow.unfollow!
     end
@@ -65,8 +65,13 @@ class ProcessAccountMoveJob < ApplicationJob
     end
   end
 
-  def carry_over_list_memberships(old, target)
-    ListMembership.where(actor: old).find_each do |membership|
+  # 元のフォローを外すと元のアカウントはリストからも外れるので、その前に引っ越し先を同じリストに入れる
+  # (Mastodonの FollowMigrationService#migrate_list_accounts! と同じ)。引っ越し先をフォローできなかった
+  # (ブロックしている)ときは入れない
+  def carry_over_list_memberships(local, old, target)
+    return unless Follow.exists?(actor: local, target_actor: target)
+
+    ListMembership.where(actor: old, list_id: local.lists.select(:id)).find_each do |membership|
       ListMembership.find_or_create_by!(list_id: membership.list_id, actor: target)
     end
   end
