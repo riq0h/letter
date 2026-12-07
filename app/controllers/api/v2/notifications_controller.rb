@@ -19,11 +19,9 @@ module Api
         group_limit = notification_limit_param
 
         # Mastodon v2互換: limitはグループ数を制御する
-        # 十分なグループを得るために生の通知は多めに取得
-        notifications = filtered_notifications
-                        .recent
-                        .then { |n| apply_notification_pagination(n) }
-                        .limit(group_limit * 5)
+        # 十分なグループを得るために生の通知は多めに取得。読む向きは、min_id のページなら min_id の直後から古い順、
+        # ほかは新しい順
+        notifications = apply_notification_pagination(filtered_notifications).limit(group_limit * 5).to_a
 
         # ActivityPubObjectsを一括取得してN+1を回避
         activity_pub_objects = preload_activity_pub_objects(notifications)
@@ -36,16 +34,20 @@ module Api
         preload_account_data(from_accounts)
 
         # グループのキー(Mastodonと同じ規則。grouped_types を送られたら、その種類だけをまとめる)
-        @group_keys = NotificationGrouping.new(current_user, grouped_types: params[:grouped_types]).keys_for(notifications.to_a)
+        @group_keys = NotificationGrouping.new(current_user, grouped_types: params[:grouped_types]).keys_for(notifications)
 
-        # 次のページとの境を決めてから、境より新しい通知だけでグループを作る。切り詰めるときは、境より古い通知を
-        # 次のページで数えるので、件数とサンプルが二重にならない
-        next_max_id, cut = page_boundary(notifications, activity_pub_objects, group_limit)
-        page_notifications = cut ? notifications.select { |n| n.id >= next_max_id.to_i } : notifications
+        # 読み進めた先のページとの境を決めてから、境までの通知だけでグループを作る。切り詰めるときは、境の先の通知を
+        # 先のページで数えるので、件数とサンプルが二重にならない
+        boundary, cut = page_boundary(notifications, activity_pub_objects, group_limit)
+        page_notifications = notifications_up_to(notifications, boundary, cut)
         groups = build_notification_groups(page_notifications, activity_pub_objects)
 
         # Linkヘッダーを設定（グループのIDに基づく）
-        add_v2_pagination_headers(groups[:groups], group_limit, next_max_id)
+        if min_id_page?
+          add_v2_min_id_page_headers(page_notifications, group_limit)
+        else
+          add_v2_pagination_headers(groups[:groups], group_limit, boundary)
+        end
 
         render json: {
           accounts: groups[:accounts].values,
@@ -112,9 +114,10 @@ module Api
 
       private
 
-      # 次のページの境と、グループを切り詰めるか。グループがlimitを超えるなら、残す最後のグループの最新の通知が
-      # 境になる(Mastodonと同じ)。超えなくても、読んだ通知が窓いっぱい(limit×5件)なら続きがあるので、読んだ中で
-      # 最も古い通知を境にする。直列化する前に、グループのキーだけで決める
+      # 読み進めた先のページとの境と、グループを切り詰めるか。通知は読んだ向き(新しい順。min_id のページは古い順)に
+      # 渡す。グループがlimitを超えるなら、残す最後のグループの、最初に読んだ通知が境になる(Mastodonと同じ)。
+      # 超えなくても、読んだ通知が窓いっぱい(limit×5件)なら続きがあるので、最後に読んだ通知を境にする。
+      # 直列化する前に、グループのキーだけで決める
       def page_boundary(notifications, activity_pub_objects, limit)
         first_ids = {}
         notifications.each do |notification|
@@ -130,6 +133,13 @@ module Api
         return [notifications.last.id.to_s, false] if notifications.any? && notifications.size >= limit * 5
 
         [nil, false]
+      end
+
+      # このページに入れる通知を、新しい順で返す。切り詰めるときは、読んだ向きで境までを残す
+      def notifications_up_to(notifications, boundary, cut)
+        return cut ? notifications.select { |n| n.id >= boundary.to_i } : notifications unless min_id_page?
+
+        (cut ? notifications.select { |n| n.id <= boundary.to_i } : notifications).reverse
       end
 
       # 一覧に出さない通知。投稿が消えているものと、hideのフィルタに一致した投稿についてのもの
@@ -154,6 +164,18 @@ module Api
         links << "<#{api_v2_notifications_url(**filters, min_id: groups.first[:page_max_id])}>; rel=\"prev\"" if groups.any?
 
         response.headers['Link'] = links.join(', ') if links.any?
+      end
+
+      # min_id のページのLink。新しい側(prev)は読んだ中で最も新しい通知の直後から、古い側(next)は最も古い通知の
+      # 手前から(Mastodonと同じ。min_id より古い側には続きがあるので、next もいつも付ける)
+      def add_v2_min_id_page_headers(page_notifications, limit)
+        return if page_notifications.empty?
+
+        filters = v2_notification_filter_params(limit)
+        response.headers['Link'] = [
+          "<#{api_v2_notifications_url(**filters, max_id: page_notifications.last.id)}>; rel=\"next\"",
+          "<#{api_v2_notifications_url(**filters, min_id: page_notifications.first.id)}>; rel=\"prev\""
+        ].join(', ')
       end
 
       # 次・前のページのURLに引き継ぐ絞り込み(Mastodonの v2 の pagination_params と同じ)

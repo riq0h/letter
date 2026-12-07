@@ -75,12 +75,9 @@ module Api
       end
 
       # 新しい順に limit 件。min_id のときは、min_id の直後から古い順に limit 件を読んで新しい順に並べ直す
-      # (Mastodonの Paginable#to_a_paginated_by_id と同じ。新着が limit を超えても、間を飛ばさない)
       def load_notifications
-        notifications = apply_notification_pagination(filtered_notifications).limit(notification_limit_param)
-        return notifications.order(id: :desc).to_a if (params[:min_id] || params[:minId]).blank?
-
-        notifications.order(id: :asc).to_a.reverse
+        notifications = apply_notification_pagination(filtered_notifications).limit(notification_limit_param).to_a
+        min_id_page? ? notifications.reverse : notifications
       end
 
       # マーカー通知がレスポンスに含まれない場合、ソート位置に挿入する

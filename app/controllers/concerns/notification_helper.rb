@@ -86,6 +86,13 @@ module NotificationHelper
     older ? marker.update!(last_read_id: older.id.to_s) : marker.destroy
   end
 
+  # min_id のページか。min_id は、そのIDの直後から古い順に読んで新しい順に並べ直す(Mastodonの
+  # Paginable#to_a_paginated_by_id と同じ。新着が1ページを超えても、間を飛ばさない)。since_id は最新から読む
+  def min_id_page?
+    (params[:min_id] || params[:minId]).present?
+  end
+
+  # IDの範囲を絞り、読む向きに並べる(min_id のページは古い順、ほかは新しい順)
   def apply_notification_pagination(notifications)
     max_id = params[:max_id] || params[:maxId]
     since_id = params[:since_id] || params[:sinceId]
@@ -94,7 +101,7 @@ module NotificationHelper
     notifications = notifications.where(notifications: { id: ...max_id }) if max_id.present?
     notifications = notifications.where('notifications.id > ?', since_id) if since_id.present?
     notifications = notifications.where('notifications.id > ?', min_id) if min_id.present?
-    notifications
+    notifications.reorder(id: min_id_page? ? :asc : :desc)
   end
 
   def add_notification_pagination_headers(notifications, url_method)
@@ -104,7 +111,10 @@ module NotificationHelper
     newest_id = notifications.first.id
     oldest_id = notifications.last.id
 
-    links << "<#{send(url_method, **notification_filter_params, max_id: oldest_id)}>; rel=\"next\"" if notifications.count >= notification_limit_param
+    # min_id のページは、件数が少なくても min_id より古い側に続きがあるので、古い側(next)をいつも付ける
+    if min_id_page? || notifications.size >= notification_limit_param
+      links << "<#{send(url_method, **notification_filter_params, max_id: oldest_id)}>; rel=\"next\""
+    end
 
     # 新しい側(prev)は、返したものがあればいつも付ける(Mastodonと同じ)
     links << "<#{send(url_method, **notification_filter_params, min_id: newest_id)}>; rel=\"prev\""
