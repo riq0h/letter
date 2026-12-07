@@ -15,6 +15,10 @@ class RemoteActorRecorder
 
   class Error < StandardError; end
 
+  # ユーザ名の長さの上限。超えるアカウントは登録も更新もしない。
+  # Mastodonは2,048字(Account::USERNAME_LENGTH_HARD_LIMIT)。その2倍
+  MAX_USERNAME_LENGTH = 4_096
+
   # Actorの検証と同じ長さの上限。長すぎる値で更新全体を落とさないよう、切り詰めて保存する
   # (MastodonもDISPLAY_NAME_LENGTH_HARD_LIMIT・NOTE_LENGTH_HARD_LIMITで切り詰める)
   MAX_DISPLAY_NAME_LENGTH = 500
@@ -89,16 +93,23 @@ class RemoteActorRecorder
     raise Error, "Actor #{@uri.inspect} has unsupported URI scheme" if ActivityPubOrigin.host_of(@uri).nil?
     raise Error, "Actor #{@uri} is not an account (type #{@data['type'].inspect})" unless ActorFetcher.actor_type?(@data['type'])
     raise Error, "Actor #{@uri} has no inbox" if collection_url(@data['inbox']).nil?
+    return unless document_username.to_s.length > MAX_USERNAME_LENGTH
+
+    raise Error, "Actor #{@uri} has a username longer than #{MAX_USERNAME_LENGTH} characters"
   end
 
   def identity_attributes
-    uri = URI.parse(@uri)
     {
       ap_id: @uri,
-      username: @data['preferredUsername'].presence || File.basename(uri.path),
-      domain: uri.host,
+      username: document_username,
+      domain: URI.parse(@uri).host,
       local: false
     }
+  end
+
+  # 文書が名乗るユーザ名。preferredUsername が無ければ、idの最後の部分
+  def document_username
+    @data['preferredUsername'].presence || File.basename(URI.parse(@uri).path)
   end
 
   # 文書に無い項目は、Mastodonと同じく空・falseとして保存する(消された項目を古いまま残さない)
@@ -114,7 +125,7 @@ class RemoteActorRecorder
       featured_url: collection_url(@data['featured']),
       public_key: public_key_pem,
       raw_data: @data.to_json,
-      fields: extract_fields_from_attachments(@data).first(MAX_PROFILE_FIELDS).to_json,
+      fields: extract_fields_from_attachments(@data, limit: MAX_PROFILE_FIELDS).to_json,
       discoverable: @data['discoverable'] == true,
       manually_approves_followers: @data['manuallyApprovesFollowers'] == true
     }
