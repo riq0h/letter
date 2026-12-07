@@ -77,9 +77,6 @@ GEM
       uri (>= 0.13.1)
     addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
-    annotate (2.6.5)
-      activerecord (>= 2.3.0)
-      rake (>= 0.8.7)
     ast (2.4.3)
     aws-eventstream (1.4.1)
     aws-partitions (1.1316.0)
@@ -102,9 +99,8 @@ GEM
     aws-sigv4 (1.12.1)
       aws-eventstream (~> 1, >= 1.0.2)
     base64 (0.3.0)
-    bcp47_spec (0.2.1)
     bcrypt (3.1.22)
-    bigdecimal (3.3.1)
+    bigdecimal (4.1.3)
     bindex (0.8.1)
     blurhash (0.1.8)
     bootsnap (1.26.2)
@@ -112,9 +108,6 @@ GEM
     brakeman (8.1.1)
       racc
     builder (3.3.0)
-    bullet (8.3.1)
-      activesupport (>= 3.0.0)
-      uniform_notifier (~> 1.11)
     cgi (0.5.2)
     coderay (1.1.3)
     concurrent-ruby (1.3.8)
@@ -159,7 +152,6 @@ GEM
       raabro (~> 1.4)
     globalid (1.5.0)
       activesupport (>= 6.1)
-    htmlentities (4.4.2)
     httparty (0.25.1)
       csv
       mini_mime (>= 1.0.0)
@@ -181,16 +173,7 @@ GEM
       reline (>= 0.4.2)
     jmespath (1.6.2)
     json (2.21.2)
-    json-canonicalization (1.0.0)
-    json-ld (3.3.2)
-      htmlentities (~> 4.3)
-      json-canonicalization (~> 1.0)
-      link_header (~> 0.0, >= 0.0.8)
-      multi_json (~> 1.15)
-      rack (>= 2.2, < 4)
-      rdf (~> 3.3)
-      rexml (~> 3.2)
-    jwt (3.3.2)
+    jwt (3.4.0)
       base64
     kaminari (1.3.3)
       activesupport (>= 4.1.0)
@@ -205,7 +188,6 @@ GEM
       kaminari-core (= 1.3.3)
     kaminari-core (1.3.3)
     language_server-protocol (3.17.0.6)
-    link_header (0.0.8)
     lint_roller (1.1.0)
     listen (3.10.1)
       logger
@@ -223,17 +205,15 @@ GEM
       net-smtp
     marcel (1.2.1)
     method_source (1.1.0)
-    mini_magick (5.4.0)
+    mini_magick (5.4.1)
       logger
     mini_mime (1.1.5)
     minitest (6.1.0)
       drb (~> 2.0)
       prism (>= 1.5, < 3)
     msgpack (1.8.7)
-    multi_json (1.21.2)
     multi_xml (0.9.1)
       bigdecimal (>= 3.1, < 5)
-    nanoid (2.0.1)
     net-imap (0.6.8)
       date
       net-protocol
@@ -341,20 +321,11 @@ GEM
       logger
       prism (>= 1.6.0)
       tsort
-    rdf (3.3.4)
-      bcp47_spec (~> 0.2)
-      bigdecimal (~> 3.1, >= 3.1.5)
-      link_header (~> 0.0, >= 0.0.8)
-      logger (~> 1.5)
-      ostruct (~> 0.6)
-      readline (~> 0.0)
     rdoc (8.1.0)
       erb
       prism (>= 1.6.0)
       rbs (>= 4.0.0)
       tsort
-    readline (0.0.4)
-      reline
     regexp_parser (2.13.4)
     reline (0.7.0)
       io-console (~> 0.5)
@@ -423,7 +394,6 @@ GEM
       fugit (~> 1.11)
       railties (>= 7.1)
       thor (>= 1.3.1)
-    spring (4.7.0)
     sqlite3 (2.10.2-aarch64-linux-gnu)
     sqlite3 (2.10.2-aarch64-linux-musl)
     sqlite3 (2.10.2-arm-linux-gnu)
@@ -455,7 +425,6 @@ GEM
     unicode-display_width (3.3.0)
       unicode-emoji (~> 4.3)
     unicode-emoji (4.3.0)
-    uniform_notifier (1.18.1)
     uri (1.1.2)
     useragent (0.16.11)
     web-console (4.3.0)
@@ -480,13 +449,11 @@ PLATFORMS
 
 DEPENDENCIES
   addressable
-  annotate
   aws-sdk-s3
   bcrypt (~> 3.1.7)
   blurhash
   bootsnap
   brakeman
-  bullet
   cgi
   debug
   doorkeeper (~> 5.7)
@@ -498,12 +465,10 @@ DEPENDENCIES
   image_processing (~> 1.2)
   importmap-rails
   json (~> 2.21)
-  json-ld
   jwt
   kaminari
   listen (~> 3.3)
   marcel
-  nanoid
   net-imap (>= 0.5.11)
   nokogiri
   ostruct
@@ -520,7 +485,6 @@ DEPENDENCIES
   shoulda-matchers
   solid_cache
   solid_queue
-  spring
   sqlite3 (>= 2.1)
   stimulus-rails
   tailwindcss-rails

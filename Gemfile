@@ -31,7 +31,6 @@ gem 'turbo-rails'
 # ActivityPub & 連合機能
 gem 'addressable'
 gem 'httparty'
-gem 'json-ld'
 gem 'nokogiri'
 
 # 認証
@@ -48,10 +47,8 @@ gem 'solid_queue'
 # ユーティリティ
 gem 'aws-sdk-s3', require: false
 gem 'blurhash'
-gem 'foreman'
 gem 'kaminari'
 gem 'marcel'
-gem 'nanoid'
 
 group :development, :test do
   gem 'brakeman'
@@ -68,9 +65,7 @@ group :development, :test do
 end
 
 group :development do
-  gem 'annotate'
-  gem 'bullet'
+  gem 'foreman'
   gem 'listen', '~> 3.3'
-  gem 'spring'
   gem 'web-console'
 end
