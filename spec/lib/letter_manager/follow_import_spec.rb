@@ -79,6 +79,20 @@ RSpec.describe LetterManager::FollowImport do
     expect(progress.first).to include('nobody@unknown.example', '✗')
   end
 
+  it 'follows an account written as a profile URL by fetching its ActivityPub document' do
+    carol_uri = 'https://remote.example/users/carol'
+    document = { 'id' => carol_uri, 'type' => 'Person', 'preferredUsername' => 'carol', 'inbox' => "#{carol_uri}/inbox",
+                 'publicKey' => { 'id' => "#{carol_uri}#main-key", 'owner' => carol_uri, 'publicKeyPem' => 'PEM' } }
+    allow(ActivityPubHttpClient).to receive(:fetch_verified).with('https://remote.example/@carol').and_return(document)
+    path = csv("https://remote.example/@carol\n")
+
+    expect(import(path)).to include('status' => 'ok', 'followed' => 1, 'failed' => 0, 'skipped' => 0)
+
+    carol = Actor.find_by!(ap_id: carol_uri)
+    expect(carol).to have_attributes(username: 'carol', domain: 'remote.example', local: false)
+    expect(Follow.find_by!(actor: owner, target_actor: carol).accepted).to be(false)
+  end
+
   it 'reports a file that cannot be read instead of failing' do
     result = LetterManager::Operations.call('follow_import_preview', { 'path' => File.join(dir, 'missing.csv') })
 
