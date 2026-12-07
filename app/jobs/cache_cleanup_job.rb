@@ -34,6 +34,9 @@ class CacheCleanupJob < ApplicationJob
   private
 
   # キャッシュされたリモートメディアの期限切れファイルを削除する。元のURLから取り直せるものだけが対象。
+  # このサーバのアカウントがやり取りした投稿(お気に入り・ブックマーク・返信・ブースト・引用)のメディアは、
+  # 元のサーバが無くなったり、元のファイルが取れなくなったりした後も見られるよう、期限を過ぎても残す(Mastodonの `tootctl media remove
+  # --keep-interacted` と同じ範囲)。やり取りを取り消せば、次の回から消す対象に戻る。
   # 動画のサムネイルは残す(小さく、消すとプレビューが動画そのもののURLになって表示されなくなるため)。
   # R2のオブジェクトを消せなかったものは、添付を外して取り直せる状態にし、blobの行だけを残す
   # (StorageFirstPurge)。残ったblobは、添付の無いblobの掃除が消し直す
@@ -42,6 +45,7 @@ class CacheCleanupJob < ApplicationJob
     stale = MediaAttachment.where(processing_status: 'cached')
                            .where.not(remote_url: [nil, ''])
                            .where(updated_at: ...InstanceConfig.media_cache_retention_period.ago)
+                           .without_local_interaction
                            .limit(MAX_MEDIA_PURGE_PER_RUN)
 
     expired_count = 0

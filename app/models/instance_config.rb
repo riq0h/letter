@@ -29,7 +29,8 @@ class InstanceConfig < ApplicationRecord
     # クライアントでも1回の読み込み件数をこの値まで引き上げる。0で無効
     'timeline_limit_floor' => '0',
     # 受信したリモートメディアのキャッシュ(R2)を保持する日数。過ぎたものはCacheCleanupJobが削除し、
-    # 以後は元サーバのURLで表示する。Mastodonの`tootctl media remove`既定(7日)よりやや寛容に
+    # 以後は元サーバのURLで表示する。Mastodonの`tootctl media remove`既定(7日)よりやや寛容に。
+    # このサーバのアカウントがやり取りした投稿のメディアは、日数を過ぎても消さない
     'media_cache_retention_days' => '14',
     # 古いデータを残す日数。0(既定)なら消さない。日数を設定したものだけ、定期処理が消す
     # (Mastodonの content_cache_retention_period と同じく、設定するまで何も消さない)。

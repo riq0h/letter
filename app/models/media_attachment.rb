@@ -40,6 +40,31 @@ class MediaAttachment < ApplicationRecord
   MAX_AUDIO_SIZE = 250.megabytes
   MAX_DOCUMENT_SIZE = 100.megabytes
 
+  # 添付先の投稿に、このサーバのアカウントのやり取りがあるかを調べる問い合わせ(without_local_interaction が使う)。
+  # どれも、添付先の投稿のIDで索引を引くところから始まる。「このサーバの投稿」の条件を結合や索引の使える形で
+  # 書くと、統計の無いデータベースでは、このサーバの投稿すべてをたどる順が選ばれることがあるので、
+  # 引いた行ごとに確かめる形(副問い合わせ、単項の + )にしてある
+  LOCAL_INTERACTION_QUERIES = [
+    # お気に入り
+    'SELECT 1 FROM favourites WHERE favourites.object_id = media_attachments.object_id ' \
+    'AND favourites.actor_id IN (SELECT actors.id FROM actors WHERE actors.local = 1)',
+    # ブックマーク
+    'SELECT 1 FROM bookmarks WHERE bookmarks.object_id = media_attachments.object_id',
+    # 返信
+    'SELECT 1 FROM objects replies WHERE replies.in_reply_to_ap_id = ' \
+    '(SELECT statuses.ap_id FROM objects statuses WHERE statuses.id = media_attachments.object_id) ' \
+    'AND +replies.local = 1',
+    # ブースト
+    'SELECT 1 FROM reblogs WHERE reblogs.object_id = media_attachments.object_id ' \
+    'AND reblogs.actor_id IN (SELECT actors.id FROM actors WHERE actors.local = 1)',
+    # このサーバの投稿が引用している
+    'SELECT 1 FROM quote_posts WHERE quote_posts.quoted_object_id = media_attachments.object_id ' \
+    'AND (SELECT quoting.local FROM objects quoting WHERE quoting.id = quote_posts.object_id) = 1',
+    # このサーバの投稿を引用している
+    'SELECT 1 FROM quote_posts WHERE quote_posts.object_id = media_attachments.object_id ' \
+    'AND (SELECT quoted.local FROM objects quoted WHERE quoted.id = quote_posts.quoted_object_id) = 1'
+  ].freeze
+
   # 新しい投稿に載せられない添付が指定された(MastodonのPostStatusService#validate_media!が上げる
   # Mastodon::ValidationErrorに当たる)
   class Unattachable < StandardError; end
@@ -97,6 +122,12 @@ class MediaAttachment < ApplicationRecord
   scope :attached, -> { where.not(object_id: nil) }
   scope :unattached, -> { where(object_id: nil) }
   scope :recent, -> { order(created_at: :desc) }
+  # このサーバのアカウントがやり取りした投稿に付いているものを除く。やり取りに数えるのは、お気に入り・
+  # ブックマーク・返信・ブースト・引用(こちらが引用した投稿と、こちらの投稿を引用している投稿)
+  # (Mastodonの MediaAttachment.without_local_interaction と同じ範囲)
+  scope :without_local_interaction, lambda {
+    LOCAL_INTERACTION_QUERIES.inject(all) { |scope, query| scope.where("NOT EXISTS (#{query})") }
+  }
 
   # === コールバック ===
   before_validation :set_defaults, on: :create

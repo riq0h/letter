@@ -209,6 +209,126 @@ RSpec.describe CacheCleanupJob do
 
       expect(media.reload.processing_status).to eq('cached')
     end
+
+    context 'when the media belongs to a remote status' do
+      let(:owner) { create(:actor, local: true) }
+      let(:remote_author) { create(:actor, :remote) }
+      let(:other_remote_actor) { create(:actor, :remote) }
+      let(:status) { create(:activity_pub_object, :remote, actor: remote_author) }
+      let!(:media) do
+        create(:media_attachment, actor: remote_author, object: status, processing_status: 'cached').tap do |record|
+          record.file.attach(io: StringIO.new('image'), filename: 'i.jpg', content_type: 'image/jpeg')
+          record.update_column(:updated_at, 15.days.ago)
+        end
+      end
+
+      def run
+        described_class.new.send(:cleanup_cached_remote_media)
+      end
+
+      def expect_file_kept
+        expect(media.reload.processing_status).to eq('cached')
+        expect(media.file).to be_attached
+      end
+
+      def expect_file_purged
+        expect(media.reload.processing_status).to eq('pending')
+        expect(media.file).not_to be_attached
+      end
+
+      it 'purges the file when nobody on this server interacted with the status' do
+        run
+
+        expect_file_purged
+      end
+
+      it 'keeps the file of a status that the owner favourited' do
+        create(:favourite, actor: owner, object: status)
+
+        run
+
+        expect_file_kept
+      end
+
+      it 'keeps the file of a status that the owner bookmarked' do
+        create(:bookmark, actor: owner, object: status)
+
+        run
+
+        expect_file_kept
+      end
+
+      it 'keeps the file of a status that the owner boosted' do
+        create(:reblog, actor: owner, object: status)
+
+        run
+
+        expect_file_kept
+      end
+
+      it 'keeps the file of a status that the owner replied to' do
+        create(:activity_pub_object, actor: owner, local: true, in_reply_to_ap_id: status.ap_id)
+
+        run
+
+        expect_file_kept
+      end
+
+      it 'keeps the file of a status that the owner quoted' do
+        quoting = create(:activity_pub_object, actor: owner, local: true)
+        create(:quote_post, actor: owner, object: quoting, quoted_object: status)
+
+        run
+
+        expect_file_kept
+      end
+
+      it 'keeps the file of a status that quotes a status of the owner' do
+        quoted = create(:activity_pub_object, actor: owner, local: true)
+        create(:quote_post, actor: remote_author, object: status, quoted_object: quoted)
+
+        run
+
+        expect_file_kept
+      end
+
+      it 'purges the file when only accounts on other servers interacted with the status' do
+        create(:favourite, actor: other_remote_actor, object: status)
+        create(:reblog, actor: other_remote_actor, object: status)
+        create(:activity_pub_object, :remote, actor: other_remote_actor, in_reply_to_ap_id: status.ap_id)
+        quoting = create(:activity_pub_object, :remote, actor: other_remote_actor)
+        create(:quote_post, actor: other_remote_actor, object: quoting, quoted_object: status)
+        quoted = create(:activity_pub_object, :remote, actor: other_remote_actor)
+        create(:quote_post, actor: remote_author, object: status, quoted_object: quoted)
+
+        run
+
+        expect_file_purged
+      end
+
+      it 'purges the file once the owner has withdrawn the interaction' do
+        favourite = create(:favourite, actor: owner, object: status)
+        run
+        expect_file_kept
+
+        favourite.destroy!
+        run
+
+        expect_file_purged
+      end
+
+      it 'still purges the files of other statuses in the same run' do
+        create(:bookmark, actor: owner, object: status)
+        other_status = create(:activity_pub_object, :remote, actor: remote_author)
+        other_media = create(:media_attachment, actor: remote_author, object: other_status, processing_status: 'cached')
+        other_media.update_column(:updated_at, 15.days.ago)
+
+        run
+
+        expect_file_kept
+        expect(other_media.reload.processing_status).to eq('pending')
+      end
+    end
   end
 
   it 'still removes orphaned blobs when cleaning up cached media fails' do
