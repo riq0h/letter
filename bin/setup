@@ -3,6 +3,9 @@ require "fileutils"
 require "securerandom"
 
 APP_ROOT = File.expand_path("..", __dir__)
+SERVER_PIDFILE = "tmp/pids/server.pid"
+# bin/setup が起動した Solid Queue(bin/jobs)のPID
+QUEUE_PIDFILE = "tmp/pids/solid_queue.pid"
 
 def system!(*args)
   system(*args, exception: true)
@@ -22,9 +25,40 @@ def env_file_value(key)
   nil
 end
 
+# 渡された環境変数の値。無ければ .env に書いてある値(サーバは .env を自分で読むので、同じ順で見る)
+def setting(key)
+  ENV[key].to_s.empty? ? env_file_value(key) : ENV[key]
+end
+
 # SECRET_KEY_BASE の代わりに、credentials から読める見込みがあるか(credentials を開く鍵があるか)
 def credentials_key_available?
   !ENV["RAILS_MASTER_KEY"].to_s.empty? || !env_file_value("RAILS_MASTER_KEY").nil? || File.exist?("config/master.key")
+end
+
+# PIDファイルに書かれたプロセスが、このアプリのディレクトリで動いていればそのPID(いなければ nil)。
+# 同じマシンのほかのRailsアプリや、PIDを使い回した無関係なプロセスを止めないために確かめる
+def pid_from_file(pidfile)
+  pid = File.read(pidfile).to_i
+  return nil unless pid.positive?
+
+  Process.kill(0, pid)
+  cwd = "/proc/#{pid}/cwd"
+  return nil if File.exist?(cwd) && File.realpath(cwd) != File.realpath(APP_ROOT)
+
+  pid
+rescue SystemCallError
+  nil
+end
+
+# TERM を送り、終わるまで待つ(待つのは最長10秒)
+def stop_process(pid)
+  Process.kill("TERM", pid)
+  100.times do
+    Process.kill(0, pid)
+    sleep 0.1
+  end
+rescue SystemCallError
+  nil
 end
 
 def print_header(message)
@@ -84,7 +118,7 @@ FileUtils.chdir APP_ROOT do
     ACTIVITYPUB_DOMAIN=#{domain}
 
     # WebPushを有効化するために必要なVAPID
-    #{is_production ? '# 本番環境では必ず rails webpush:generate_vapid_key で生成してください' : '# 開発環境では空欄のまま使用できます（WebPush機能は使用できません）'}
+    #{is_production ? '# 本番環境では必ず bin/rails webpush:generate_vapid_key で生成してください' : '# 開発環境では空欄のまま使用できます（WebPush機能は使用できません）'}
     VAPID_PUBLIC_KEY=
     VAPID_PRIVATE_KEY=
 
@@ -177,7 +211,7 @@ FileUtils.chdir APP_ROOT do
       puts ""
       print_warning "本番環境の設定です。必ず以下を行ってください:"
       print_warning "  1. ACTIVITYPUB_DOMAINを実際のドメインに変更"
-      print_warning "  2. rails webpush:generate_vapid_key でVAPIDキーを生成"
+      print_warning "  2. bin/rails webpush:generate_vapid_key でVAPIDキーを生成"
     end
     puts ""
     print_info "必要に応じて後で .env ファイルを編集してください"
@@ -201,7 +235,7 @@ FileUtils.chdir APP_ROOT do
   # Railsのタスクに渡す環境変数。値はコマンドラインに並べない(同じホストのほかのユーザから ps で読める)。
   # SECRET_KEY_BASE は、渡された環境変数か .env の値を使う。本番でどちらも無く、credentials も開けなければ止める
   # (起動のたびに作り直すと、ログインやプッシュ通知の購読解除のリンクが再起動のたびに使えなくなる)
-  secret_key = ENV['SECRET_KEY_BASE'].to_s.empty? ? env_file_value("SECRET_KEY_BASE") : ENV['SECRET_KEY_BASE']
+  secret_key = setting("SECRET_KEY_BASE")
   if is_production && secret_key.nil? && !credentials_key_available?
     print_error "SECRET_KEY_BASEが設定されていません"
     print_info ".env に SECRET_KEY_BASE=<bin/rails secret の出力> を書いてから、もう一度実行してください"
@@ -307,8 +341,8 @@ FileUtils.chdir APP_ROOT do
 
 
   # 4. ログとテンポラリファイルのクリーンアップ。本番では行わない。本番の tmp は永続ボリュームで、
-  # tmp/cache の古いファイルは entrypoint が起動時に消す。bootsnap のキャッシュは tmp/bootsnap にあり
-  # (config/boot.rb)、どちらの掃除にも当たらない。ログは永続ボリュームの letter.log に残る
+  # bootsnap のキャッシュは tmp/bootsnap にあり(config/boot.rb)、tmp:clear には当たらない。
+  # ログは永続ボリュームの letter.log に残る
   if is_production
     print_info "4. ログとテンポラリファイルのクリーンアップ... (本番ではスキップ)"
   else
@@ -331,80 +365,59 @@ FileUtils.chdir APP_ROOT do
     end
   end
 
-  # 6. 既存プロセスの確認と停止
+  # 6. 既存プロセスの確認と停止。このアプリが tmp/pids に書いたPIDのプロセスだけを止める
   if ENV['SKIP_PROCESS_MANAGEMENT'] == 'true'
     print_info "6. 既存プロセスの確認... (スキップ)"
     print_success "プロセス管理をスキップしました"
   else
     print_info "6. 既存プロセスの確認..."
-    rails_running = system("pgrep -f 'rails server' > /dev/null 2>&1")
-    
-    # SOLID_QUEUE_IN_PUMAを考慮したプロセス確認
-    if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-      queue_running = false  # Puma内で動作するため独立プロセスなし
-    else
-      queue_running = system("pgrep -f 'solid.*queue' > /dev/null 2>&1")
-    end
+    running = [SERVER_PIDFILE, QUEUE_PIDFILE].filter_map { |pidfile| pid_from_file(pidfile) }
 
-    if rails_running || queue_running
+    if running.any?
       print_warning "既存のプロセスが動作中です。停止します..."
-      unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-        system("pkill -f 'solid.*queue' 2>/dev/null || true")
-      end
-      system("pkill -f 'rails server' 2>/dev/null || true")
-      system("pkill -f 'puma.*pit1' 2>/dev/null || true")
-      sleep 3
+      running.each { |pid| stop_process(pid) }
       print_success "既存プロセスを停止しました"
     end
   end
 
+  # Solid Queue を Puma の中で動かすか。.env にだけ書いてあるときも、サーバと同じ判断にする
+  queue_in_puma_now = setting("SOLID_QUEUE_IN_PUMA") == 'true'
+
   # PIDファイルのクリーンアップ
   print_info "PIDファイルのクリーンアップ..."
-  FileUtils.rm_f("tmp/pids/server.pid")
-  unless ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-    Dir.glob("tmp/pids/solid_queue*.pid").each { |f| FileUtils.rm_f(f) }
-  end
+  FileUtils.rm_f(SERVER_PIDFILE)
+  Dir.glob("tmp/pids/solid_queue*.pid").each { |f| FileUtils.rm_f(f) }
 
   unless ARGV.include?("--skip-server")
-    # 7. 環境変数の読み込み
-    print_info "7. 環境変数の読み込み..."
-    if File.exist?("bin/load_env.sh") && File.readable?(".env")
-      env_vars = {}
-      File.readlines(".env").each do |line|
-        line = line.strip
-        next if line.empty? || line.start_with?("#")
-        key, value = line.split("=", 2)
-        env_vars[key] = value if key && value
-      end
-      
-      required_vars = %w[ACTIVITYPUB_DOMAIN]
-      missing_vars = required_vars.select { |var| env_vars[var].nil? || env_vars[var].empty? }
-      
-      if missing_vars.any?
-        print_error "必須環境変数が設定されていません: #{missing_vars.join(', ')}"
-        exit 1
-      end
-      
-      print_success "環境変数を読み込みました"
-      print_info "ACTIVITYPUB_DOMAIN: #{env_vars['ACTIVITYPUB_DOMAIN']}"
-      print_info "ACTIVITYPUB_PROTOCOL: #{env_vars['ACTIVITYPUB_PROTOCOL'] || 'http (default)'}"
+    # 7. 環境変数の確認
+    print_info "7. 環境変数の確認..."
+    public_domain = setting("ACTIVITYPUB_DOMAIN")
+    public_protocol = setting("ACTIVITYPUB_PROTOCOL")
+    if public_domain.nil? && is_production
+      print_error "必須環境変数が設定されていません: ACTIVITYPUB_DOMAIN"
+      exit 1
     end
+    print_info "ACTIVITYPUB_DOMAIN: #{public_domain || '(未設定。開発用の既定値を使います)'}"
+    print_info "ACTIVITYPUB_PROTOCOL: #{public_protocol || '(未設定)'}"
 
     # 8. サーバの起動
     print_info "8. サーバの起動..."
-    
+
     # Railsサーバを起動（デーモンモード）
     print_info "Railsサーバを起動中..."
-    port = ENV['PORT'] || '3000'
-    system!("RAILS_ENV=#{rails_env} rails server -b 0.0.0.0 -p #{port} -d")
+    port = setting("PORT") || '3000'
+    local_url = "http://localhost:#{port}"
+    system!(task_env, "bin/rails", "server", "-b", "0.0.0.0", "-p", port, "-d")
     print_success "Railsサーバを起動しました"
 
     # Solid Queue起動（SOLID_QUEUE_IN_PUMAを考慮）
-    if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
+    if queue_in_puma_now
       print_success "Solid Queue（Puma内）が設定されています"
     else
       print_info "Solid Queueワーカーを起動中..."
-      system("RAILS_ENV=#{rails_env} nohup bin/jobs > log/solid_queue.log 2>&1 &")
+      queue_pid = Process.spawn(task_env, "bin/jobs", in: File::NULL, out: ["log/solid_queue.log", "a"], err: [:child, :out], pgroup: true)
+      Process.detach(queue_pid)
+      File.write(QUEUE_PIDFILE, queue_pid.to_s)
       print_success "Solid Queueワーカーを起動しました"
     end
 
@@ -413,56 +426,31 @@ FileUtils.chdir APP_ROOT do
     sleep 5
 
     # サーバの応答確認
-    server_ok = system("curl -s http://localhost:3000 > /dev/null 2>&1")
+    server_ok = system("curl", "-s", "-o", File::NULL, local_url, err: File::NULL)
     if server_ok
       print_success "Railsサーバが応答しています"
     else
-      print_warning "Railsサーバの応答確認に失敗しました"
+      print_warning "Railsサーバの応答確認に失敗しました (#{local_url})"
     end
 
-    # プロセス数の確認
-    rails_procs = `ps aux | grep -c '[r]ails server'`.to_i
-    print_info "Railsプロセス数: #{rails_procs}"
-
-    # Solid Queue確認（SOLID_QUEUE_IN_PUMAを考慮）
-    if ENV['SOLID_QUEUE_IN_PUMA'] == 'true'
-      # Puma内でSolid Queueが動作している場合の確認
-      print_info "Solid Queue（Puma内）の動作確認中..."
-      begin
-        queue_check = `timeout 5 bin/rails runner "
-          adapter = ActiveJob::Base.queue_adapter
-          if adapter.is_a?(ActiveJob::QueueAdapters::SolidQueueAdapter)
-            puts 'ok'
-          else
-            puts 'not_configured'
-          end
-        " 2>/dev/null`.strip
-        
-        if queue_check == 'ok'
-          print_success "Solid Queue（Puma内）が正常に設定されています"
-        else
-          print_warning "Solid Queue（Puma内）の設定に問題があります"
-        end
-      rescue
-        print_warning "Solid Queue確認がタイムアウトしました"
-      end
-    else
-      # 独立プロセスとしてのSolid Queue確認
-      queue_procs = `ps aux | grep -c '[s]olid.*queue'`.to_i
-      print_info "Solid Queueプロセス数: #{queue_procs}"
-      
-      if queue_procs > 0
-        print_success "Solid Queueワーカーが動作中です"
-        begin
-          pending_jobs = `timeout 5 bin/rails runner "puts SolidQueue::Job.where(finished_at: nil).count" 2>/dev/null`.strip.to_i
-          print_info "待機中ジョブ数: #{pending_jobs}"
-        rescue
-          print_warning "ジョブ状況確認がタイムアウトしました"
-        end
+    # Solid Queueの確認。Puma内でも独立プロセスでも、動いているプロセスは queue データベースに自分を登録し、
+    # 定期的に生存を記録するので、それを数える
+    print_info "Solid Queueの動作確認中..."
+    queue_check = IO.popen(task_env, ["timeout", "30", "bin/rails", "runner", <<~RUBY], err: File::NULL, &:read).to_s
+      alive = SolidQueue::Process.where(last_heartbeat_at: SolidQueue.process_alive_threshold.ago..).count
+      pending = SolidQueue::Job.where(finished_at: nil).count
+      puts "setup-queue-check:\#{alive}:\#{pending}"
+    RUBY
+    if (found = queue_check.match(/^setup-queue-check:(\d+):(\d+)$/))
+      if found[1].to_i.positive?
+        print_success "Solid Queueが動作中です (プロセス数: #{found[1]})"
+        print_info "待機中ジョブ数: #{found[2]}"
       else
-        print_error "Solid Queueワーカーが起動していません。手動で再起動してください:"
+        print_error "Solid Queueが起動していません。log/solid_queue.log を確認し、手動で起動してください:"
         print_info "  bin/jobs &"
       end
+    else
+      print_warning "Solid Queueの状況を確認できませんでした"
     end
 
     # Solid Cacheの動作確認
@@ -517,20 +505,17 @@ FileUtils.chdir APP_ROOT do
     print_header "セットアップ完了"
     print_success "letter が正常に起動しました"
     
-    domain = env_vars&.dig('ACTIVITYPUB_DOMAIN') || 'localhost'
-    protocol = env_vars&.dig('ACTIVITYPUB_PROTOCOL') || 'http'
-    
     print_info "アクセス情報:"
-    puts "  ローカルURL: http://localhost:3000"
-    puts "  公開URL: #{protocol}://#{domain}" if domain != 'localhost'
+    puts "  ローカルURL: #{local_url}"
+    puts "  公開URL: #{public_protocol || 'http'}://#{public_domain}" if public_domain && !public_domain.start_with?('localhost')
     puts ""
     print_info "監視コマンド:"
     puts "  tail -f log/#{rails_env}.log"
     puts "  tail -f log/solid_queue.log"
-    puts "  ps aux | grep -E 'rails|solid'"
     puts ""
     print_info "停止コマンド:"
-    puts "  pkill -f 'rails server|solid.*queue'"
+    puts "  kill $(cat #{SERVER_PIDFILE})"
+    puts "  kill $(cat #{QUEUE_PIDFILE})" unless queue_in_puma_now
     puts ""
     print_info "統合管理ツール:"
     puts "  bin/letter_manager.rb - アカウントの作成や削除、状態の確認"

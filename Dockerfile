@@ -49,7 +49,7 @@ COPY --link . .
 
 # アセットをプリコンパイルする(ダミーのシークレットを使う)。本番では、アセットはコンテナの起動のたびに
 # bin/setup が作り直す。ここで作ったものは、アセットのボリュームを初めて作るときの中身になる
-RUN SECRET_KEY_BASE_DUMMY=1 bundle exec rails assets:precompile
+RUN SECRET_KEY_BASE_DUMMY=1 bin/rails assets:precompile
 
 # 実行時ステージ
 FROM base AS runner
@@ -94,8 +94,8 @@ COPY --from=builder --chown=letter:letter /app /app
 # gem は root の持ち物のままにし、実行するユーザ(letter)からは読むだけにする(Rails の既定の Dockerfile と同じ)
 COPY --from=builder /usr/local/bundle /usr/local/bundle
 
-# bundlerのPATHと環境変数を設定
-ENV PATH="/app/bin:/usr/local/bundle/bin:$PATH"
+# bundlerの環境変数を設定。/app/bin は PATH に入れない(bin/clean などが名前だけで動かないように。
+# アプリのコマンドは bin/rails のように bin/ を付けて呼ぶ)
 ENV BUNDLE_GEMFILE="/app/Gemfile"
 ENV BUNDLE_PATH="/usr/local/bundle"
 

@@ -1,34 +1,29 @@
 #!/bin/bash
 set -e
 
-# Dockerエントリーポイント
-# データベースセットアップ、環境検証、プロセス管理を処理
+# Dockerエントリーポイント。環境変数を確かめ、bin/setup(データベースの準備とアセットの作成)を実行してから、
+# 渡されたコマンド(bin/docker-start)に置き換わる。停止の合図は、置き換わる前はこのスクリプトが受け、
+# 置き換わったあとは bin/docker-start が Puma と Solid Queue に伝える
 
-# bundlerの環境を設定（グローバル）
+cd /app
+
 export BUNDLE_GEMFILE=/app/Gemfile
 export BUNDLE_PATH=/usr/local/bundle
 export PATH="/usr/local/bundle/bin:$PATH"
 
 echo "=== アプリケーション開始 ==="
 
-# 依存関係の待機関数
-wait_for_dependencies() {
-    echo "依存関係をチェック中..."
-    # 必要に応じてデータベース接続チェックを追加
-    echo "OK: 依存関係準備完了"
-}
-
 # 必要な環境変数を検証
 validate_environment() {
     echo "環境変数を検証中..."
-    
+
     # 必須環境変数のチェック
     if [ -z "$ACTIVITYPUB_DOMAIN" ]; then
         echo "ERROR: ACTIVITYPUB_DOMAINが必要です"
         echo "docker-compose.ymlまたは.envファイルでACTIVITYPUB_DOMAINを設定してください"
         exit 1
     fi
-    
+
     # プロトコルのデフォルト設定
     if [ -z "$ACTIVITYPUB_PROTOCOL" ]; then
         if [ "$RAILS_ENV" = "production" ]; then
@@ -39,7 +34,7 @@ validate_environment() {
             export ACTIVITYPUB_PROTOCOL=http
         fi
     fi
-    
+
     # SOLID_QUEUE_IN_PUMAのデフォルト設定
     if [ -z "$SOLID_QUEUE_IN_PUMA" ]; then
         if [ "$RAILS_ENV" = "production" ]; then
@@ -50,7 +45,7 @@ validate_environment() {
             echo "INFO: SOLID_QUEUE_IN_PUMAを開発環境デフォルト（true）に設定"
         fi
     fi
-    
+
     # 本番では SECRET_KEY_BASE(または、それを入れた credentials を開く鍵)が要る。起動のたびに作り直すと、
     # ログインやプッシュ通知の購読解除のリンクが再起動のたびに使えなくなるので、作らずに止める
     # (Mastodon も設定が無ければ起動しない)
@@ -59,25 +54,25 @@ validate_environment() {
         echo "       .env に SECRET_KEY_BASE=<bin/rails secret の出力> を書いてから、コンテナを作り直してください"
         exit 1
     fi
-    
+
     # 本番環境での追加チェック
     if [ "$RAILS_ENV" = "production" ]; then
         echo "本番環境設定を確認中..."
-        
+
         if [ "$ACTIVITYPUB_DOMAIN" = "localhost" ] || echo "$ACTIVITYPUB_DOMAIN" | grep -q "localhost"; then
             echo "WARNING: 本番環境でlocalhostドメインが設定されています"
         fi
-        
+
         if [ "$ACTIVITYPUB_PROTOCOL" != "https" ]; then
             echo "WARNING: ActivityPubはHTTPS必須です。本番環境ではhttpsを使用してください"
         fi
-        
+
         if [ -z "$VAPID_PUBLIC_KEY" ] || [ -z "$VAPID_PRIVATE_KEY" ]; then
             echo "WARNING: VAPIDキーが設定されていません。WebPush機能は無効です"
             echo "         以下のコマンドでVAPIDキーを生成してください:"
-            echo "         bundle exec rails webpush:generate_vapid_key"
+            echo "         bin/rails webpush:generate_vapid_key"
         fi
-        
+
         # 必須設定の最終チェック
         missing_keys=""
         if [ -z "$VAPID_PUBLIC_KEY" ]; then
@@ -86,12 +81,12 @@ validate_environment() {
         if [ -z "$VAPID_PRIVATE_KEY" ]; then
             missing_keys="$missing_keys VAPID_PRIVATE_KEY"
         fi
-        
+
         if [ -n "$missing_keys" ]; then
             echo "WARNING: 以下の必須設定が不足しています:$missing_keys"
         fi
     fi
-    
+
     echo "OK: 環境変数検証完了"
     echo "  ドメイン: $ACTIVITYPUB_DOMAIN"
     echo "  プロトコル: $ACTIVITYPUB_PROTOCOL"
@@ -99,140 +94,45 @@ validate_environment() {
     echo "  Solid Queue in Puma: ${SOLID_QUEUE_IN_PUMA:-true}"
 }
 
-# 古いプロセスをクリーンアップ
-cleanup_processes() {
-    echo "プロセスとファイルをクリーンアップ中..."
-    
-    # 必要なディレクトリを作成
-    mkdir -p tmp/pids tmp/cache log 2>/dev/null || true
-    # ディレクトリが既に存在する場合は権限を修正
-    chmod 755 tmp tmp/pids tmp/cache log 2>/dev/null || true
-    
-    
-    # PIDファイルを削除
-    rm -f tmp/pids/server.pid
-    rm -f tmp/pids/solid_queue.pid
-    rm -f tmp/pids/tailwind.pid
-    
-    # ログファイルのクリーンアップ（サイズが大きい場合）
-    if [ -f "log/${RAILS_ENV:-development}.log" ]; then
-        log_size=$(wc -c < "log/${RAILS_ENV:-development}.log" 2>/dev/null || echo "0")
-        if [ "$log_size" -gt 10485760 ]; then  # 10MB以上の場合
-            echo "大きなログファイルをクリアしています..."
-            > "log/${RAILS_ENV:-development}.log"
-        fi
-    fi
-    
-    # テンポラリファイルのクリーンアップ
-    if [ -d "tmp/cache" ]; then
-        find tmp/cache -type f -mtime +1 -delete 2>/dev/null || true
-    fi
-    
-    echo "OK: プロセスとファイルのクリーンアップ完了"
-}
-
-# Solid Queueをバックグラウンドで開始
-start_solid_queue() {
-    echo "Solid Queueワーカーを開始中..."
-    
-    cd /app
-    
-    # bundlerの環境を設定
-    export BUNDLE_GEMFILE=/app/Gemfile
-    export BUNDLE_PATH=/usr/local/bundle
-    
-    # Pumaで実行していない場合のみ開始（SOLID_QUEUE_IN_PUMAをチェック）
-    if [ "$SOLID_QUEUE_IN_PUMA" != "true" ]; then
-        echo "INFO: Solid Queueは独立プロセスとしてDockerfileのCMD後に起動されます"
-    else
-        echo "OK: Solid QueueはPumaプロセス内で実行されます"
-    fi
-}
-
-# グレースフルシャットダウンハンドラー
-shutdown_handler() {
-    echo ""
-    echo "=== アプリケーション終了中 ==="
-    
-    # Solid Queueを停止
-    if [ -f tmp/pids/solid_queue.pid ]; then
-        SOLID_QUEUE_PID=$(cat tmp/pids/solid_queue.pid)
-        if kill -0 $SOLID_QUEUE_PID 2>/dev/null; then
-            echo "Solid Queueを停止中 (PID: $SOLID_QUEUE_PID)..."
-            kill -TERM $SOLID_QUEUE_PID
-            wait $SOLID_QUEUE_PID 2>/dev/null || true
-        fi
-        rm -f tmp/pids/solid_queue.pid
-    fi
-    
-    # Tailwind CSS watcherを停止
-    if [ -f tmp/pids/tailwind.pid ]; then
-        TAILWIND_PID=$(cat tmp/pids/tailwind.pid)
-        if kill -0 $TAILWIND_PID 2>/dev/null; then
-            echo "Tailwind CSS watcherを停止中 (PID: $TAILWIND_PID)..."
-            kill -TERM $TAILWIND_PID
-            wait $TAILWIND_PID 2>/dev/null || true
-        fi
-        rm -f tmp/pids/tailwind.pid
-    fi
-    
-    echo "OK: グレースフルシャットダウン完了"
-    exit 0
-}
-
-# シグナルハンドラーを設定
-trap shutdown_handler SIGTERM SIGINT
+# bin/setup の実行中に停止の合図を受けたら、bin/setup が終わったところで、サーバを起動せずに終わる
+# (PID 1 は、ハンドラの無い合図を受け取らない)。exec のあとは bin/docker-start が合図を受ける
+trap 'echo "停止の合図を受けたので、サーバを起動せずに終了します"; exit 0' TERM INT
 
 # メイン実行
 main() {
-    wait_for_dependencies
     validate_environment
-    cleanup_processes
-    
-    # 作業ディレクトリを設定
-    cd /app
-    
-    # ファイル権限を修正（bin/setupが作成するファイルのみ）
-    chmod 755 . 2>/dev/null || true
-    mkdir -p config storage tmp/pids log 2>/dev/null || true
-    # .envは秘密の値(SECRET_KEY_BASE・VAPIDの秘密鍵など)を持つ。無ければ所有者だけが読める形で作り、
-    # あるものの権限は変えない
-    [ -e .env ] || (umask 077 && touch .env) 2>/dev/null || true
-    touch .env.template config/cache.yml config/queue.yml 2>/dev/null || true
-    chmod 644 .env.template config/cache.yml config/queue.yml 2>/dev/null || true
-    
-    # bundlerの環境を設定
-    export BUNDLE_GEMFILE=/app/Gemfile
-    export BUNDLE_PATH=/usr/local/bundle
-    
+
+    # ボリュームが空のときのために、書き込み先のディレクトリを作る
+    mkdir -p tmp/pids log storage 2>/dev/null || true
+
     # 環境変数設定
     RAILS_ENV=${RAILS_ENV:-development}
 
-    # 依存関係の確認（インストールはDockerfileで完了済み）
+    # 依存関係の確認（インストールはDockerfileで完了済み）。マウントした作業ツリーの Gemfile.lock が
+    # イメージの gem と合わないときに気づけるよう、結果を出す
     echo "依存関係の確認中..."
     if BUNDLE_FROZEN=true bundle check > /dev/null 2>&1; then
         echo "OK: 依存関係が正常です"
     else
         echo "WARNING: 依存関係に問題がありますが続行します"
     fi
-    
-    # bin/setupを環境変数付きで実行（bundle installとサーバ起動をスキップ）
+
+    # bin/setupを環境変数付きで実行（bundle installとサーバ起動をスキップ）。
     # アセットはスキップしない: /appはbind-mountされておりイメージビルド時の
     # プリコンパイル結果は古くなる。ビューで新しいTailwindクラスを使うと
     # CSSに含まれずスタイルが欠落するため、起動時に毎回再ビルドする(数秒)。
     # SECRET_KEY_BASE は、渡されていればそのまま引き継ぐ。無ければ bin/setup が .env の値を使い、
-    # それも無ければ Rails の既定(本番では credentials)に任せる
+    # それも無ければ Rails の既定(本番では credentials)に任せる。
+    # 前回の起動が残した tmp/pids/server.pid は bin/setup が消す
     echo "bin/setupを実行中..."
     RAILS_ENV="${RAILS_ENV}" SKIP_BUNDLE_INSTALL=true SKIP_PROCESS_MANAGEMENT=true bundle exec ruby bin/setup --skip-server
-    start_solid_queue
-    
-    
+
     echo "=== アプリケーション準備完了 ==="
-    
+
     echo "Railsサーバを開始中..."
     echo "アクセス可能: $ACTIVITYPUB_PROTOCOL://$ACTIVITYPUB_DOMAIN"
     echo ""
-    
+
     # メインコマンドを実行
     exec "$@"
 }
