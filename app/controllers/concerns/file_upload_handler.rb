@@ -105,6 +105,7 @@ module FileUploadHandler
       # 補足情報のリンクの持ち主の確認。補足情報を変えない保存でも、まだ確かめられていないリンクを確かめ直す(Mastodonと同じ)
       ProfileLinkVerifier.verify_later(current_user)
       attach_profile_images
+      ActorActivityDistributor.new(current_user).distribute_saved_profile
       render json: yield
     else
       render_account_update_errors

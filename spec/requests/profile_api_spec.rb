@@ -110,7 +110,7 @@ RSpec.describe 'Profile API', type: :request do
     end
 
     # 公式のAndroidアプリ(とそれを取り込んだMoshidon)の「タブの設定」は、この3つだけを PUT で送る
-    it 'saves the profile tab settings, and shows them in the account and to other servers' do
+    it 'saves the profile tab settings, and shows them in the account and to other servers', :memory_cache do
       expect do
         put '/api/v1/profile', params: { show_media: false, show_media_replies: false, show_featured: true }.to_json,
                                headers: auth.merge('Content-Type' => 'application/json')
@@ -264,7 +264,7 @@ RSpec.describe 'Profile API', type: :request do
       delivery[:activity]['object']
     end
 
-    it 'sends the new descriptions as the summary of the icon and the image' do
+    it 'sends the new descriptions as the summary of the icon and the image', :memory_cache do
       expect { patch '/api/v1/profile', params: { avatar_description: 'A cup of tea', header_description: 'A tea field' }, headers: auth }
         .to have_enqueued_job(SendProfileUpdateJob).with(user.id)
       perform_enqueued_jobs(only: SendProfileUpdateJob)

@@ -38,8 +38,10 @@ module Api
 
       private
 
+      # 画像が無くて何も変わらなくても、プロフィールの更新を配る(Mastodonと同じ)
       def remove_profile_image(kind)
         ActorImageProcessor.new(current_user).remove_image(kind)
+        ActorActivityDistributor.new(current_user).distribute_saved_profile
         render json: serialized_account(current_user, is_self: true)
       end
     end

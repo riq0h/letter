@@ -278,30 +278,21 @@ class ConfigController < ApplicationController
 
     # 補足情報のリンクの持ち主の確認(クライアントからの編集と同じ)
     ProfileLinkVerifier.verify_later(current_user)
-    process_avatar_upload(avatar) if avatar.present?
-    process_header_upload(header) if header.present?
+    attach_profile_image(:avatar, avatar) if avatar.present?
+    attach_profile_image(:header, header) if header.present?
     removals.each { |kind| ActorImageProcessor.new(current_user).remove_image(kind) }
+    ActorActivityDistributor.new(current_user).distribute_saved_profile
     true
   rescue StandardError => e
     Rails.logger.error "User profile update failed: #{e.message}"
     false
   end
 
-  def process_avatar_upload(uploaded_file)
-    processor = ActorImageProcessor.new(current_user)
-    processor.attach_avatar_with_folder(
-      io: uploaded_file,
-      filename: uploaded_file.original_filename,
-      content_type: uploaded_file.content_type
-    )
-  end
-
-  def process_header_upload(uploaded_file)
-    processor = ActorImageProcessor.new(current_user)
-    processor.attach_header_with_folder(
-      io: uploaded_file,
-      filename: uploaded_file.original_filename,
-      content_type: uploaded_file.content_type
+  # アバター・ヘッダー(kind は :avatar か :header)を付ける
+  def attach_profile_image(kind, uploaded_file)
+    ActorImageProcessor.new(current_user).public_send(
+      "attach_#{kind}_with_folder",
+      io: uploaded_file, filename: uploaded_file.original_filename, content_type: uploaded_file.content_type
     )
   end
 

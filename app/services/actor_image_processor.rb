@@ -70,13 +70,12 @@ class ActorImageProcessor
   end
 
   # 自分のアバター・ヘッダー(kind は :avatar か :header)を外す。画像のファイルはジョブで消す。
-  # 外したことは、プロフィールの更新として他サーバへ配る
+  # プロフィールの更新は、呼び出し元(プロフィールを保存する操作)が配る
   def remove_image(kind)
     attachment = actor.public_send(kind)
     return unless attachment.attached?
 
     attachment.purge_later
-    distribute_profile_update_after_image_change(kind.to_s)
   end
 
   # 表示に使うアバターのURL。相手のサーバへはここでは問い合わせない。

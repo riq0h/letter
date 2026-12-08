@@ -60,4 +60,79 @@ RSpec.describe 'Distributing profile changes', type: :request do
 
     expect { update_credentials(display_name: 'Second') }.to have_enqueued_job(SendProfileUpdateJob).with(user.id)
   end
+
+  # プロフィールを保存する操作が成功するたびに、値が変わらなくても Update を配る(Mastodonと同じ)。
+  # 連合の文書にはコードで決まる項目もあるので、保存し直せば他サーバへ今の文書が届く
+  describe 'saving the profile without changing it' do
+    it 'sends an Update from update_credentials' do
+      expect { update_credentials(display_name: user.display_name) }
+        .to have_enqueued_job(SendProfileUpdateJob).with(user.id).exactly(:once)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it 'sends an Update from /api/v1/profile' do
+      expect { patch '/api/v1/profile', params: { note: user.note.to_s }, headers: auth }
+        .to have_enqueued_job(SendProfileUpdateJob).with(user.id).exactly(:once)
+      expect(response).to have_http_status(:ok)
+    end
+
+    %i[avatar header].each do |kind|
+      it "sends an Update when removing the #{kind} while none is set" do
+        expect { delete "/api/v1/profile/#{kind}", headers: auth }
+          .to have_enqueued_job(SendProfileUpdateJob).with(user.id).exactly(:once)
+        expect(response).to have_http_status(:ok)
+      end
+    end
+  end
+
+  it 'sends a single Update when /api/v1/profile changes a value' do
+    expect { put '/api/v1/profile', params: { display_name: 'New name', show_media: 'false' }, headers: auth }
+      .to have_enqueued_job(SendProfileUpdateJob).with(user.id).exactly(:once)
+    expect(user.reload.display_name).to eq('New name')
+  end
+
+  it 'sends nothing when the profile is not saved' do
+    expect { update_credentials(display_name: 'a' * 501) }.not_to have_enqueued_job(SendProfileUpdateJob)
+    expect(response).to have_http_status(:unprocessable_content)
+
+    text = Tempfile.new(['profile', '.png'])
+    image_files << text
+    text.write('not an image')
+    text.flush
+    expect { patch '/api/v1/profile', params: { avatar: Rack::Test::UploadedFile.new(text.path, 'image/png') }, headers: auth }
+      .not_to have_enqueued_job(SendProfileUpdateJob)
+    expect(response).to have_http_status(:unprocessable_content)
+  end
+
+  describe 'the config page' do
+    let(:user) { create(:actor, password: 'correct-horse-battery') }
+
+    before { post '/login', params: { username: user.username, password: 'correct-horse-battery' } }
+
+    def save_config(actor: nil)
+      patch '/config', params: { config: { instance_name: 'letter' }, actor: actor }.compact
+    end
+
+    it 'sends an Update when the profile is saved without changes' do
+      expect { save_config(actor: { display_name: user.display_name, note: user.note.to_s }) }
+        .to have_enqueued_job(SendProfileUpdateJob).with(user.id).exactly(:once)
+      expect(response).to redirect_to('/config')
+    end
+
+    it 'sends a single Update when the profile changes' do
+      expect { save_config(actor: { display_name: 'New name', also_known_as: 'https://old.example/users/hana' }) }
+        .to have_enqueued_job(SendProfileUpdateJob).with(user.id).exactly(:once)
+      expect(user.reload.display_name).to eq('New name')
+    end
+
+    it 'sends nothing when the profile is not saved' do
+      expect { save_config(actor: { display_name: 'a' * 501 }) }.not_to have_enqueued_job(SendProfileUpdateJob)
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it 'sends nothing when only the instance settings are saved' do
+      expect { save_config }.not_to have_enqueued_job(SendProfileUpdateJob)
+      expect(response).to redirect_to('/config')
+    end
+  end
 end

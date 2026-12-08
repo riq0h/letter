@@ -23,7 +23,7 @@ RSpec.describe 'The indexable setting of the account', type: :request do
     expect(response.parsed_body['source']).to include('indexable' => false, 'discoverable' => true)
   end
 
-  it 'is turned on by the client, and the change is sent to other servers' do
+  it 'is turned on by the client, and the change is sent to other servers', :memory_cache do
     expect { patch '/api/v1/accounts/update_credentials', params: { indexable: 'true' }, headers: auth }
       .to have_enqueued_job(SendProfileUpdateJob).with(user.id)
 

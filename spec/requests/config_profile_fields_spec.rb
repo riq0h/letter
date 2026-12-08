@@ -32,7 +32,7 @@ RSpec.describe 'Profile fields on the config page', type: :request do
     expect(response.body.scan('name="actor[fields][][name]"').size).to be >= 1
   end
 
-  it 'sends an Update when only the fields change' do
+  it 'sends an Update when only the fields change', :memory_cache do
     expect { submit([{ name: 'Blog', value: 'https://blog.example' }]) }
       .to have_enqueued_job(SendProfileUpdateJob).with(user.id)
   end

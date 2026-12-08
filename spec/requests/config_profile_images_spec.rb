@@ -43,7 +43,7 @@ RSpec.describe 'Profile images on the config page', type: :request do
     expect(page.at_css('input[name="actor[remove_header]"]')).to be_nil
   end
 
-  it 'saves the descriptions and sends an Update' do
+  it 'saves the descriptions and sends an Update', :memory_cache do
     expect { submit(avatar_description: 'A pot of tea', header_description: '') }
       .to have_enqueued_job(SendProfileUpdateJob).with(user.id)
 
@@ -84,8 +84,8 @@ RSpec.describe 'Profile images on the config page', type: :request do
     expect(response.parsed_body.at_css('textarea[name="actor[avatar_description]"]').text).to include("A cup\nof tea")
 
     expect { submit(avatar_description: "A cup\r\nof tea", header_description: 'A tea field') }
-      .not_to have_enqueued_job(SendProfileUpdateJob)
-    expect(user.reload.avatar_description).to eq("A cup\nof tea")
+      .not_to(change { user.reload.updated_at })
+    expect(user.avatar_description).to eq("A cup\nof tea")
 
     full = "#{'a' * 149}\r\n#{'b' * 150}"
     submit(avatar_description: full, header_description: 'A tea field')

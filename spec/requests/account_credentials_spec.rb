@@ -90,7 +90,7 @@ RSpec.describe 'Account credentials', type: :request do
     end
   end
 
-  describe 'distributing the profile' do
+  describe 'distributing the profile', :memory_cache do
     it 'sends an Update when only the profile fields change' do
       expect { update_credentials(fields_attributes: { '0' => { name: 'Site', value: 'https://site.example' } }) }
         .to have_enqueued_job(SendProfileUpdateJob).with(user.id)

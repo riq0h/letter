@@ -26,6 +26,13 @@ class ActorActivityDistributor
     SendProfileUpdateJob.enqueue_debounced(actor.id)
   end
 
+  # プロフィールを保存する操作が成功したときに配る。値が変わらない保存でも配る(Mastodonと同じ。連合の文書には
+  # コードで決まる項目(url など)もあるので、保存し直せば今の文書が届く)。同じ保存で列が変わって積まれた分
+  # (after_update)や画像を付けた分とは、まだ送っていない印で1回にまとまる
+  def distribute_saved_profile
+    SendProfileUpdateJob.enqueue_debounced(actor.id)
+  end
+
   # 画像変更時に直接呼び出すメソッド
   def distribute_profile_update_for_image_change
     return unless actor.local?
