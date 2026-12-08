@@ -92,7 +92,8 @@ RSpec.describe 'API values consistent with Mastodon', type: :request do
 
       expect(v1.dig('accounts', 'max_featured_tags')).to eq(FeaturedTag::LIMIT)
       expect(v2.dig('accounts', 'max_featured_tags')).to eq(FeaturedTag::LIMIT)
-      # 補足情報の上限と代替テキストの長さ(description_limit)は、Mastodonと同じくv2だけが出す
+      # 補足情報の3項目と代替テキストの長さ(description_limit)は v2 だけが出す(Mastodonと同じ)。自己紹介・表示名・
+      # アバターとヘッダーの説明の長さの上限は、Mastodonの v1 には無いが、v1 にも同じ値で出す
       expect(v1['accounts']).to eq(v2['accounts'].except('max_profile_fields', 'profile_field_name_limit',
                                                          'profile_field_value_limit'))
       expect(v1['media_attachments']).to eq(v2['media_attachments'].except('description_limit'))

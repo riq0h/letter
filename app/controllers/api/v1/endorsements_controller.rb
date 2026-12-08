@@ -7,6 +7,8 @@ module Api
     class EndorsementsController < Api::BaseController
       include RelationshipSerializer
 
+      UNSUPPORTED_MESSAGE = 'letter ではプロフィールでのおすすめを使えません'
+
       before_action -> { doorkeeper_authorize! :read, :'read:accounts' }, only: [:index]
       before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: [:account_index]
       before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, except: %i[index account_index]
@@ -25,7 +27,7 @@ module Api
 
       # POST /api/v1/accounts/:id/endorse (pin)
       def create
-        render_not_implemented('Feature')
+        render_error(UNSUPPORTED_MESSAGE)
       end
 
       # POST /api/v1/accounts/:id/unendorse (unpin)

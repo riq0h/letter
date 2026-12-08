@@ -168,6 +168,11 @@ module ApiScopesTable # rubocop:disable Metrics/ModuleLength
     'GET /api/v1/suggestions' => r_accounts,
     'DELETE /api/v1/suggestions/:id' => w_accounts,
     'GET /api/v1/preferences' => r_accounts,
+    'GET /api/v1/annual_reports' => r_accounts,
+    'GET /api/v1/annual_reports/:id' => r_accounts,
+    'GET /api/v1/annual_reports/:id/state' => r_accounts,
+    'POST /api/v1/annual_reports/:id/read' => w_accounts,
+    'POST /api/v1/annual_reports/:id/generate' => w_accounts,
     'POST /api/v1/announcements/:id/dismiss' => w_accounts,
     'PUT /api/v1/announcements/:announcement_id/reactions/:id' => %w[write write:favourites],
     'DELETE /api/v1/announcements/:announcement_id/reactions/:id' => %w[write write:favourites],
@@ -217,6 +222,7 @@ module ApiScopesTable # rubocop:disable Metrics/ModuleLength
 
   # トークンなしでも見られるが、トークンを付けたらスコープを確かめるエンドポイント
   OPTIONAL = {
+    'GET /api/v1/accounts' => r_accounts,
     'GET /api/v1/accounts/lookup' => r_accounts,
     'GET /api/v1/accounts/:id' => r_accounts,
     'GET /api/v1/accounts/:id/statuses' => r_statuses,
@@ -254,6 +260,7 @@ module ApiScopesTable # rubocop:disable Metrics/ModuleLength
     'GET /api/v1/instance/activity',
     'GET /api/v1/instance/rules',
     'GET /api/v1/instance/extended_description',
+    'GET /api/v1/instance/translation_languages',
     'GET /api/v1/custom_emojis',
     'GET /api/v2/instance',
     'GET /api/v2/suggestions'

@@ -9,6 +9,7 @@ Rails.application.routes.draw do
       get '/apps/verify_credentials', to: 'apps#verify_credentials'
 
       # アカウント
+      get '/accounts', to: 'accounts#index'
       get '/accounts/verify_credentials', to: 'accounts#verify_credentials'
       patch '/accounts/update_credentials', to: 'accounts#update_credentials'
       # プロフィールの編集(Mastodon 4.6の Profile の形)。更新はPATCHでもPUTでも受け付ける(Mastodonと同じ)
@@ -82,6 +83,7 @@ Rails.application.routes.draw do
       get '/instance/activity', to: 'instance#activity'
       get '/instance/rules', to: 'instance#rules'
       get '/instance/extended_description', to: 'instance#extended_description'
+      get '/instance/translation_languages', to: 'instance#translation_languages'
 
       # ミュート一覧
       get '/mutes', to: 'mutes#index'
@@ -222,6 +224,15 @@ Rails.application.routes.draw do
 
       # 設定
       get '/preferences', to: 'preferences#show'
+
+      # 年間のまとめ(#Wrapstodon)。letter は作らないので、まとめが無いときの Mastodon と同じ答えだけを返す
+      resources :annual_reports, only: %i[index show] do
+        member do
+          post :read
+          post :generate
+          get :state
+        end
+      end
 
       # お知らせ
       get '/announcements', to: 'announcements#index'

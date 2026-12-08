@@ -11,8 +11,11 @@ module Api
       include ListSerializer
       include FileUploadHandler
 
+      # 複数のアカウントを一度に取るときの上限。Mastodonの DEFAULT_ACCOUNTS_LIMIT(40)の2倍
+      MAX_ACCOUNTS_PER_REQUEST = DEFAULT_ACCOUNTS_LIMIT * 2
+
       # 必要なスコープはMastodonの Api::V1::Accounts 以下の各コントローラと同じ
-      before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: %i[show lookup followers following]
+      before_action -> { authorize_if_got_token! :read, :'read:accounts' }, only: %i[index show lookup followers following]
       before_action -> { authorize_if_got_token! :read, :'read:statuses' }, only: [:statuses]
       before_action -> { doorkeeper_authorize! :profile, :read, :'read:accounts' }, only: [:verify_credentials]
       before_action -> { doorkeeper_authorize! :write, :'write:accounts' }, only: %i[update_credentials note]
@@ -31,6 +34,20 @@ module Api
         return render_authentication_required unless current_user
 
         render json: serialized_account(current_user, is_self: true)
+      end
+
+      # GET /api/v1/accounts?id[]=…
+      # 複数のアカウントをまとめて返す(Mastodon 4.3の Api::V1::AccountsController#index と同じ)。重なったidは1つに
+      # まとめ、多すぎれば422。見つからないidと凍結したアカウントは結果に入れない。id[] の中の配列やハッシュは
+      # 読まない(Mastodonの params.permit(id: []) と同じ)
+      def index
+        account_ids = Array(params[:id]).grep(String).map(&:to_i).uniq
+        too_many = account_ids.size > MAX_ACCOUNTS_PER_REQUEST
+        return render_error("一度に取れるアカウントは#{MAX_ACCOUNTS_PER_REQUEST}件までです") if too_many
+
+        accounts = Actor.where(id: account_ids, suspended: [false, nil]).to_a
+        preload_account_data(accounts)
+        render json: accounts.map { |account| serialized_account(account) }
       end
 
       # GET /api/v1/accounts/:id
@@ -221,7 +238,7 @@ module Api
       def relationships
         return render_authentication_required unless current_user
 
-        account_ids = Array(params[:id]).map(&:to_i)
+        account_ids = Array(params[:id]).grep(String).map(&:to_i)
         accounts = Actor.where(id: account_ids)
         preload_relationships(account_ids)
 

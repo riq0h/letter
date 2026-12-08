@@ -31,6 +31,12 @@ module Api
         render json: []
       end
 
+      # GET /api/v1/instance/translation_languages
+      # 翻訳できる言語の組。letter には翻訳が無いので、翻訳を設定していない Mastodon と同じ空のオブジェクト
+      def translation_languages
+        render json: {}
+      end
+
       # GET /api/v1/instance/extended_description (Mastodon 4.0+)
       # クライアントのサーバ情報画面が参照する。説明文はinstanceエンドポイントと同じ設定値
       def extended_description

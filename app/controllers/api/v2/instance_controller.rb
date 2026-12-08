@@ -36,11 +36,13 @@ module Api
           },
           contact: contact_info,
           rules: [],
+          # Mastodon 5.0 の api_versions。クライアントは 7・9・10 などで機能を出し分ける。letter に無い機能
+          # (コレクションを作る・おすすめ・年間のまとめなど)は、空の一覧か分かる言葉の422で断る
           api_versions: {
-            # クライアントは7以上のときに引用の作成(quoted_status_id)を、9以上のときにプロフィールの編集の
-            # /api/v1/profile(8)とアバター・ヘッダーの説明(9)を使う。10以上が示す機能(コレクションなど)は無い
-            mastodon: 9
-          }
+            mastodon: InstanceConfig::MASTODON_API_VERSION
+          },
+          # 年間のまとめ(#Wrapstodon)を作れる年。letter は作らないので、募集していないときの Mastodon と同じ null
+          wrapstodon: nil
         }
       end
 
@@ -93,6 +95,10 @@ module Api
             max_characters_per_option: Poll::MAX_OPTION_CHARS,
             min_expiration: Poll::MIN_EXPIRATION.to_i,
             max_expiration: Poll::MAX_EXPIRATION.to_i
+          },
+          # 投稿の翻訳。letter には無いので、翻訳を設定していない Mastodon と同じ答えにする
+          translation: {
+            enabled: false
           },
           # 公開・タグのタイムラインは、トークンが無くても読める(Mastodon 4.5の既定と同じ)
           timelines_access: {

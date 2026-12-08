@@ -27,7 +27,7 @@ class SearchInteractor
   end
 
   # - URLは、このサーバのものか resolve のときに、指しているアカウントか投稿だけを返す
-  #   (MastodonのSearchServiceと同じ)
+  #   (MastodonのSearchServiceと同じ)。resolve のときは、このサーバが持っているコレクションも返す
   # - それ以外は、アカウント・投稿・ハッシュタグをそれぞれ検索語として探す
   # 検索語が空なら、空の結果を返す(MastodonのSearchServiceと同じ)
   def search
@@ -42,7 +42,8 @@ class SearchInteractor
                        {
                          accounts: account_searchable? ? search_accounts : [],
                          statuses: status_searchable? ? search_statuses : [],
-                         hashtags: hashtag_searchable? ? search_hashtags : []
+                         hashtags: hashtag_searchable? ? search_hashtags : [],
+                         collections: []
                        }
                      end
 
@@ -64,14 +65,19 @@ class SearchInteractor
     Result.new(success: false, error: error)
   end
 
+  # コレクションは、検索語では探さない。URLで指したときだけ返す(Mastodonと同じ)
   def empty_results
-    { accounts: [], statuses: [], hashtags: [] }
+    { accounts: [], statuses: [], hashtags: [], collections: [] }
   end
 
   # URLの指すものが見つかったときは、それだけを結果にする。
   # type の指定と種類が合わないとき、2ページ目以降のときは何も返さない
   def url_resource_results(resource)
-    kind = resource.is_a?(Actor) ? :accounts : :statuses
+    kind = case resource
+           when Actor then :accounts
+           when Collection then :collections
+           else :statuses
+           end
     results = empty_results
     results[kind] = [resource] if (search_type.blank? || search_type == kind.to_s) && !search_offset.positive?
     results
@@ -82,8 +88,18 @@ class SearchInteractor
     if local_url_query?
       local_url_resource
     elsif resolve_remote?
-      remote_resolver.resolve_remote_url(search_query)
+      known_collection || remote_resolver.resolve_remote_url(search_query)
     end
+  end
+
+  # このサーバが持っている他サーバのコレクション(載っているもの)を、id かページのURLで探す。持ち主が
+  # 凍結されたものと、持ち主が検索した人をブロックしているものは返さない(MastodonのCollectionPolicy#show?と同じ)
+  def known_collection
+    collection = Collection.find_by(uri: search_query) || Collection.find_by(url: search_query)
+    return if collection.nil?
+    return if collection.account.suspended? || collection.account.blocking?(current_user)
+
+    collection
   end
 
   # 投稿は、検索した人が見られるものだけを返す(MastodonのResolveURLService#check_local_statusと同じ)

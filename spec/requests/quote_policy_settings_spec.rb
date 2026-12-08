@@ -14,16 +14,6 @@ RSpec.describe 'Quote settings for clients', type: :request do
   end
   let(:auth) { { 'Authorization' => "Bearer #{access_token.token}" } }
 
-  # クライアントは、7以上で引用を、9以上でプロフィールの編集の /api/v1/profile を使う。
-  # 10以上にすると、このサーバに無いコレクションのメニューを出すクライアントがある
-  it 'reports the API version clients check before offering quotes and the profile editor' do
-    Rails.cache.delete('api:v2:instance')
-
-    get '/api/v2/instance'
-
-    expect(response.parsed_body['api_versions']).to eq('mastodon' => 9)
-  end
-
   it 'reports the default quote policy in the preferences and the account' do
     get '/api/v1/preferences', headers: auth
     expect(response.parsed_body['posting:default:quote_policy']).to eq('public')

@@ -14,7 +14,7 @@ module Api
         before_action :require_user!
 
         def index
-          accounts = Actor.where(id: Array(params[:id]).map(&:to_i).uniq).to_a
+          accounts = Actor.where(id: Array(params[:id]).grep(String).map(&:to_i).uniq).to_a
           followers = familiar_followers(accounts.map(&:id))
 
           render json: accounts.map { |account|

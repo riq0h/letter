@@ -77,6 +77,15 @@ RSpec.describe 'Endpoints added for Mastodon clients', type: :request do
         expect(response.parsed_body).to include('id' => account.id.to_s, 'endorsed' => false)
       end
     end
+
+    it 'refuses to endorse an account with an explanation' do
+      %w[pin endorse].each do |action|
+        post "/api/v1/accounts/#{account.id}/#{action}", headers: auth
+
+        expect(response).to have_http_status(:unprocessable_content), action
+        expect(response.parsed_body).to eq('error' => 'letter ではプロフィールでのおすすめを使えません')
+      end
+    end
   end
 
   describe 'POST /api/v1/conversations/:id/unread' do

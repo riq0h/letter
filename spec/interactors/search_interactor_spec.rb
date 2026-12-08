@@ -12,7 +12,7 @@ RSpec.describe SearchInteractor do
       result = described_class.search({ q: '' }, current_user)
 
       expect(result).to be_success
-      expect(result.results).to eq(accounts: [], statuses: [], hashtags: [])
+      expect(result.results).to eq(accounts: [], statuses: [], hashtags: [], collections: [])
     end
 
     it 'searches local accounts' do
@@ -64,14 +64,14 @@ RSpec.describe SearchInteractor do
       it 'returns all three kinds when no type is given' do
         result = described_class.search({ q: 'gardening' }, current_user)
 
-        expect(result.results.transform_values(&:to_a)).to eq(accounts: [account], statuses: [status], hashtags: [tag])
+        expect(result.results.transform_values(&:to_a)).to eq(accounts: [account], statuses: [status], hashtags: [tag], collections: [])
       end
 
       it 'searches only accounts for accounts type' do
         result = described_class.search({ q: 'gardening', type: 'accounts' }, current_user)
 
         expect(result).to be_success
-        expect(result.results).to eq(accounts: [account], statuses: [], hashtags: [])
+        expect(result.results).to eq(accounts: [account], statuses: [], hashtags: [], collections: [])
       end
 
       it 'searches only statuses for statuses type' do
@@ -86,7 +86,7 @@ RSpec.describe SearchInteractor do
         result = described_class.search({ q: 'gardening', type: 'hashtags' }, current_user)
 
         expect(result).to be_success
-        expect(result.results).to eq(accounts: [], statuses: [], hashtags: [tag])
+        expect(result.results).to eq(accounts: [], statuses: [], hashtags: [tag], collections: [])
       end
     end
   end

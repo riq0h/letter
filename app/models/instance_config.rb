@@ -181,14 +181,18 @@ class InstanceConfig < ApplicationRecord
   APPLICATION_VERSION = '1.0'
   REPOSITORY_URL = 'https://github.com/riq0h/letter'
 
-  # クライアントに名乗るMastodonの版。クライアントはこの版で機能を出し分ける(4.5未満だと引用の画面などが
-  # 出ない)。4.5の API(公式の引用・グループにした通知など)を実装しているので4.5.0を名乗る。
-  # 「(compatible; …)」は、Mastodonそのものではないことを示す決まった書き方
-  MASTODON_COMPATIBLE_VERSION = '4.5.0'
+  # クライアントに名乗るMastodonの版。クライアントはこの版で機能を出し分けるので、名乗るのは「この版までの
+  # 機能を、持っているか、壊れない形で断る」版
+  MASTODON_COMPATIBLE_VERSION = '5.0.0'
+  # 上の版の Mastodon の API の版(/api/v2/instance の api_versions.mastodon)。版を変えるときはこれも変える
+  MASTODON_API_VERSION = 12
 
-  # /api/v1/instance と /api/v2/instance の version
+  # /api/v1/instance と /api/v2/instance の version。semver の build metadata(「+」の後ろ)に letter の名前と版を
+  # 入れる(Mastodonの Mastodon::Version.to_s が MASTODON_VERSION_METADATA を付けるのと同じ形)。空白や括弧を
+  # 入れると、版を semver として読むクライアント(Phanpy の compare-versions など)が読めず、版で出し分ける
+  # 機能がすべて無効になる
   def self.api_version_string
-    "#{MASTODON_COMPATIBLE_VERSION} (compatible; #{APPLICATION_NAME} #{APPLICATION_VERSION})"
+    "#{MASTODON_COMPATIBLE_VERSION}+#{APPLICATION_NAME}.#{APPLICATION_VERSION}"
   end
 
   # 他のサーバへのリクエストに付けるUser-Agent。Mastodonと同じく、ソフトウェアの名前と版に、
