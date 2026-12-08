@@ -52,13 +52,13 @@ RSpec.describe SearchQuery do
   end
 
   describe 'from:me' do
-    it 'searches every own post that is not a direct message, with or without words' do
+    it 'searches own posts of every visibility, with or without words' do
       public_post = post_with('旅行の写真')
       private_post = post_with('旅行の秘密', visibility: 'private')
-      post_with('旅行のDM', visibility: 'direct')
+      direct_post = post_with('旅行のDM', visibility: 'direct')
 
-      expect(search('from:me 旅行')).to contain_exactly(public_post, private_post)
-      expect(search('from:me')).to contain_exactly(public_post, private_post)
+      expect(search('from:me 旅行')).to contain_exactly(public_post, private_post, direct_post)
+      expect(search('from:me')).to contain_exactly(public_post, private_post, direct_post)
     end
 
     it 'finds nothing without a logged in account' do

@@ -41,7 +41,7 @@ class SearchInteractor
                      else
                        {
                          accounts: account_searchable? ? search_accounts : [],
-                         statuses: status_searchable? ? search_local_statuses : [],
+                         statuses: status_searchable? ? search_statuses : [],
                          hashtags: hashtag_searchable? ? search_hashtags : []
                        }
                      end
@@ -115,7 +115,7 @@ class SearchInteractor
        .to_a
   end
 
-  def search_local_statuses
+  def search_statuses
     search_query_obj = SearchQuery.new(
       query: search_query,
       since_time: parse_time(params[:since]),

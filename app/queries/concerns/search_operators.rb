@@ -2,16 +2,16 @@
 
 # 投稿の検索の演算子。書き方と意味はMastodonの SearchQueryTransformer と同じにし、このサーバの投稿の検索で
 # 扱えるものを扱う:
-# - from:me・from:ユーザ名(このサーバのアカウント)。from:me は自分の投稿(公開・未収載・フォロワー限定)から探す
+# - from:me・from:ユーザ名・from:ユーザ名@ドメイン。他サーバの人の投稿は、自分が関わった投稿の中から探す
 # - has:・is: media・image・video・audio・poll・sensitive・reply・quote
 # - before:・after:・during: 日付(このサーバの時刻帯の日付。after: はその日の翌日から)
 # - language: 言語
+# - in:library(自分が関わった投稿だけ)・in:public(このサーバの公開の投稿だけ)。無ければ両方から探す
 # 先頭に - を付けると、その条件に合わない投稿にする。ほかの「名前:値」は、ふつうの検索語として扱う。
-# 検索語が無いときは、from:me のときだけ探す(Mastodonと同じ)
+# 検索語が無いときは、in:library か from:me のときだけ探す(Mastodonと同じ。Mastodonと違い、エラーにはせず空の結果にする)
 module SearchOperators
-  SUPPORTED_PREFIXES = %w[from has is before after during language].freeze
+  SUPPORTED_PREFIXES = %w[from has is before after during language in].freeze
   CLAUSE_RE = /\A(-)?([a-z]+):(\S+)\z/i
-  OWN_POST_VISIBILITIES = %w[public unlisted private].freeze
 
   # has:・is: で絞る性質(Mastodonの Status#searchable_properties のうち、ここで分かるもの)
   PROPERTY_CONDITIONS = {
@@ -27,20 +27,28 @@ module SearchOperators
 
   private
 
-  def search_operators?
-    search_terms.any? { |token| operator_clause(token) }
+  # 演算子を除いた検索語
+  def plain_search_terms
+    search_terms.reject { |token| operator_clause(token) }
   end
 
-  def search_with_operators
-    filters = operator_filters
-    return [] if filters.nil?
-
-    terms = search_terms.reject { |token| operator_clause(token) }
-    if own_posts_search?
-      load_posts(execute_id_query(own_posts_sql(terms, filters)))
-    else
-      load_posts(matching_object_ids(terms: terms, filters: filters))
+  # 探す範囲。in: が複数あれば最後のものが効く(Mastodonと同じ)。
+  # :library は自分が関わった投稿、:public はこのサーバの公開の投稿、:all はその両方
+  def search_scope
+    value = search_terms.filter_map do |token|
+      _negated, prefix, term = operator_clause(token)
+      term if prefix == 'in'
+    end.last
+    case value&.downcase
+    when 'library' then :library
+    when 'public' then :public
+    else :all
     end
+  end
+
+  # 検索語が無くても探すか(Mastodonの SearchQueryTransformer::Query#validate_clauses! と同じ)
+  def search_without_terms?
+    search_scope == :library || own_posts_search?
   end
 
   # 演算子の語なら [否定か, 名前, 値]。扱わない名前の語は nil(ふつうの検索語)
@@ -57,7 +65,7 @@ module SearchOperators
     binds = []
     search_terms.each do |token|
       negated, prefix, value = operator_clause(token)
-      next if prefix.nil? || (prefix == 'from' && !negated && own_posts_value?(value))
+      next if prefix.nil? || prefix == 'in'
 
       sql, values = operator_condition(prefix, value)
       if sql.nil?
@@ -86,14 +94,12 @@ module SearchOperators
     actor && ['o.actor_id = ?', [actor.id]]
   end
 
-  # from: のアカウント。me はログイン中のアカウント。ほかはこのサーバのアカウントだけ(他サーバの投稿は検索に載らない)
+  # from: のアカウント。me はログイン中のアカウント。ほかはハンドルで知っているアカウント(他サーバの人も含む)
   def search_author(value)
     return current_user if value.casecmp?('me')
 
     username, domain = value.delete_prefix('@').split('@', 2)
-    return if domain.present? && !domain.casecmp?(Rails.application.config.activitypub.domain)
-
-    Actor.find_by(username: username, local: true)
+    Actor.find_handle(username, domain)
   end
 
   # 日付の条件(その日の始まりから。after: はその日の翌日から、during: はその日だけ)
@@ -111,7 +117,19 @@ module SearchOperators
     nil
   end
 
-  # from:me で、自分の投稿から探すか
+  # 否定でない from: のアカウント(複数あれば最初のもの。条件はどれも operator_filters で掛かる)
+  def positive_search_author
+    search_terms.each do |token|
+      negated, prefix, value = operator_clause(token)
+      next unless prefix == 'from' && !negated
+
+      author = search_author(value)
+      return author if author
+    end
+    nil
+  end
+
+  # from:me(自分のハンドルでも)で、自分の投稿を探すか
   def own_posts_search?
     search_terms.any? do |token|
       negated, prefix, value = operator_clause(token)
@@ -121,26 +139,5 @@ module SearchOperators
 
   def own_posts_value?(value)
     current_user.present? && search_author(value) == current_user
-  end
-
-  # 自分の投稿は、検索の索引(公開の投稿だけ)ではなく、投稿そのものの本文から探す
-  def own_posts_sql(terms, filters)
-    conditions = ['o.actor_id = ?', "o.object_type IN ('Note', 'Question')", 'o.visibility IN (?)']
-    binds = [current_user.id, OWN_POST_VISIBILITIES]
-    terms.each do |term|
-      conditions << "o.content_plaintext LIKE ? ESCAPE '\\'"
-      binds << "%#{ActiveRecord::Base.sanitize_sql_like(term)}%"
-    end
-    conditions.concat(filters[0])
-    binds.concat(filters[1])
-
-    sql = <<~SQL.squish
-      SELECT o.id AS object_id
-      FROM objects o
-      WHERE #{conditions.join(' AND ')}
-      ORDER BY o.id DESC
-      LIMIT ? OFFSET ?
-    SQL
-    [sql, *binds, limit, offset]
   end
 end
