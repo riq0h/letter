@@ -9,7 +9,7 @@ module Api
         subscription = WebPushSubscription.find_by_token_for(:unsubscribe, params[:id])
         if subscription
           Rails.logger.info "🧹 Removing WebPush subscription #{subscription.id} at the push service's request"
-          subscription.destroy
+          Announcement.web_push_removed(subscription, :unsubscribed) if subscription.destroy
         end
 
         head :ok

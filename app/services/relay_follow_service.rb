@@ -54,11 +54,13 @@ class RelayFollowService
   end
 
   # 送れなかった申し込みは、送る前の状態に戻し、もう一度申し込めるようにする。送っている間にリレーの
-  # 応答が届いて状態が変わっていたら(承認・拒否)、そちらを残す
+  # 応答が届いて状態が変わっていたら(承認・拒否)、そちらを残す。断られたリレーに戻したら、承認待ちにしたときに
+  # 取り下げた「断られた」というお知らせを出し直す
   def withdraw_follow(follow_activity, previous, error_msg)
-    Relay.where(id: @relay.id, state: 'pending', follow_activity_id: follow_activity['id'])
-         .update_all(previous.merge(last_error: error_msg, updated_at: Time.current))
+    restored = Relay.where(id: @relay.id, state: 'pending', follow_activity_id: follow_activity['id'])
+                    .update_all(previous.merge(last_error: error_msg, updated_at: Time.current))
     @relay.reload
+    Announcement.relay_rejected(@relay) if restored.positive? && @relay.rejected?
   end
 
   def handle_error(error)

@@ -391,6 +391,8 @@ RSpec.describe WebPushDelivery do
       described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body')
 
       expect(WebPushSubscription.exists?(subscription.id)).to be false
+      expect(Announcement.pluck(:content))
+        .to contain_exactly(a_string_including('Push Client のプッシュ通知の購読を外しました。送り先(push.example)', 'HTTP 404'))
     end
 
     it 'keeps the subscription and reports a temporary failure when the push service is only busy' do
@@ -399,6 +401,7 @@ RSpec.describe WebPushDelivery do
       expect { described_class.deliver_to_subscription(subscription, 'mention', 'Test', 'Body') }
         .to raise_error(WebPushDelivery::TemporaryFailure, /429/)
       expect(WebPushSubscription.exists?(subscription.id)).to be true
+      expect(Announcement.count).to eq(0)
     end
 
     it 'removes a subscription whose keys cannot be used, without contacting the push service' do
@@ -409,6 +412,8 @@ RSpec.describe WebPushDelivery do
 
       expect(WebPushSubscription.exists?(subscription.id)).to be false
       expect(OutboundHttp).not_to have_received(:request)
+      expect(Announcement.pluck(:content))
+        .to contain_exactly(a_string_including('Push Client のプッシュ通知の購読を外しました。購読の暗号鍵が正しくなく'))
     end
   end
 

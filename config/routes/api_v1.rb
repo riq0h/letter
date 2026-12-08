@@ -215,6 +215,8 @@ Rails.application.routes.draw do
       # お知らせ
       get '/announcements', to: 'announcements#index'
       post '/announcements/:id/dismiss', to: 'announcements#dismiss'
+      put '/announcements/:announcement_id/reactions/:id', to: 'announcements/reactions#update'
+      delete '/announcements/:announcement_id/reactions/:id', to: 'announcements/reactions#destroy'
 
       # プッシュ通知登録
       namespace :push do

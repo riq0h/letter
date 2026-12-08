@@ -46,6 +46,12 @@ production:
     queue: low_priority
     schedule: at 5:40am every day
 
+  # お知らせの見直し。残す期間を過ぎたお知らせを消し、購読を申し込んでから返事の無いリレーを知らせる
+  refresh_announcements:
+    class: RefreshAnnouncementsJob
+    queue: low_priority
+    schedule: at 5:30am every day
+
   # 期限を過ぎたミュートの削除。ミュートしたときに期限の時刻のジョブも積むので、その取りこぼしを拾う
   delete_expired_mutes:
     class: DeleteExpiredMutesJob

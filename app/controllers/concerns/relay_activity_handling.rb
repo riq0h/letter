@@ -58,6 +58,7 @@ module RelayActivityHandling
 
     sending_relay.update!(state: 'rejected', last_error: 'Follow request rejected by relay',
                           follow_activity_id: nil, followed_at: nil)
+    Announcement.relay_rejected(sending_relay)
     Rails.logger.info "❌ Relay follow rejected: #{sending_relay.inbox_url}"
   end
 

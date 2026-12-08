@@ -70,6 +70,8 @@ class Actor < ApplicationRecord
   has_many :muted_actors, -> { merge(Mute.active) }, through: :mutes, source: :target_actor
   has_many :muted_by, class_name: 'Mute', foreign_key: :target_actor_id, dependent: :destroy, inverse_of: :target_actor
   has_many :conversation_mutes, dependent: :delete_all
+  # 既読にしたお知らせ
+  has_many :announcement_dismissals, dependent: :delete_all
 
   # ドメインブロック
   has_many :domain_blocks, dependent: :destroy

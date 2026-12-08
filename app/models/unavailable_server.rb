@@ -51,11 +51,13 @@ class UnavailableServer < ApplicationRecord
     today = now.utc.to_date
 
     server.assign_attributes(first_error_at: now, error_count: 0, auto_detected: true) if server.new_record?
+    was_unavailable = server.unavailable?
     server.failure_days += 1 if server.last_failure_on != today
     server.assign_attributes(reason: error_message.to_s.start_with?('Timeout') ? 'timeout' : 'error',
                              last_error_at: now, last_failure_on: today, error_count: server.error_count + 1,
                              last_error_message: error_message)
     server.save!
+    Announcement.delivery_stopped(server.domain) if server.unavailable? && !was_unavailable
     server
   rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
     attempts += 1
@@ -63,10 +65,14 @@ class UnavailableServer < ApplicationRecord
     raise
   end
 
-  # 配送か受信に成功したサーバの失敗記録を消し、配送を再開する
+  # 配送か受信に成功したサーバの失敗記録を消し、配送を再開する。配送を止めていたなら、その知らせを取り下げる
   def self.record_success(domain)
     normalized_domain = normalize_domain_name(domain)
-    where(domain: normalized_domain).delete_all if exists?(domain: normalized_domain)
+    failure_days = where(domain: normalized_domain).pick(:failure_days)
+    return if failure_days.nil?
+
+    where(domain: normalized_domain).delete_all
+    Announcement.delivery_resumed(normalized_domain) if failure_days >= FAILURE_DAYS_THRESHOLD
   end
 
   # ドメインの正規化

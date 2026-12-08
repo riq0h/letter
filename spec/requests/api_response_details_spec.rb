@@ -29,7 +29,7 @@ RSpec.describe 'API response details', type: :request do
         '/api/v2/notifications/clear' => :post,
         "/api/v2/notifications/ungrouped-#{notification.id}/dismiss" => :post,
         "/api/v1/scheduled_statuses/#{create(:scheduled_status, actor: user).id}" => :delete,
-        '/api/v1/announcements/1/dismiss' => :post
+        "/api/v1/announcements/#{Announcement.create!(content: '<p>example</p>', published: true).id}/dismiss" => :post
       }
 
       aggregate_failures do

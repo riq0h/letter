@@ -161,6 +161,8 @@ module ApiScopesTable # rubocop:disable Metrics/ModuleLength
     'DELETE /api/v1/suggestions/:id' => w_accounts,
     'GET /api/v1/preferences' => r_accounts,
     'POST /api/v1/announcements/:id/dismiss' => w_accounts,
+    'PUT /api/v1/announcements/:announcement_id/reactions/:id' => %w[write write:favourites],
+    'DELETE /api/v1/announcements/:announcement_id/reactions/:id' => %w[write write:favourites],
     'GET /api/v2/search' => %w[read read:search],
 
     'GET /api/v1/filters' => r_filters,

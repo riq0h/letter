@@ -262,7 +262,7 @@ class WebPushDelivery
     def handle_invalid_keys(subscription)
       Rails.logger.warn "🔐 Invalid WebPush keys for #{subscription.actor.username}, skipping notification"
       Rails.logger.info "🧹 Removing invalid WebPush subscription for #{subscription.actor.username}"
-      subscription.destroy
+      Announcement.web_push_removed(subscription, :invalid_keys) if subscription.destroy
     end
 
     # 検証成功ログの出力
@@ -317,7 +317,7 @@ class WebPushDelivery
 
       if subscription_rejected?(response.code.to_i)
         Rails.logger.warn "📱 Push subscription rejected (HTTP #{response.code}) for #{subscription.actor.username}, removing subscription"
-        subscription.destroy
+        Announcement.web_push_removed(subscription, :rejected, code: response.code) if subscription.destroy
         return
       end
 

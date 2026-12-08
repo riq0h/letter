@@ -68,8 +68,9 @@ RSpec.describe LocalAccountDeletionService do
     create(:list_membership, list: create(:list, actor: other_account), actor: account)
   end
 
-  # フィルタ・既読の位置・タグ・予約投稿・通知・プッシュ通知の購読・会話などの設定
+  # フィルタ・既読の位置・タグ・予約投稿・通知・プッシュ通知の購読・会話・既読にしたお知らせなどの設定
   def create_settings(account)
+    AnnouncementDismissal.create!(actor: account, announcement: Announcement.create!(content: '<p>notice</p>', published: true))
     Filter.create!(actor: account, title: 'spoilers', context: ['home'], filter_action: 'warn')
           .filter_keywords.create!(keyword: 'spoiler', whole_word: true)
     Marker.create!(actor: account, timeline: 'home', last_read_id: '1')
@@ -121,7 +122,7 @@ RSpec.describe LocalAccountDeletionService do
     expect(AccountNote.where(target_actor_id: account.id)).to be_empty
     expect(Doorkeeper::AccessToken.where(resource_owner_id: account.id)).to be_empty
     [Block, Mute, DomainBlock, List, ListMembership, Filter, Marker, FeaturedTag, FollowedTag, ScheduledStatus,
-     WebPushSubscription, ConversationParticipant].each do |model|
+     WebPushSubscription, ConversationParticipant, AnnouncementDismissal].each do |model|
       expect(model.where(actor_id: account.id)).to be_empty, model.name
     end
     expect(Actor.where(id: [other_account.id, follower.id, followed.id, requester.id, stranger.id]).count).to eq(5)

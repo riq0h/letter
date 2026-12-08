@@ -50,6 +50,7 @@ RSpec.describe 'Activities from a subscribed relay', type: :request do
 
         expect(relay.reload).to be_rejected
         expect(relay.follow_activity_id).to be_nil
+        expect(Announcement.pluck(:content)).to contain_exactly(a_string_including('relay.example.com が購読の申し込みを断りました'))
       end
 
       it 'fetches a relayed post from its origin instead of trusting the relay' do
@@ -181,6 +182,35 @@ RSpec.describe 'Activities from a subscribed relay', type: :request do
           end.to have_enqueued_job(ApplyForwardedChangeJob).with('Delete', status.ap_id, author.ap_id)
         end
       end
+    end
+  end
+
+  # 断られたというお知らせは、申し込み直したら取り下げる。申し込みを送れずに断られたままへ戻ったら、出し直す
+  describe 'the announcement about a rejection' do
+    let(:sender) { instance_double(ActivitySender) }
+
+    before do
+      allow(ActivitySender).to receive(:new).and_return(sender)
+      allow_any_instance_of(RelayFollowService).to receive(:fetch_activitypub_object)
+        .and_return({ 'id' => relay_actor_uri, 'type' => 'Application' })
+      post '/inbox', params: activity('Reject', follow_id), headers: headers
+    end
+
+    it 'is taken back when the relay is asked again' do
+      allow(sender).to receive(:send_activity).and_return({ success: true, code: 202 })
+
+      expect(RelayFollowService.new.call(relay.reload)).to be(true)
+
+      expect(Announcement.count).to eq(0)
+    end
+
+    it 'comes back when the request to the relay cannot be sent' do
+      allow(sender).to receive(:send_activity).and_return({ success: false, code: 503, error: '503 - unavailable' })
+
+      expect(RelayFollowService.new.call(relay.reload)).to be(false)
+
+      expect(relay.reload).to be_rejected
+      expect(Announcement.pluck(:content)).to contain_exactly(a_string_including('relay.example.com が購読の申し込みを断りました'))
     end
   end
 end

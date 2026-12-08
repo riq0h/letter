@@ -23,6 +23,9 @@ class Relay < ApplicationRecord
 
   before_validation :normalize_inbox_url
   before_destroy :ensure_disabled
+  # 購読の状態が変わったら、もう当てはまらないお知らせ(返事が無い・断られた)を取り下げる
+  after_update_commit -> { Announcement.relay_state_changed(self) }, if: :saved_change_to_state?
+  after_destroy_commit -> { Announcement.relay_removed(self) }
 
   def pending?
     state == 'pending'
@@ -52,7 +55,8 @@ class Relay < ApplicationRecord
   # 承認待ちのリレーが中継を送ってきた。購読の申し込みへの応答(Accept)を取りこぼしていても、
   # 中継が届くなら購読は成り立っているので承認済みにする。その間に購読をやめていたら変えない
   def accept_on_relayed_activity!
-    Relay.where(id: id, state: 'pending').update_all(state: 'accepted', last_error: nil, updated_at: Time.current)
+    accepted = Relay.where(id: id, state: 'pending').update_all(state: 'accepted', last_error: nil, updated_at: Time.current)
+    Announcement.relay_state_changed(self) if accepted.positive?
   end
 
   # このリレーから届いた投稿の印(relay_id)を、RELEASE_BATCH_SIZE 件ずつ別々の更新で外す。
