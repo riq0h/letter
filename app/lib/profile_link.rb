@@ -7,8 +7,31 @@
 module ProfileLink
   # 確かめるのはhttpsのリンクだけ(Mastodonの Account::Field::ACCEPTED_SCHEMES と同じ)
   ACCEPTED_SCHEMES = %w[https].freeze
+  # 値全体が1つのURL(空白を含まない)のときだけ、リンクにして出す
+  LINK_VALUE = /\Ahttps?:\/\/\S+\z/
+  # URLの先頭のうち、表示では隠す部分と、表示する長さ(MastodonのTextFormatterと同じ)
+  LINK_PREFIX = /\Ahttps?:\/\/(www\.)?/
+  LINK_DISPLAY_LENGTH = 30
 
   module_function
+
+  # Mastodonの TextFormatter.shortened_link と同じ形のリンク。他サーバへ出す値と、APIの表示の元にする。
+  # Mastodonは、値がリンク1つだけで、その文字列全体がhrefと一致するときに限って、リンク先のrel="me"を
+  # 確かめて認証済みにする。先頭のスキームと長すぎる末尾はinvisibleのspanで隠し、表示は短いまま保つ
+  def shortened_html(url)
+    prefix = url[LINK_PREFIX]
+    display = url[prefix.length, LINK_DISPLAY_LENGTH]
+    suffix = url[(prefix.length + LINK_DISPLAY_LENGTH)..].to_s
+    if suffix.length == 1
+      display += suffix
+      suffix = ''
+    end
+
+    %(<a href="#{CGI.escapeHTML(url)}" target="_blank" rel="nofollow noopener me" translate="no">) +
+      %(<span class="invisible">#{CGI.escapeHTML(prefix)}</span>) +
+      %(<span class="#{'ellipsis' if suffix.present?}">#{CGI.escapeHTML(display)}</span>) +
+      %(<span class="invisible">#{CGI.escapeHTML(suffix)}</span></a>)
+  end
 
   # 保存する補足情報(JSON)の各欄に、前の補足情報で同じ値の欄が持っていた verified_at を引き継ぐ。
   # 値の変わった欄・新しい欄は、確かめていない欄になる(Mastodonの Account#fields_attributes= と同じ)

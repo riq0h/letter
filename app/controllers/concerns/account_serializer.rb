@@ -272,14 +272,10 @@ module AccountSerializer
     if cleaned.match?(/<a\s+[^>]*href=/i)
       # 既にHTMLリンクが含まれている場合は、許可リストで無害化して返す
       StrictHtmlSanitizer.sanitize(cleaned)
-    elsif cleaned.match?(/\Ahttps?:\/\//)
-      # プレーンURLの場合はリンク化
-      domain = begin
-        URI.parse(cleaned).host
-      rescue StandardError
-        cleaned
-      end
-      %(<a href="#{CGI.escapeHTML(cleaned)}" target="_blank" rel="nofollow noopener noreferrer me">#{CGI.escapeHTML(domain)}</a>)
+    elsif cleaned.match?(ProfileLink::LINK_VALUE)
+      # URLだけの値は、他サーバへ出すのと同じ形のリンクにし、他サーバの値と同じく隠す部分を除いて返す。
+      # 表示はスキームを除いたURL(長ければ先頭だけ)になり、他サーバから見た表示とそろう
+      StrictHtmlSanitizer.sanitize(sanitize_field_html(ProfileLink.shortened_html(cleaned)))
     else
       # プレーンテキストの場合のみエスケープ
       CGI.escapeHTML(cleaned)

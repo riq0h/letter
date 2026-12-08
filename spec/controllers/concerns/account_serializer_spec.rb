@@ -127,11 +127,20 @@ RSpec.describe AccountSerializer do
       expect(result).not_to include('<p>')
     end
 
-    it 'converts plain URL to link' do
-      result = helper.send(:format_field_value_for_api, 'https://example.com')
+    it 'converts a plain URL to a link showing the URL without the scheme, as other servers show it' do
+      url = 'https://example.com/projects/letter'
+      result = helper.send(:format_field_value_for_api, url)
 
-      expect(result).to include('<a href="https://example.com"')
-      expect(result).to include('example.com</a>')
+      expect(result).to include(%(<a href="#{url}"))
+      expect(Nokogiri::HTML5.fragment(result).text).to eq('example.com/projects/letter')
+    end
+
+    it 'shows only the head of a long URL, as other servers show it' do
+      url = "https://example.com/#{'a' * 60}"
+      result = helper.send(:format_field_value_for_api, url)
+
+      expect(result).to include(%(<a href="#{url}"))
+      expect(Nokogiri::HTML5.fragment(result).text).to eq("example.com/#{'a' * 18}")
     end
 
     it 'escapes plain text without HTML or URL' do
