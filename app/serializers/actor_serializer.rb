@@ -158,14 +158,12 @@ class ActorSerializer
       attachments = links.filter_map do |link|
         next if link['name'].blank? || link['value'].blank?
 
-        attachment = {
+        # リンクの持ち主を確かめた結果(verified_at)は送らない。受け取った側が自分で確かめる(Mastodonと同じ)
+        {
           'type' => 'PropertyValue',
           'name' => convert_emoji_html_to_shortcode(link['name']),
           'value' => format_profile_link_value_for_activitypub(link['value'])
         }
-        verified = link['verified_at'] || link['verifiedAt']
-        attachment['verified_at'] = verified if verified
-        attachment
       end
 
       attachments.empty? ? {} : { 'attachment' => attachments }

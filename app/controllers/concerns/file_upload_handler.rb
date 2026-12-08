@@ -102,6 +102,8 @@ module FileUploadHandler
 
     if current_user.update(update_params)
       authorize_all_follow_requests if unlocked?
+      # 補足情報のリンクの持ち主の確認。補足情報を変えない保存でも、まだ確かめられていないリンクを確かめ直す(Mastodonと同じ)
+      ProfileLinkVerifier.verify_later(current_user)
       attach_profile_images
       render json: yield
     else

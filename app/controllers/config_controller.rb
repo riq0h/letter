@@ -276,6 +276,8 @@ class ConfigController < ApplicationController
     removals.each { |kind| actor_params["#{kind}_description"] = '' }
     return false unless current_user.update(actor_params)
 
+    # 補足情報のリンクの持ち主の確認(クライアントからの編集と同じ)
+    ProfileLinkVerifier.verify_later(current_user)
     process_avatar_upload(avatar) if avatar.present?
     process_header_upload(header) if header.present?
     removals.each { |kind| ActorImageProcessor.new(current_user).remove_image(kind) }

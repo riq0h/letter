@@ -151,6 +151,9 @@ class Actor < ApplicationRecord
   before_save :store_shared_inbox_url, if: -> { !local? && will_save_change_to_raw_data? }
   # 列はNULLを許さないので、outboxを持たない他サーバのアカウントは空文字で持つ(Mastodonと同じ)
   before_save -> { self.outbox_url ||= '' }, unless: :local?
+  # 補足情報のリンクの持ち主を確かめた結果(verified_at)は、値の変わらない欄に引き継ぐ。値の変わった欄では消える。
+  # 他サーバのアカウントで、リンク先が指すべきURL(profile_link_back)が変わるときは、どの欄からも消える
+  before_save :carry_over_profile_link_marks, if: -> { will_save_change_to_fields? || will_save_change_to_ap_id? || will_save_change_to_raw_data? }
   before_create :set_admin_for_local_users, if: :local?
   after_update :distribute_profile_update, if: :should_distribute_profile_update?
   # パスワードを変えたら、それまでのログインを終わらせる(MastodonのUser#change_password!と同じ)
@@ -236,6 +239,12 @@ class Actor < ApplicationRecord
 
     base_url = Rails.application.config.activitypub.base_url
     "#{base_url}/users/#{username}"
+  end
+
+  # 補足情報のリンクの持ち主の確認で、リンク先のページが rel="me" で指すべきURL。他サーバのアカウントは文書の url、
+  # 無いか id と別のホストなら id(Mastodonの ActivityPub::TagManager#url_for と、ProcessAccountService の url || @uri と同じ)
+  def profile_link_back
+    local? ? public_url : (remote_profile_url.presence || ap_id)
   end
 
   # 表示メソッド
@@ -485,12 +494,32 @@ class Actor < ApplicationRecord
   end
 
   def remote_profile_url
-    return nil if raw_data.blank?
+    remote_profile_url_from(raw_data, ap_id)
+  end
 
-    url = RemoteObjectConversion.page_url(parse_actor_data&.dig('url'))
-    url if url && ActivityPubOrigin.same_host?(url, ap_id)
+  def remote_profile_url_from(data, id)
+    return nil unless data.is_a?(String) && data.present?
+
+    url = RemoteObjectConversion.page_url(parse_raw_data_string(data)&.dig('url'))
+    url if url && ActivityPubOrigin.same_host?(url, id)
   rescue StandardError
     nil
+  end
+
+  def carry_over_profile_link_marks
+    if profile_link_back_changing?
+      self.fields = ProfileLink.unmark(fields)
+    elsif will_save_change_to_fields?
+      self.fields = ProfileLink.carry_over(fields_in_database, fields)
+    end
+  end
+
+  # 他サーバのアカウントの id や文書の url が変わって、リンク先が指すべきURLが変わるか
+  def profile_link_back_changing?
+    return false if local? || new_record? || !(will_save_change_to_ap_id? || will_save_change_to_raw_data?)
+
+    previous = remote_profile_url_from(raw_data_in_database, ap_id_in_database).presence || ap_id_in_database
+    previous != profile_link_back
   end
 
   def store_shared_inbox_url

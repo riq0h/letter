@@ -319,6 +319,8 @@ class RemoteActorRecorder
     sync_moved_to(actor)
     # 投稿数・フォロー数・フォロワー数は、相手のコレクションからジョブで読む
     RemoteActorCountsFetcher.sync_later(actor)
+    # 補足情報のリンクの持ち主は、こちらで確かめる(ジョブ)
+    ProfileLinkVerifier.verify_later(actor)
   end
 
   # 文書に movedTo が無ければ、引っ越し先の記録を消す(Mastodonと同じ)。今の記録と違う引っ越し先を名乗っていれば、

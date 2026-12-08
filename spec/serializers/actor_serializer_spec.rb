@@ -84,19 +84,10 @@ RSpec.describe ActorSerializer do
       end
     end
 
-    it 'includes verified_at in attachment when present' do
+    # 受け取った側が自分で確かめる(Mastodonも送らない)
+    it 'does not send verified_at even for a verified link' do
       actor.update!(fields: [
         { name: 'Website', value: 'https://example.com', verified_at: '2024-01-01T00:00:00Z' }
-      ].to_json)
-
-      attachments = result['attachment']
-      expect(attachments).to be_present
-      expect(attachments.first['verified_at']).to eq('2024-01-01T00:00:00Z')
-    end
-
-    it 'omits verified_at in attachment when not present' do
-      actor.update!(fields: [
-        { name: 'Website', value: 'https://example.com' }
       ].to_json)
 
       attachments = result['attachment']
