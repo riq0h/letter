@@ -54,6 +54,7 @@ class HomeController < ApplicationController
     # ジョイン形だと16万行超のreblogs全体の走査になるが、actor_id絞りなら
     # idx_reblogs_actor_created_at_descで数十行を読むだけで済む
     Reblog.where(actor_id: Actor.local.select(:id))
+          .distributable
           .joins(:object)
           .where(objects: { visibility: %w[public unlisted] })
           .preload(:actor, object: ActivityPubObject::WEB_CARD_INCLUDES)
@@ -72,6 +73,7 @@ class HomeController < ApplicationController
     # より古い投稿またはリポストがあるかチェック
     older_posts_exist = base_query.exists?(['published_at < ?', last_item_time])
     older_reblogs_exist = Reblog.where(actor_id: Actor.local.select(:id))
+                                .distributable
                                 .joins(:object)
                                 .where(objects: { visibility: %w[public unlisted] })
                                 .exists?(['reblogs.created_at < ?', last_item_time])

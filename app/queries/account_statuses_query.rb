@@ -63,6 +63,12 @@ class AccountStatusesQuery
     self
   end
 
+  # ブーストのうち、見る人に見せる公開範囲のもの(Mastodonのブーストは公開範囲を持つ投稿なので、
+  # AccountStatusesFilterが投稿と同じ規則で絞る)。元の投稿の公開範囲は呼び出し側で絞ること
+  def visible_reblogs(reblogs)
+    reblogs.merge(Reblog.with_visibility(allowed_visibility_levels))
+  end
+
   private
 
   attr_reader :account, :current_user
@@ -103,6 +109,10 @@ class AccountStatusesQuery
   end
 
   def allowed_visibility_levels
+    @allowed_visibility_levels ||= visibility_levels_for_viewer
+  end
+
+  def visibility_levels_for_viewer
     if current_user
       if current_user == account || Follow.exists?(actor: current_user, target_actor: account, accepted: true)
         # 自分のアカウント or フォロー中の場合：public, unlisted, private を表示

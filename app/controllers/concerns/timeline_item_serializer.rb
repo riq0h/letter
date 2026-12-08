@@ -49,17 +49,9 @@ module TimelineItemSerializer
       id: reblog.timeline_id,
       created_at: reblog.created_at.iso8601,
       uri: reblog.ap_id.presence || original[:uri],
-      visibility: reblog_visibility(reblog),
+      visibility: reblog.effective_visibility,
       account: serialized_account(reblog.actor),
       reblog: original
     )
-  end
-
-  # 公開・未収載の投稿のブーストは、ブーストに記録した公開範囲。フォロワー限定の投稿(ブーストできるのは
-  # 本人だけ)のブーストは、元の投稿の公開範囲(MastodonのReblogServiceと同じ)
-  def reblog_visibility(reblog)
-    return reblog.object.visibility unless reblog.object.publicly_accessible?
-
-    reblog.visibility.presence || 'public'
   end
 end

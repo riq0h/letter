@@ -2,6 +2,17 @@
 
 module ActivityBuilders
   class AnnounceActivityBuilder
+    # Announceの公開範囲。ブーストの記録があればその公開範囲(Reblog#effective_visibility)。
+    # 記録が無ければ、元の投稿が公開・未収載なら公開、そうでなければフォロワー限定
+    def self.visibility_for(activity, target_object)
+      return 'public' unless target_object
+
+      reblog = Reblog.find_by(actor_id: activity.actor_id, object_id: target_object.id)
+      return reblog.effective_visibility if reblog
+
+      target_object.publicly_accessible? ? 'public' : 'private'
+    end
+
     def initialize(activity)
       @activity = activity
     end
@@ -30,16 +41,16 @@ module ActivityBuilders
       }
     end
 
+    # 宛先はブーストの公開範囲で決める(MastodonのActivityPub::TagManager#to・#ccと同じ)。
+    # 公開はPublic宛てでフォロワーにも、未収載はフォロワー宛てでPublicにも、フォロワー限定はフォロワーだけに宛てる
     def build_announce_lists(target_object)
-      # 公開・未収載でない投稿のブースト(できるのは自分のフォロワー限定の投稿だけ)は、
-      # Publicに宛てず、フォロワーだけに宛てる
-      if target_object && !target_object.publicly_accessible?
-        to_list = [@activity.actor.followers_url]
-        cc_list = []
-      else
-        to_list = [Rails.application.config.activitypub.public_collection_url]
-        cc_list = [@activity.actor.followers_url]
-      end
+      public_collection = Rails.application.config.activitypub.public_collection_url
+      followers = @activity.actor.followers_url
+      to_list, cc_list = case self.class.visibility_for(@activity, target_object)
+                         when 'public' then [[public_collection], [followers]]
+                         when 'unlisted' then [[followers], [public_collection]]
+                         else [[followers], []]
+                         end
       tag_list = []
 
       if should_add_mention?(target_object)

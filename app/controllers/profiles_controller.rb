@@ -87,6 +87,7 @@ class ProfilesController < ApplicationController
   def load_user_reblog_objects
     Reblog.joins(:actor, :object)
           .where(actor: @actor)
+          .distributable
           .where(objects: { visibility: %w[public unlisted] })
           .preload(:actor, object: ActivityPubObject::WEB_CARD_INCLUDES)
           .order(created_at: :desc, id: :desc)
@@ -181,6 +182,7 @@ class ProfilesController < ApplicationController
       older_posts_exist = base_posts_query.exists?(['published_at < ?', last_item_time])
       older_reblogs_exist = Reblog.joins(:actor, :object)
                                   .where(actor: @actor)
+                                  .distributable
                                   .where(objects: { visibility: %w[public unlisted] })
                                   .exists?(['reblogs.created_at < ?', last_item_time])
 

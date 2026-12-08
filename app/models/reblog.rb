@@ -6,10 +6,22 @@ class Reblog < ApplicationRecord
   include ObjectCounterManagement
   extend DatabaseLockRetryable
 
+  # ブーストに選べる公開範囲と、そのうち公開のページなどに出すもの(MastodonのStatus::Visibilityと同じ)
+  VISIBILITIES = %w[public unlisted private].freeze
+  DISTRIBUTABLE_VISIBILITIES = %w[public unlisted].freeze
+
   belongs_to :actor, class_name: 'Actor'
   belongs_to :object, class_name: 'ActivityPubObject'
 
   validates :actor_id, uniqueness: { scope: :object_id }
+  validates :visibility, inclusion: { in: VISIBILITIES }
+
+  # 指定した公開範囲のブースト。公開範囲が空(NULL)の記録は公開として扱う(effective_visibilityと同じ)
+  scope :with_visibility, lambda { |levels|
+    where(visibility: levels.include?('public') ? [*levels, nil] : levels)
+  }
+  # 公開・未収載のブースト。元の投稿の公開範囲は見ないので、元の投稿でも絞ること
+  scope :distributable, -> { with_visibility(DISTRIBUTABLE_VISIBILITIES) }
 
   tracks_object_counter :reblogs_count
   after_create :create_notification_for_reblog
@@ -38,9 +50,26 @@ class Reblog < ApplicationRecord
     nil
   end
 
+  # このサーバのアカウントがブーストするときの公開範囲(MastodonのReblogServiceと同じ)。
+  # 公開・未収載でない投稿(ブーストできるのは本人のフォロワー限定の投稿だけ)は、元の投稿の公開範囲。
+  # それ以外は指定した公開範囲、指定が無ければ投稿の既定の公開範囲(posting:default:visibility)
+  def self.visibility_for(actor, object, requested)
+    return object.visibility unless object.publicly_accessible?
+
+    requested.presence || actor.setting('posting:default:visibility').presence || 'public'
+  end
+
   # 検証の失敗が、同じ記録がすでにあることによるものか
   def self.duplicate_error?(record)
     record.errors.any? { |error| error.type == :taken }
+  end
+
+  # このブーストの公開範囲。元の投稿が公開・未収載でなければ元の投稿の公開範囲
+  # (フォロワー限定の投稿を、記録した公開範囲より広く見せない)
+  def effective_visibility
+    return object.visibility unless object.publicly_accessible?
+
+    visibility.presence || 'public'
   end
 
   # created_atとidからSnowflake互換IDを導出する

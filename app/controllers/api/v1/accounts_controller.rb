@@ -64,11 +64,11 @@ module Api
 
           # リブログをマージ(ブースト・メディア・タグのどれかで絞るときは混ぜない)
           if account_reblogs_may_occur?(service_params)
-            reblogs = @account.reblogs
-                              .joins(:object)
-                              .where(objects: { visibility: %w[public unlisted] })
-                              .includes(object: ActivityPubObject::STATUS_INCLUDES,
-                                        actor: { avatar_attachment: :blob, header_attachment: :blob })
+            reblogs = query.visible_reblogs(@account.reblogs)
+                           .joins(:object)
+                           .where(objects: { visibility: %w[public unlisted] })
+                           .includes(object: ActivityPubObject::STATUS_INCLUDES,
+                                     actor: { avatar_attachment: :blob, header_attachment: :blob })
             # 他人のプロフィールでは、ブロック・ミュート中の相手の投稿のブーストを出さない(Mastodonと同じ)
             reblogs = UserTimelineQuery.new(current_user).exclude_hidden_reblogs(reblogs) if current_user && current_user != @account
             reblogs = IdPagination.reblog_page(reblogs, limit_param, **pagination_cursor)

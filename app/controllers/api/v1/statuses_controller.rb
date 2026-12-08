@@ -134,11 +134,13 @@ module Api
         return render_authentication_required unless current_user
         return render_error(ACTION_NOT_ALLOWED, :forbidden) unless reblog_allowed?
 
-        # ブースト済みなら、Announceを作り直したり送り直したりしない(Mastodonと同じ)
+        # ブースト済みなら、Announceを作り直したり送り直したりせず、公開範囲も変えない(Mastodonと同じ)
         reblog = current_user.reblogs.find_by(object: @status)
         unless reblog
-          reblog = current_user.reblogs.create(object: @status)
-          return render_operation_failed('Reblog') unless reblog.persisted?
+          reblog = current_user.reblogs.create(object: @status, visibility: Reblog.visibility_for(current_user, @status, params[:visibility].to_s))
+          # 同時に来た2つ目は、確かめをすり抜けて一意性の検証に当たる。一意索引に当たったときと同じく、先にできたブーストを返す
+          raise ActiveRecord::RecordNotUnique if Reblog.duplicate_error?(reblog)
+          return render_record_invalid(reblog) unless reblog.persisted?
 
           HomeFeedManager.add_reblog(reblog)
           create_announce_activity(@status)
@@ -150,8 +152,9 @@ module Api
       end
 
       # GET /api/v1/statuses/:id/reblogged_by
+      # 出すのは公開・未収載のブーストだけ(Mastodonと同じ。フォロワー限定の投稿のブーストもフォロワー限定なので出さない)
       def reblogged_by
-        render_interaction_accounts(@status.reblogs)
+        render_interaction_accounts(@status.publicly_accessible? ? @status.reblogs.distributable : Reblog.none)
       end
 
       # GET /api/v1/statuses/:id/favourited_by
