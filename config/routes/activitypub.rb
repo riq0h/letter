@@ -29,6 +29,7 @@ Rails.application.routes.draw do
   get '/users/:username/followers', to: 'followers#show'
   get '/users/:username/following', to: 'following#show'
   get '/users/:username/collections/featured', to: 'featured#show'
+  get '/users/:username/collections/tags', to: 'featured#tags'
 
   # ActivityPubオブジェクトエンドポイント
   get '/users/:username/posts/:id', to: 'objects#show'

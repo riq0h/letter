@@ -11,6 +11,10 @@ class FeaturedTag < ApplicationRecord
   validates :actor_id, uniqueness: { scope: :tag_id }
   validate :validate_featured_tags_limit, on: :create
 
+  # このサーバのアカウントの注目タグを足した・外したら、プロフィールの更新(Update)を配る。Mastodonは
+  # Updateを受けるたびに featuredTags のコレクションを取り直すので、それで他サーバに伝わる
+  after_commit :distribute_profile_update, on: %i[create destroy]
+
   scope :recent, -> { order(updated_at: :desc) }
 
   delegate :name, to: :tag
@@ -33,6 +37,11 @@ class FeaturedTag < ApplicationRecord
     return unless actor&.local?
 
     errors.add(:base, "You can feature up to #{LIMIT} hashtags") if actor.featured_tags.count >= LIMIT
+  end
+
+  def distribute_profile_update
+    # アカウントごと消すとき(dependent: :destroy)は送らない
+    SendProfileUpdateJob.enqueue_debounced(actor_id) if actor&.local? && !destroyed_by_association
   end
 
   def tagged_statuses

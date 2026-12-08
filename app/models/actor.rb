@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Actor < ApplicationRecord
+  include ActorProfileSettings
+
   has_secure_password validations: false
 
   # アバター・ヘッダーの説明(代替テキスト)の長さの上限。Mastodonは150字(Account::Avatar::MAX_DESCRIPTION_LENGTH)。その2倍。

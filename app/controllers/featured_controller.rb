@@ -3,15 +3,9 @@
 class FeaturedController < ApplicationController
   include ErrorResponseHelper
 
+  before_action :set_actor
+
   def show
-    username = params[:username]
-    @actor = Actor.find_by(username: username, local: true)
-
-    unless @actor
-      render_not_found('Actor')
-      return
-    end
-
     # Featured collection（ピン留め投稿）
     pinned_statuses = @actor.pinned_statuses
                             .includes(object: [:actor])
@@ -34,5 +28,28 @@ class FeaturedController < ApplicationController
     }
 
     render json: featured_collection, content_type: 'application/activity+json; charset=utf-8'
+  end
+
+  # 注目のハッシュタグ(MastodonのActivityPub::CollectionsControllerの tags と同じく、順序の無いCollectionの
+  # Hashtag)。href はこのサーバのハッシュタグのページ
+  def tags
+    items = @actor.featured_tags.includes(:tag).recent.map do |featured_tag|
+      { 'type' => 'Hashtag', 'href' => featured_tag.tag.url, 'name' => "##{featured_tag.tag.displayed_name}" }
+    end
+
+    render json: {
+      '@context' => Rails.application.config.activitypub.context_url,
+      'id' => "#{activitypub_base_url}/users/#{@actor.username}/collections/tags",
+      'type' => 'Collection',
+      'totalItems' => items.size,
+      'items' => items
+    }, content_type: 'application/activity+json; charset=utf-8'
+  end
+
+  private
+
+  def set_actor
+    @actor = Actor.find_by(username: params[:username], local: true)
+    render_not_found('Actor') unless @actor
   end
 end

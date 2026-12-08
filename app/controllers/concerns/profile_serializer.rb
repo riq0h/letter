@@ -31,13 +31,11 @@ module ProfileSerializer
       bot: %w[Service Application].include?(account.actor_type),
       discoverable: account.discoverable || false,
       indexable: account.indexable || false,
+      # フォロー・フォロワーの一覧を隠す設定は無いので、Mastodonの既定の値を返す
+      hide_collections: false,
+      **profile_tab_attributes(account),
+      attribution_domains: account.attribution_domains,
       featured_tags: account.featured_tags.includes(:tag).recent.map { |featured_tag| serialized_featured_tag(featured_tag) }
-    }.merge(unsupported_profile_settings)
-  end
-
-  # このサーバに設定の無い項目。フォロー・フォロワーの一覧は隠せず、プロフィールのメディア・おすすめのタブと
-  # 記事の著者の表示(attribution_domains)は無いので、Mastodonの既定の値を返す
-  def unsupported_profile_settings
-    { hide_collections: false, show_media: true, show_media_replies: true, show_featured: true, attribution_domains: [] }
+    }
   end
 end

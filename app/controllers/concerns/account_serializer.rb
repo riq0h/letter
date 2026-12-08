@@ -22,11 +22,13 @@ module AccountSerializer
     @serialized_account_cache = {} unless defined?(@serialized_account_cache) && @serialized_account_cache
   end
 
-  def build_serialized_account(account, is_self: false)
+  # nested: 引っ越し先(moved)として入れ子にするとき。入れ子は1段だけにする(MastodonのREST::AccountSerializerと同じ)
+  def build_serialized_account(account, is_self: false, nested: false)
     result = basic_account_attributes(account)
              .merge(image_attributes(account))
              .merge(count_attributes(account))
              .merge(metadata_attributes)
+             .merge(profile_tab_attributes(account))
 
     # アカウント固有のフラグを設定
     result[:suspended] = account.suspended? if account.respond_to?(:suspended?)
@@ -36,6 +38,11 @@ module AccountSerializer
 
     result[:fields] = account_fields(account)
     result[:emojis] = account_emojis(account)
+    if nested
+      result.delete(:moved)
+    else
+      result[:moved] = moved_account(account)
+    end
 
     result.merge!(self_account_attributes(account)) if is_self
     result
@@ -92,6 +99,30 @@ module AccountSerializer
       emojis: [],
       fields: []
     }
+  end
+
+  # プロフィールのタブの設定(Mastodon 4.6 以降。他サーバのアカウントは文書の showMedia などから)
+  def profile_tab_attributes(account)
+    { show_media: account.show_media, show_media_replies: account.show_media_replies, show_featured: account.show_featured }
+  end
+
+  # 引っ越し先のアカウント(確かめたもの)。元か引っ越し先が停止中なら出さない
+  def moved_account(account)
+    return nil if account.moved_to_actor_id.nil? || account.suspended?
+
+    target = account.moved_to_actor
+    return nil if target.nil? || target.suspended?
+
+    preload_moved_account(target)
+    build_serialized_account(target, nested: true)
+  end
+
+  # 先読みをしたページでは、最後の投稿の日時と絵文字を先読みのキャッシュから引くので、引っ越し先の分も足しておく
+  def preload_moved_account(target)
+    preload_last_status_at([target.id]) if defined?(@last_status_at_cache) && @last_status_at_cache
+    return unless defined?(@account_emoji_cache) && @account_emoji_cache && respond_to?(:preload_account_emojis, true)
+
+    preload_account_emojis([target])
   end
 
   def account_emojis(account)

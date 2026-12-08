@@ -14,7 +14,13 @@ class ActorSerializer
     'indexable' => 'toot:indexable',
     'manuallyApprovesFollowers' => 'as:manuallyApprovesFollowers',
     'featured' => { '@id' => 'toot:featured', '@type' => '@id' },
+    'featuredTags' => { '@id' => 'toot:featuredTags', '@type' => '@id' },
     'movedTo' => { '@id' => 'as:movedTo', '@type' => '@id' },
+    'attributionDomains' => { '@id' => 'toot:attributionDomains', '@container' => '@set' },
+    # プロフィールのタブの設定(Mastodon 4.6 以降が読む)
+    'showFeatured' => 'toot:showFeatured',
+    'showMedia' => 'toot:showMedia',
+    'showRepliesInMedia' => 'toot:showRepliesInMedia',
     # FEP-2c59 の webfinger。語の定義は https://purl.archive.org/socialweb/webfinger と同じ
     # (受け取る側がその文書を取りに行かなくて済むよう、ここに書く)
     'webfinger' => {
@@ -80,17 +86,19 @@ class ActorSerializer
       'indexable' => actor.indexable || false,
       'manuallyApprovesFollowers' => actor.manually_approves_followers,
       # 他サーバの人が、このアカウントを自分のコレクションに載せてよいか(FEP-7aa9。Mastodon 4.6以降が読む)
-      'interactionPolicy' => FeaturePolicy.new(actor).to_interaction_policy
+      'interactionPolicy' => FeaturePolicy.new(actor).to_interaction_policy,
+      'showFeatured' => actor.show_featured,
+      'showMedia' => actor.show_media,
+      'showRepliesInMedia' => actor.show_media_replies,
+      # このアカウントを記事の作者として載せてよいサイト。無ければ載せない(Mastodonと同じ)
+      'attributionDomains' => actor.attribution_domains.presence
     }
   end
 
+  # alsoKnownAs: 前のアカウントの URI。前のアカウントのサーバは、ここに載っているときだけ、こちらへの引っ越しを受け付ける。
+  # movedTo(こちらから出ていく引っ越し)は無いので載せない
   def activitypub_migration_data
-    data = {}
-    # movedTo: アカウントの移行先。移行の機能は無いので、いつもnilで、文書には載らない(to_activitypubの.compactで落ちる)
-    data['movedTo'] = nil
-    # alsoKnownAs: このアカウントの別名リスト
-    data['alsoKnownAs'] = []
-    data
+    { 'alsoKnownAs' => actor.also_known_as }
   end
 
   def activitypub_links(request = nil)
@@ -103,6 +111,7 @@ class ActorSerializer
       'followers' => "#{actor_url}/followers",
       'following' => "#{actor_url}/following",
       'featured' => "#{actor_url}/collections/featured",
+      'featuredTags' => "#{actor_url}/collections/tags",
       'endpoints' => {
         'sharedInbox' => "#{base_url}/inbox"
       },

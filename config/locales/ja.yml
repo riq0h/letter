@@ -62,6 +62,8 @@ ja:
     update_failed: "設定の更新に失敗しました"
     invalid_interaction_client_url: "クライアントのURLは https://phanpy.example のように、http(s):// で始まるアドレス(# や ? より前)を入力してください。ほかの項目も保存していません"
     invalid_background_color: "背景色は#から始まる6桁のカラーコードで入力してください（例: #fdfbfb）"
+    invalid_also_known_as: "前のアカウントは https://old.example/users/name のように（ブラウザに出る /@name の形ではなく）、http(s):// で始まるアカウントのURIを1行に1つ、%{max}個まで入力してください（このアカウント自身は入れられません）。プロフィールは保存していません"
+    invalid_attribution_domains: "記事のサイトは blog.example のようなドメインを1行に1つ、%{max}個まで入力してください。プロフィールは保存していません"
   pages:
     home:
       title: "letter"

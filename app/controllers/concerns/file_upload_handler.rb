@@ -10,15 +10,24 @@ module FileUploadHandler
   # 新しい投稿の既定の公開範囲にできるもの(Mastodonの UserSettings の default_privacy と同じ)
   DEFAULT_PRIVACY_SETTINGS = %w[public unlisted private].freeze
   IMAGE_DESCRIPTION_PARAMS = %i[avatar_description header_description].freeze
+  # プロフィールのタブの設定。/api/v1/profile だけが受け取る(Mastodonと同じ)
+  PROFILE_TAB_PARAMS = %i[show_media show_media_replies show_featured].freeze
 
   private
 
   # プロフィールの編集で受け取る項目(update_credentials と /api/v1/profile で同じ)。
-  # Mastodonが受け取る hide_collections・show_media・show_media_replies・show_featured・attribution_domains は、
-  # このサーバに設定が無いので、送られても何も変えない
+  # Mastodonが受け取る hide_collections は、このサーバに設定が無いので、送られても何も変えない
   def account_params
     params.permit(:display_name, :note, :locked, :bot, :discoverable, :indexable, :avatar, :header,
-                  :avatar_description, :header_description, fields_attributes: %i[name value])
+                  :avatar_description, :header_description, attribution_domains: [], fields_attributes: %i[name value])
+  end
+
+  # 送られたタブの設定。真偽値として読めないもの(null など)は変えない
+  def profile_tab_attributes_from_params
+    PROFILE_TAB_PARAMS.each_with_object({}) do |key, attributes|
+      value = ActiveModel::Type::Boolean.new.cast(params[key])
+      attributes[key] = value unless value.nil?
+    end
   end
 
   # 送られたアバター・ヘッダーを確かめる。形式か大きさが合わなければ、何も変えずに422を返す(Mastodonと同じ。
@@ -75,13 +84,15 @@ module FileUploadHandler
 
   # 送られた項目を保存し、ブロックの返す値(更新後のアカウント)を応答にする。
   # posting_defaults: 新しい投稿の既定値(source[...])も受け取るか
-  def update_account_attributes(posting_defaults: true)
+  # profile_tabs: プロフィールのタブの設定(show_media など)も受け取るか
+  def update_account_attributes(posting_defaults: true, profile_tabs: false)
     # アバター・ヘッダーが受け付けられなかったときは、すでに422を返している
     return if performed?
 
     update_posting_defaults if posting_defaults
     update_params = account_params.except(:avatar, :header, :fields_attributes, :locked, :bot)
     update_params.merge!(locked_and_bot_attributes)
+    update_params.merge!(profile_tab_attributes_from_params) if profile_tabs
     # 説明の列はNULLを許さないので、nullで送られた説明は空文字として保存する
     IMAGE_DESCRIPTION_PARAMS.each { |key| update_params[key] = update_params[key].to_s if update_params.key?(key) }
 

@@ -312,6 +312,32 @@
             プロフィールページに表示されるリンクを設定できます（最大<%= ProfileFields::MAX_FIELDS %>個まで）。ラベルと値で:絵文字名:が使用できます。
           </p>
         </div>
+
+        <div>
+          <%= form.label "actor[also_known_as]", "前のアカウント",
+              class: "form-label" %>
+          <%= form.text_area "actor[also_known_as]",
+              value: current_user&.also_known_as&.join("\n"),
+              placeholder: "https://old.example/users/name",
+              rows: 2,
+              class: "w-full form-input resize-none" %>
+          <p class="text-xs text-gray-500 mt-1">
+            前に使っていたアカウントのURIを1行に1つ書きます（最大<%= ActorProfileSettings::MAX_ALSO_KNOWN_AS %>個まで。Mastodonなら https://サーバ/users/名前 の形で、ブラウザに出る https://サーバ/@名前 では引っ越しできません）。ここに書いたアカウントからは、このアカウントへ引っ越し（フォロワーの移行）ができるようになります。他のサーバからも見えます。
+          </p>
+        </div>
+
+        <div>
+          <%= form.label "actor[attribution_domains]", "記事のサイト",
+              class: "form-label" %>
+          <%= form.text_area "actor[attribution_domains]",
+              value: current_user&.attribution_domains&.join("\n"),
+              placeholder: "blog.example",
+              rows: 2,
+              class: "w-full form-input resize-none" %>
+          <p class="text-xs text-gray-500 mt-1">
+            自分の記事を載せているサイトのドメインを1行に1つ書きます（最大<%= ActorProfileSettings::MAX_ATTRIBUTION_DOMAINS %>個まで。サブドメインも含みます）。そのサイトのページに &lt;meta name="fediverse:creator"&gt; でこのアカウントを書いておくと、他のサーバでリンクを開いたときに、このアカウントが作者として表示されます。
+          </p>
+        </div>
       </div>
     </section>
 

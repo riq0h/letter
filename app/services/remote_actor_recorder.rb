@@ -33,6 +33,13 @@ class RemoteActorRecorder
   # ハンドルを確かめるために、同じアカウントの文書を取り直すジョブを積む間隔。ハンドルの違う更新が続けて届いても、
   # 同じハンドルを2つのアカウントが交互に名乗っても、取り直しを繰り返さない
   HANDLE_CHECK_INTERVAL = 1.hour
+  # 文書の movedTo(引っ越し先)を確かめるジョブを、同じ引っ越し先について積む間隔。確かめられなかった
+  # 引っ越し先を名乗る更新が続けて届いても、取り直しを繰り返さない
+  MOVED_TO_CHECK_INTERVAL = 1.hour
+  # 文書が見せるプロフィールのタブの設定(Mastodon 4.6 以降が出す)。文書に無い項目は今の値のまま(Mastodonと同じ)
+  PROFILE_TAB_KEYS = { 'showMedia' => :show_media, 'showRepliesInMedia' => :show_media_replies,
+                       'showFeatured' => :show_featured }.freeze
+  BOOLEAN_VALUES = [true, false].freeze
 
   # 文書から公開鍵のPEMを読む。publicKey.publicKeyPem を優先し、無ければ FEP-521a の
   # assertionMethod(Multikey)から復元する。読めなければnil
@@ -92,6 +99,12 @@ class RemoteActorRecorder
     JSON.parse(raw_data.to_s)
   rescue JSON::ParserError
     nil
+  end
+
+  # 保存してある文書の movedTo(引っ越し先の URI)。無ければ nil
+  def self.moved_to_uri(actor)
+    document = parse_document(actor.raw_data)
+    ActivityPubOrigin.value_or_id(document['movedTo']).presence if document.is_a?(Hash)
   end
 
   def initialize(actor_data, uri: nil)
@@ -249,8 +262,15 @@ class RemoteActorRecorder
       fields: extract_fields_from_attachments(@data, limit: MAX_PROFILE_FIELDS).to_json,
       discoverable: @data['discoverable'] == true,
       manually_approves_followers: @data['manuallyApprovesFollowers'] == true,
-      **image_descriptions
+      **image_descriptions,
+      **profile_tab_settings
     }
+  end
+
+  def profile_tab_settings
+    PROFILE_TAB_KEYS.each_with_object({}) do |(key, column), settings|
+      settings[column] = @data[key] if BOOLEAN_VALUES.include?(@data[key])
+    end
   end
 
   # icon・image(Image。配列なら先頭)の説明。summary・name の順に空でないものを使い、前後の空白を除いて
@@ -287,12 +307,30 @@ class RemoteActorRecorder
     nil
   end
 
-  # 保存した後の処理。絵文字の取り込み、アバター・ヘッダーの取り込み(ジョブ)、ピン留めの取得(ジョブ)
+  # 保存した後の処理。絵文字の取り込み、アバター・ヘッダーの取り込み(ジョブ)、ピン留めと注目タグの取得(ジョブ)、
+  # 引っ越し先の確かめ(ジョブ)
   def after_save(actor, images:, pins:)
     process_emoji_tags(@data['tag'], domain: actor.domain)
     AttachRemoteActorImagesJob.perform_later(actor.id) if images
     UpdatePinPostsJob.perform_later(actor.id) if pins && actor.featured_url.present?
+    # 注目タグは、文書を受け取るたびに取り直す(MastodonのProcessAccountServiceと同じ)。ジョブに渡すのは
+    # コレクションの URL だけにする(埋め込まれていれば、その id から取る)
+    FetchFeaturedTagsJob.enqueue_for(actor, collection_url(@data['featuredTags'])) unless actor.suspended?
+    sync_moved_to(actor)
     # 投稿数・フォロー数・フォロワー数は、相手のコレクションからジョブで読む
     RemoteActorCountsFetcher.sync_later(actor)
+  end
+
+  # 文書に movedTo が無ければ、引っ越し先の記録を消す(Mastodonと同じ)。今の記録と違う引っ越し先を名乗っていれば、
+  # 引っ越し先がこのアカウントを別名に挙げているかをジョブで確かめてから記録する(CheckAccountMovedToJob)
+  def sync_moved_to(actor)
+    uri = ActivityPubOrigin.value_or_id(@data['movedTo']).presence
+    return actor.update_column(:moved_to_actor_id, nil) if uri.nil? && actor.moved_to_actor_id
+    return if uri.nil? || uri == actor.moved_to_actor&.ap_id
+
+    key = "moved_to_check:#{actor.id}:#{Digest::SHA256.hexdigest(uri)}"
+    return unless Rails.cache.write(key, true, expires_in: MOVED_TO_CHECK_INTERVAL, unless_exist: true)
+
+    CheckAccountMovedToJob.perform_later(actor.id, uri)
   end
 end

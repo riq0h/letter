@@ -18,10 +18,11 @@ module Api
       end
 
       # PATCH・PUT /api/v1/profile
-      # 受け取る項目は update_credentials と同じ。新しい投稿の既定値(source[...])は受け取らない(Mastodonと同じ)
+      # 受け取る項目は update_credentials と同じに、プロフィールのタブの設定(show_media・show_media_replies・
+      # show_featured)を足したもの。新しい投稿の既定値(source[...])は受け取らない(Mastodonと同じ)
       def update
         process_file_uploads
-        update_account_attributes(posting_defaults: false) { serialized_profile(current_user) }
+        update_account_attributes(posting_defaults: false, profile_tabs: true) { serialized_profile(current_user) }
       end
 
       # DELETE /api/v1/profile/avatar

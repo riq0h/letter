@@ -6,6 +6,7 @@ class ConfigController < ApplicationController
   include EmojiFiltering
 
   PROFILE_IMAGES = %i[avatar header].freeze
+  PROFILE_LIST_FIELDS = %w[also_known_as attribution_domains].freeze
 
   before_action :authenticate_user!
   before_action :load_failed_job_count, only: %i[show update]
@@ -251,7 +252,10 @@ class ConfigController < ApplicationController
     return true if params[:actor].blank?
 
     actor_params = params.expect(actor: [:note, :avatar, :header, :display_name, :avatar_description, :header_description,
-                                         :remove_avatar, :remove_header, { fields: %i[name value] }])
+                                         :remove_avatar, :remove_header, :also_known_as, :attribution_domains,
+                                         { fields: %i[name value] }])
+    # 前のアカウントの URI と、記事の作者として載せてよいサイトのドメインは、1行に1つ
+    PROFILE_LIST_FIELDS.each { |key| actor_params[key] = actor_params[key].split(/\R/) if actor_params[key].is_a?(String) }
     # 「削除する」を選んだ画像。同時に新しい画像を選んだときは、新しい画像を残す
     removals = PROFILE_IMAGES.select { |kind| actor_params.delete("remove_#{kind}") == '1' && actor_params[kind].blank? }
     # 説明の入力欄(textarea)は改行を CRLF で送る。API から保存した説明と同じ LF にそろえる
@@ -304,6 +308,10 @@ class ConfigController < ApplicationController
     client_url = params.dig(:config, :interaction_client_url)
     normalized = InstanceConfig.normalize_client_url(client_url)
     return I18n.t('config.invalid_interaction_client_url') if normalized.present? && !InstanceConfig.client_url?(normalized)
+
+    invalid_list = PROFILE_LIST_FIELDS.find { |key| current_user.errors.include?(key.to_sym) }
+    # 上限は ActorProfileSettings::MAX_ALSO_KNOWN_AS・MAX_ATTRIBUTION_DOMAINS
+    return I18n.t("config.invalid_#{invalid_list}", max: ActorProfileSettings.const_get("MAX_#{invalid_list.upcase}")) if invalid_list
 
     I18n.t('config.update_failed')
   end

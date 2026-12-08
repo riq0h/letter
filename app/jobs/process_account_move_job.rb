@@ -2,8 +2,10 @@
 
 # 他サーバのアカウントの引っ越し(Move)を処理する(Mastodonと同じ)。
 # 引っ越し先のアカウントが元のアカウントを別名(alsoKnownAs)に挙げているときだけ本物の
-# 引っ越しとみなす。こちらのユーザが元のアカウントをフォローしていれば引っ越し先をフォローし直して
-# 元のフォローを外し、ブロック・ミュート・リストも引っ越し先に引き継ぐ
+# 引っ越しとみなし、引っ越し先を元のアカウントに記録する(API の moved)。こちらのユーザが元のアカウントを
+# フォローしていれば引っ越し先をフォローし直して元のフォローを外し、ブロック・ミュート・リストも引っ越し先に
+# 引き継ぐ。引っ越し先がこのサーバのアカウント(前のアカウントからの引っ越し)なら、記録だけをする
+# (このサーバのアカウントは1つなので、引き継ぐ相手がいない。Mastodonも引っ越し先自身のフォローは付け替えない)
 class ProcessAccountMoveJob < ApplicationJob
   queue_as :default
 
@@ -11,9 +13,15 @@ class ProcessAccountMoveJob < ApplicationJob
     old = Actor.find_by(id: old_actor_id)
     return if old.nil? || old.local? || target_uri.blank? || target_uri == old.ap_id
 
-    target = fetch_target(target_uri)
-    return Rails.logger.warn("🚚 Move of #{old.ap_id} ignored: #{target_uri} is unavailable") if target.nil? || target.local?
-    return Rails.logger.warn("🚚 Move of #{old.ap_id} ignored: #{target.ap_id} does not list it as an alias") unless alias_of?(target, old)
+    verifier = AccountMoveVerifier.new(old)
+    target = verifier.fetch_target(target_uri)
+    return Rails.logger.warn("🚚 Move of #{old.ap_id} ignored: #{target_uri} is unavailable") if target.nil?
+    unless verifier.alias_of?(target)
+      return Rails.logger.warn("🚚 Move of #{old.ap_id} ignored: #{target.ap_id} is suspended or does not list it as an alias")
+    end
+
+    verifier.record!(target)
+    return if target.local?
 
     carry_over_blocks_and_mutes(old, target)
     move_follows(old, target)
@@ -21,21 +29,6 @@ class ProcessAccountMoveJob < ApplicationJob
   end
 
   private
-
-  # 別名の確認には最新の内容が要るので、既知のアカウントでも取り直す
-  def fetch_target(uri)
-    existing = Actor.find_by(ap_id: uri)
-    return ActorFetcher.new.refresh(existing) if existing
-
-    ActorFetcher.new.fetch_and_create(uri)
-  end
-
-  def alias_of?(target, old)
-    data = JSON.parse(target.raw_data.to_s)
-    Array.wrap(data['alsoKnownAs']).map { |entry| ActivityPubOrigin.value_or_id(entry) }.include?(old.ap_id)
-  rescue JSON::ParserError
-    false
-  end
 
   def move_follows(old, target)
     Follow.where(target_actor: old).includes(:actor).find_each do |follow|

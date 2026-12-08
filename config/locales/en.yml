@@ -40,6 +40,8 @@ en:
     updated: "Settings updated successfully"
     update_failed: "Failed to update settings"
     invalid_interaction_client_url: "Enter the client URL as an http(s):// address without # or ?, such as https://phanpy.example. No other settings were saved"
+    invalid_also_known_as: "Enter up to %{max} previous accounts as http(s):// URIs, one per line, such as https://old.example/users/name (not the /@name page shown in the browser, nor this account itself). The profile was not saved"
+    invalid_attribution_domains: "Enter up to %{max} domains, one per line, such as blog.example. The profile was not saved"
   custom_emojis:
     created: "The emoji was created."
     updated: "The emoji was updated."

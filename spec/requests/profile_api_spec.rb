@@ -109,14 +109,46 @@ RSpec.describe 'Profile API', type: :request do
       expect(user.reload).to have_attributes(avatar_description: '', header_description: '')
     end
 
-    it 'keeps the settings this server does not have at their defaults' do
-      patch '/api/v1/profile', params: { show_media: false, show_featured: false, hide_collections: true,
-                                         attribution_domains: ['articles.example'] }.to_json,
+    # 公式のAndroidアプリ(とそれを取り込んだMoshidon)の「タブの設定」は、この3つだけを PUT で送る
+    it 'saves the profile tab settings, and shows them in the account and to other servers' do
+      expect do
+        put '/api/v1/profile', params: { show_media: false, show_media_replies: false, show_featured: true }.to_json,
+                               headers: auth.merge('Content-Type' => 'application/json')
+      end.to have_enqueued_job(SendProfileUpdateJob).with(user.id)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include('show_media' => false, 'show_media_replies' => false, 'show_featured' => true)
+
+      get '/api/v1/accounts/verify_credentials', headers: auth
+      expect(response.parsed_body).to include('show_media' => false, 'show_media_replies' => false, 'show_featured' => true)
+
+      get "/users/#{user.username}", headers: { 'Accept' => 'application/activity+json' }
+      expect(JSON.parse(response.body)).to include('showMedia' => false, 'showRepliesInMedia' => false, 'showFeatured' => true) # rubocop:disable Rails/ResponseParsedBody
+    end
+
+    it 'saves the domains of the sites that may name the account as the author' do
+      patch '/api/v1/profile', params: { attribution_domains: ['https://Articles.example/', '*.notes.example'] }.to_json,
                                headers: auth.merge('Content-Type' => 'application/json')
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to include('show_media' => true, 'show_featured' => true, 'hide_collections' => false,
-                                              'attribution_domains' => [])
+      expect(response.parsed_body['attribution_domains']).to eq(['articles.example', 'notes.example'])
+    end
+
+    it 'keeps hiding of the follow lists at its default, as this server does not have it' do
+      patch '/api/v1/profile', params: { hide_collections: true }.to_json,
+                               headers: auth.merge('Content-Type' => 'application/json')
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include('hide_collections' => false)
+    end
+
+    it 'does not change a tab setting sent as null' do
+      user.update!(show_media: false)
+
+      patch '/api/v1/profile', params: { show_media: nil }.to_json, headers: auth.merge('Content-Type' => 'application/json')
+
+      expect(response).to have_http_status(:ok)
+      expect(user.reload.show_media).to be(false)
     end
 
     it 'does not change the posting defaults, which belong to update_credentials' do
@@ -268,6 +300,46 @@ RSpec.describe 'Profile API', type: :request do
 
       expect(sent_actor['icon']['url']).to be_present
       expect(sent_actor['icon']['url']).not_to eq(old_url)
+    end
+  end
+
+  # 他サーバのアカウントのタブの設定は、アカウントの文書の showMedia などから読む。文書に無い項目は今の値のまま
+  # (MastodonのActivityPub::ProcessAccountServiceと同じ)
+  describe 'the tab settings of an account on another server' do
+    let(:uri) { 'https://tea.example/users/mio' }
+    let!(:account) do
+      create(:actor, :remote, ap_id: uri, username: 'mio', domain: 'tea.example', inbox_url: "#{uri}/inbox")
+    end
+
+    before do
+      allow(HttpSignatureVerifier).to receive(:new).and_return(instance_double(HttpSignatureVerifier, verify!: true))
+      allow(ActivityPubHttpClient).to receive_messages(fetch_object: nil, fetch_verified: nil)
+    end
+
+    def deliver_profile(extra)
+      document = { 'id' => uri, 'type' => 'Person', 'preferredUsername' => 'mio', 'inbox' => "#{uri}/inbox",
+                   'outbox' => "#{uri}/outbox",
+                   'publicKey' => { 'id' => "#{uri}#main-key", 'owner' => uri, 'publicKeyPem' => account.public_key } }
+      activity = { '@context' => 'https://www.w3.org/ns/activitystreams', 'id' => "#{uri}#updates/#{SecureRandom.hex(4)}",
+                   'type' => 'Update', 'actor' => uri, 'object' => document.merge(extra) }
+      headers = { 'Content-Type' => 'application/activity+json',
+                  'Signature' => %(keyId="#{uri}#main-key",algorithm="rsa-sha256",headers="(request-target) host date",signature="x") }
+      post '/inbox', params: activity.to_json, headers: headers
+      expect(response).to have_http_status(:accepted)
+    end
+
+    def tab_settings
+      get "/api/v1/accounts/#{account.id}", headers: auth
+      expect(response).to have_http_status(:ok)
+      response.parsed_body.slice('show_media', 'show_media_replies', 'show_featured')
+    end
+
+    it 'shows what the profile says, and keeps the settings it does not mention' do
+      deliver_profile('showMedia' => false, 'showFeatured' => false)
+      expect(tab_settings).to eq('show_media' => false, 'show_media_replies' => true, 'show_featured' => false)
+
+      deliver_profile('showFeatured' => true)
+      expect(tab_settings).to eq('show_media' => false, 'show_media_replies' => true, 'show_featured' => true)
     end
   end
 end
