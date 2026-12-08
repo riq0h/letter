@@ -2,13 +2,14 @@
 
 # 通知を受け取る人の方針(NotificationPolicy)に照らして、通知を受け取る(:accept)・絞り込む(:filter)・
 # 作らない(:drop)を決める。Mastodonの NotifyService の DropCondition・FilterCondition のうち、方針による判定と同じ:
-# - 方針を見るのは、メンション・ブースト・フォロー・フォローリクエスト・お気に入り・引用の通知だけ
+# - 方針を見るのは、メンション・ブースト・フォロー・フォローリクエスト・お気に入り・引用・コレクションに
+#   載ったことの通知だけ
 # - リクエストを受け入れた相手(NotificationPermission)の通知は、いつも受け取る
 # - 当たる方針のどれかが drop なら作らず、そうでなくどれかが filter なら絞り込む
 # - 新しいアカウント・非公開のメンション・bot の方針は、フォローしている相手には当てない
 # 制限されたアカウント(Mastodonでサーバの管理者が制限した相手)は letter に無いので、その方針に当たる相手はいない
 class NotificationScreening
-  FILTERABLE_TYPES = %w[mention reblog follow follow_request favourite quote].freeze
+  FILTERABLE_TYPES = %w[mention reblog follow follow_request favourite quote added_to_collection].freeze
   # 新しいアカウントと見る期間、フォローされてから日が浅いと見る期間。クライアントが設定の説明に日数を
   # 書いているので、Mastodonと同じ値にする
   NEW_ACCOUNT_THRESHOLD = 30.days

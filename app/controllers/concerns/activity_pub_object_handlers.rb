@@ -18,6 +18,8 @@ module ActivityPubObjectHandlers
     # プロフィールの更新は、Personに限らずアカウントの5種類すべて(botのServiceやGroupなど。Mastodonと同じ)
     if ActorFetcher.actor_type?(object_data['type'])
       update_actor_profile(object_data)
+    elsif featured_collection?(object_data)
+      update_featured_collection(object_data)
     else
       update_object_content(object_data)
     end

@@ -185,7 +185,8 @@ module Api
           types: Array(params[:types]).map(&:to_s).presence,
           exclude_types: Array(params[:exclude_types] || params[:excludeTypes]).map(&:to_s).presence,
           grouped_types: Array(params[:grouped_types]).map(&:to_s).presence,
-          include_filtered: (true if include_filtered?)
+          include_filtered: (true if include_filtered?),
+          supported_types: Array(params[:supported_types]).map(&:to_s).presence
         }.compact
       end
 
@@ -257,7 +258,7 @@ module Api
           latest_page_notification_at: notification.created_at.iso8601,
           sample_account_ids: [from_account.id.to_s],
           status_id: status&.id&.to_s
-        }
+        }.merge(collection_notification_attributes(notification))
       end
 
       # 通知のグループのキー。index・show で先に決めたもの(NotificationGrouping)

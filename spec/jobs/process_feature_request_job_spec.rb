@@ -45,8 +45,31 @@ RSpec.describe ProcessFeatureRequestJob do
     expect(authorization).to have_attributes(actor: owner, collection_owner: requester, collection_uri: collection_uri)
   end
 
-  it 'does not notify the owner' do
-    expect { described_class.perform_now(request, requester.id) }.not_to change(Notification, :count)
+  it 'keeps the collection and tells the owner they were added to it' do
+    described_class.perform_now(request, requester.id)
+
+    collection = Collection.find_by!(uri: collection_uri)
+    expect(collection).to have_attributes(account: requester, name: 'People to follow')
+    expect(FeatureAuthorization.find_by!(ap_id: answer['result']).collection).to eq(collection)
+    expect(Notification.where(account: owner).pluck(:notification_type, :from_account_id))
+      .to eq([['added_to_collection', requester.id]])
+  end
+
+  it 'tells the owner only once about a repeated request for the same collection' do
+    described_class.perform_now(request, requester.id)
+    described_class.perform_now(request(id: "#{requester.ap_id}/feature_requests/2"), requester.id)
+
+    expect(Notification.where(account: owner, notification_type: 'added_to_collection').count).to eq(1)
+    expect(ActivityPubHttpClient).to have_received(:fetch_verified!).once
+  end
+
+  it 'does not keep the collection when the request is rejected' do
+    owner.update!(discoverable: false)
+
+    described_class.perform_now(request, requester.id)
+
+    expect(Collection.count).to eq(0)
+    expect(Notification.count).to eq(0)
   end
 
   it 'rejects the request when the owner does not want to be discovered' do
@@ -161,5 +184,7 @@ RSpec.describe ProcessFeatureRequestJob do
 
     expect(sent.last[:activity]['type']).to eq('Reject')
     expect(FeatureAuthorization.exists?(ap_id: authorization_uri)).to be(false)
+    expect(Collection.count).to eq(0)
+    expect(Notification.count).to eq(0)
   end
 end

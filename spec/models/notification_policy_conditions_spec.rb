@@ -136,6 +136,13 @@ RSpec.describe Notification do
     expect(described_class.create_follow_notification(follow!(sender, owner))).to be_nil
   end
 
+  it 'applies the policy to being added to a collection, but not to edits of a collection the owner is in' do
+    policy(for_not_following: 'drop')
+
+    expect(outcome(type: 'added_to_collection')).to eq(:drop)
+    expect(outcome(type: 'collection_update')).to eq(:accept)
+  end
+
   it 'has nobody to apply the policy for limited accounts to' do
     policy(for_limited_accounts: 'drop')
 

@@ -2,7 +2,7 @@
 
 # 他サーバの人のコレクション(Mastodon 4.6のCollections、FEP-7aa9)に、このサーバのアカウントが載ることに
 # ついての活動。載せたいという依頼に答え、載せた・外した・コレクションを消したという知らせで、
-# 同意の記録(FeatureAuthorization)を合わせる。コレクションそのものは保存しない
+# 同意の記録(FeatureAuthorization)を合わせる。同意したコレクション(Collection)は、持ち主の更新(Update)で合わせる
 module ActivityPubFeatureHandlers
   extend ActiveSupport::Concern
 
@@ -47,6 +47,20 @@ module ActivityPubFeatureHandlers
     end
 
     head :accepted
+  end
+
+  def featured_collection?(object_data)
+    Array.wrap(object_data['type']).include?('FeaturedCollection')
+  end
+
+  # 持ち主がコレクションを編集したという知らせ(Update)。同意して保存してあるコレクションだけを合わせる
+  # (MastodonのActivityPub::Activity::Updateと同じく、送り主が持ち主であるものだけ)
+  def update_featured_collection(object_data)
+    collection = Collection.find_by(account: @sender, uri: object_data['id'])
+    return if collection.nil? || ActivityPubOrigin.value_or_id(object_data['attributedTo']) != @sender.ap_id
+
+    collection.update_from_activitypub!(object_data)
+    Rails.logger.info "📚 Collection updated: #{collection.uri}"
   end
 
   def feature_authorizations_for_target

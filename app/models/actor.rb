@@ -26,6 +26,8 @@ class Actor < ApplicationRecord
   has_many :feature_authorizations, dependent: :destroy
   has_many :received_feature_authorizations, class_name: 'FeatureAuthorization', foreign_key: :collection_owner_id,
                                              dependent: :destroy, inverse_of: :collection_owner
+  # 他サーバの人のコレクションのうち、このサーバのアカウントが載っているもの(持ち主として)。同意を先に消す
+  has_many :collections, foreign_key: :account_id, dependent: :destroy, inverse_of: :account
   has_many :markers, dependent: :destroy
   has_many :scheduled_statuses, dependent: :destroy
   has_many :poll_votes, dependent: :destroy

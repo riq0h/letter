@@ -193,6 +193,17 @@ Rails.application.routes.draw do
       post '/accounts/:id/unpin', to: 'endorsements#destroy'
       post '/accounts/:id/unendorse', to: 'endorsements#destroy'
 
+      # コレクション(Mastodon 4.6)。letterでは作れない。他サーバの人のコレクションのうち、同意して載っているものを返す
+      get '/accounts/:account_id/collections', to: 'collections#index'
+      get '/accounts/:account_id/in_collections', to: 'in_collections#index'
+      resources :collections, only: %i[show create update destroy] do
+        resources :items, only: %i[create destroy], controller: 'collection_items' do
+          member do
+            post :revoke
+          end
+        end
+      end
+
       # レポート（スタブ）
       post '/reports', to: 'reports#create'
 

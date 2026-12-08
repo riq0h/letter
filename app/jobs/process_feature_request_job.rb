@@ -6,7 +6,8 @@
 # コレクションが依頼した人のものだと確かめられないときは、応答しない。確かめられたら、載ってよい相手
 # (FeaturePolicy)なら承認(Accept)して同意の証明(FeatureAuthorization)のURLを返し、そうでなければ
 # 拒否(Reject)する(MastodonのActivityPub::Activity::FeatureRequestと同じ順)。
-# このサーバのアカウントへの通知は作らない(added_to_collectionは、letterが名乗るAPIの版では使われない)
+# 承認したときは、コレクションをAPIで返せるよう保存し(Collection)、載ったことをアカウントに通知する
+# (added_to_collection)
 class ProcessFeatureRequestJob < ApplicationJob
   queue_as :default
 
@@ -36,7 +37,9 @@ class ProcessFeatureRequestJob < ApplicationJob
     return Rails.logger.warn("📚 Feature request #{request['id']}: collection unverifiable, not answering") unless collection_of_requester?
     return reject unless FeaturePolicy.new(@featured).allows?(@requester)
 
-    answer(accept_payload(grant_authorization))
+    authorization = grant_authorization
+    authorization.notify_added
+    answer(accept_payload(authorization))
   end
 
   private
@@ -45,20 +48,26 @@ class ProcessFeatureRequestJob < ApplicationJob
     @request['instrument']
   end
 
-  # コレクションが、依頼した人のものか。同意したことのあるコレクションは確かめてあるので、取りに行かない。
-  # それ以外は、コレクションの文書を取得して持ち主を確かめる
+  # コレクションが、依頼した人のものか。同意して保存してあるコレクションは確かめてあるので、取りに行かない。
+  # それ以外は、コレクションの文書を取得して持ち主を確かめる(承認したら、この文書を保存する)
   def collection_of_requester?
     return false unless ActivityPubOrigin.same_host?(collection_uri, @requester.ap_id)
-    return true if FeatureAuthorization.given_to(@requester).exists?(actor: @featured, collection_uri: collection_uri)
+
+    @collection = Collection.find_by(account: @requester, uri: collection_uri)
+    return true if @collection
 
     json = ActivityPubHttpClient.fetch_verified!(collection_uri, signing_actor: @featured)
-    json.is_a?(Hash) && json['id'] == collection_uri && Array.wrap(json['type']).include?('FeaturedCollection') &&
-      ActivityPubOrigin.value_or_id(json['attributedTo']) == @requester.ap_id
+    @collection_json = json if Collection.document_of?(json, uri: collection_uri, owner: @requester)
+    @collection_json.present?
   end
 
+  # 同意を記録できなければ、コレクションも保存しない(同意の無いコレクションを残さない)
   def grant_authorization
-    FeatureAuthorization.grant!(actor: @featured, collection_owner: @requester,
-                                collection_uri: collection_uri, request_uri: @request['id'])
+    Collection.transaction do
+      FeatureAuthorization.grant!(actor: @featured, collection_owner: @requester, collection_uri: collection_uri,
+                                  request_uri: @request['id'],
+                                  collection: @collection || Collection.record!(@requester, @collection_json))
+    end
   end
 
   # 拒否する。同じコレクションに前に同意していれば(そのあとで規則が変わった)、その記録も消す。

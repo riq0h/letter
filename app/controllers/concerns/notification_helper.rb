@@ -2,6 +2,14 @@
 
 module NotificationHelper
   extend ActiveSupport::Concern
+  include CollectionSerializer
+
+  # 通知の種類を知らないクライアントに示す代わりの文(Mastodonの notification_fallbacks)。title・summary はHTML
+  FALLBACK_TITLES = {
+    'added_to_collection' => '%<name>s さんがあなたをコレクションに加えました',
+    'collection_update' => '%<name>s さんが、あなたの載っているコレクションを編集しました'
+  }.freeze
+  FALLBACK_SUMMARY = 'このアプリはコレクションの通知に対応していません。<a href="%<url>s">コレクションのページ</a>で確かめられます。'
 
   private
 
@@ -21,10 +29,44 @@ module NotificationHelper
       created_at: notification.created_at.iso8601,
       account: serialized_account(notification.from_account),
       status: status ? serialized_status(status) : nil
-    }
+    }.merge(collection_notification_attributes(notification))
     # 方針で絞り込まれた通知にだけ付ける(Mastodonと同じ)
     json[:filtered] = true if notification.filtered?
     json
+  end
+
+  # コレクションについての通知に載せる、コレクション(collection)と代わりの文(fallback)
+  # (Mastodonの REST::NotificationSerializer・NotificationGroupSerializer と同じ)
+  def collection_notification_attributes(notification)
+    return {} unless Notification::COLLECTION_TYPES.include?(notification.notification_type)
+
+    collection = notification.target_collection
+    attributes = { collection: collection && serialized_collection(collection) }
+    attributes[:fallback] = notification_fallback(notification, collection) if needs_fallback?(notification, collection)
+    attributes
+  end
+
+  # クライアントが知っている種類を送ってきて(supported_types[])、その中にこの種類が無いときだけ、代わりの文を
+  # 付ける(Mastodonの NotificationFallbackConcern#needs_fallback? と同じ)。letterが作る通知のうち、
+  # すべてのクライアントが知っているとは限らない種類(baseline でないもの)は、コレクションの2つだけ
+  def needs_fallback?(notification, collection)
+    supported = supported_notification_types
+    !supported.nil? && supported.exclude?(notification.notification_type) && collection.present?
+  end
+
+  # クライアントが知っている通知の種類。送られてこなければnil(ストリーミングにも付けない。Mastodonと同じ)
+  def supported_notification_types
+    return unless respond_to?(:params, true) && params.key?(:supported_types)
+
+    Array(params[:supported_types]).map(&:to_s)
+  end
+
+  def notification_fallback(notification, collection)
+    {
+      title: format(FALLBACK_TITLES.fetch(notification.notification_type), name: mention_link_html(notification.from_account)),
+      summary: format(FALLBACK_SUMMARY, url: ERB::Util.html_escape(collection.url)),
+      description: nil
+    }
   end
 
   # 方針で絞り込まれた通知(filtered)は、一覧と未読数に入れない。include_filtered を付けたときと、送り主を指定したとき
@@ -37,6 +79,12 @@ module NotificationHelper
 
   def include_filtered?
     ActiveModel::Type::Boolean.new.cast(params[:include_filtered] || params[:includeFiltered]) == true
+  end
+
+  # 送り主へのリンク(Mastodonの TextFormatter.link_to_mention と同じ形)
+  def mention_link_html(account)
+    url = ERB::Util.html_escape(account.public_url || account.ap_id)
+    %(<span class="h-card" translate="no"><a href="#{url}" class="u-url mention">@<span>#{ERB::Util.html_escape(account.username)}</span></a></span>)
   end
 
   # hideのフィルタ(通知の文脈)に一致した投稿についての通知か
@@ -148,7 +196,8 @@ module NotificationHelper
       types: Array(params[:types]).map(&:to_s).presence,
       exclude_types: Array(params[:exclude_types] || params[:excludeTypes]).map(&:to_s).presence,
       account_id: (params[:account_id] || params[:accountId]).presence,
-      include_filtered: (true if include_filtered?)
+      include_filtered: (true if include_filtered?),
+      supported_types: Array(params[:supported_types]).map(&:to_s).presence
     }.compact
   end
 end

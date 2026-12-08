@@ -17,6 +17,8 @@ class FeatureAuthorization < ApplicationRecord
 
   belongs_to :actor
   belongs_to :collection_owner, class_name: 'Actor'
+  # 同意したときに保存したコレクション(APIで返す)
+  belongs_to :collection, optional: true
 
   validates :ap_id, presence: true, uniqueness: true
   validates :collection_uri, presence: true, uniqueness: { scope: :actor_id }
@@ -25,11 +27,14 @@ class FeatureAuthorization < ApplicationRecord
   # コレクションそのもの、またはその中のこのアカウントの項目(FeaturedItem)を指す記録
   scope :concerning, ->(uri) { where(collection_uri: uri).or(where(item_uri: uri)) }
 
+  after_destroy :forget_collection
+
   # actorがコレクションに載ることへの同意を記録する。同じコレクションへの同意が既にあれば、それを使う
   # (持ち主が外したことがこちらに届かないまま、載せ直すことがある)
-  def self.grant!(actor:, collection_owner:, collection_uri:, request_uri:)
+  def self.grant!(actor:, collection_owner:, collection_uri:, request_uri:, collection: nil)
     authorization = find_or_initialize_by(actor: actor, collection_uri: collection_uri)
     authorization.ap_id ||= "#{Rails.application.config.activitypub.base_url}/feature_auth/#{SecureRandom.hex(16)}"
+    authorization.collection = collection if collection
     authorization.update!(collection_owner: collection_owner, request_uri: request_uri)
     authorization
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
@@ -49,7 +54,41 @@ class FeatureAuthorization < ApplicationRecord
     Rails.logger.info "📚 Feature authorization revoked: #{actor.ap_id} is no longer featured in #{collection_uri}"
   end
 
+  # コレクションを保存していない同意について、コレクションを取得して保存する。保存できた数を返す
+  # (dry_run なら、保存していない同意の数を返す)
+  def self.backfill_collections(dry_run: false)
+    scope = where(collection_id: nil).includes(:actor, :collection_owner)
+    return scope.count if dry_run
+
+    scope.find_each.count(&:fetch_collection)
+  end
+
+  # コレクションを取得して保存する。持ち主のものと確かめられなければ保存しない
+  def fetch_collection
+    json = ActivityPubHttpClient.fetch_verified!(collection_uri, signing_actor: actor)
+    return false unless Collection.document_of?(json, uri: collection_uri, owner: collection_owner)
+
+    update!(collection: Collection.record!(collection_owner, json))
+  rescue ActivityPubHttpClient::TemporaryFailure => e
+    Rails.logger.warn "📚 Could not fetch collection #{collection_uri}: #{e.message}"
+    false
+  end
+
+  # 載ったことをアカウントに通知する(Mastodonの added_to_collection)。同じ同意への通知は1つだけ
+  def notify_added
+    Notification.create_added_to_collection_notification(self) if collection
+  end
+
   private
+
+  # 同意が無くなったら、載ったことの通知を消し、ほかに同意の無いコレクションの記録も消す。
+  # コレクションを消すときに一緒に消える同意は、コレクションの側で片付ける
+  def forget_collection
+    Notification.remove_for_activity!('FeatureAuthorization', id)
+    return if collection_id.nil? || destroyed_by_association&.active_record == Collection
+
+    Collection.where(id: collection_id).where.missing(:feature_authorizations).find_each(&:destroy!)
+  end
 
   def document
     {

@@ -14,6 +14,18 @@ class Notification < ApplicationRecord
       Follow.find_by(id: activity_id)
     when 'ActivityPubObject'
       ActivityPubObject.find_by(id: activity_id)
+    when 'FeatureAuthorization'
+      FeatureAuthorization.find_by(id: activity_id)
+    when 'Collection'
+      Collection.find_by(id: activity_id)
+    end
+  end
+
+  # コレクションについての通知の、そのコレクション(Mastodonの Notification#target_collection)
+  def target_collection
+    case notification_type
+    when 'added_to_collection' then activity&.collection
+    when 'collection_update' then activity
     end
   end
 
@@ -61,7 +73,12 @@ class Notification < ApplicationRecord
     quoted_update
     admin.sign_up
     admin.report
+    added_to_collection
+    collection_update
   ].freeze
+
+  # コレクションについての通知(Mastodon 4.6)。どちらも、知らないクライアントには代わりの文(fallback)で示す種類
+  COLLECTION_TYPES = %w[added_to_collection collection_update].freeze
 
   # バリデーション
   validates :notification_type, inclusion: { in: TYPES }
@@ -175,6 +192,25 @@ class Notification < ApplicationRecord
     attrs = { account: quote_post.actor, from_account: quote_post.quoted_object.actor, activity_type: 'ActivityPubObject',
               activity_id: quote_post[:object_id].to_s, notification_type: 'quoted_update' }
     where(attrs).destroy_all
+    safe_create!(attrs)
+  end
+
+  # 他サーバの人のコレクションに載ったことの通知。送り主はコレクションの持ち主
+  def self.create_added_to_collection_notification(authorization)
+    safe_create!(
+      account: authorization.actor,
+      from_account: authorization.collection_owner,
+      activity_type: 'FeatureAuthorization',
+      activity_id: authorization.id.to_s,
+      notification_type: 'added_to_collection'
+    )
+  end
+
+  # 載っているコレクションを持ち主が編集したことの通知。同じコレクションの前の編集の通知は、新しい通知に置き換える
+  def self.create_collection_update_notification(collection, recipient)
+    attrs = { account: recipient, from_account: collection.account, activity_type: 'Collection',
+              activity_id: collection.id.to_s, notification_type: 'collection_update' }
+    remove_all!(where(attrs))
     safe_create!(attrs)
   end
 
