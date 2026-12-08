@@ -7,7 +7,7 @@
 # - 知っているアカウント、このサーバのアカウントは取りに行かない
 # - 投稿者がドメインブロックしているサーバのアカウントは取りに行かない
 # - 取得できなかったものは諦めて、記録に残す(本文には、書かれた文字のまま残る)
-# - 書かれた表記と違う名前のアカウントが返ったときは、そのアカウントのサーバにも問い合わせて確かめる
+# - 書かれた表記と違う名前のアカウントが返ったときは、そのアカウントのサーバにも問い合わせて確かめる(confirmed_actor)
 class MentionAccountResolver
   def initialize(author)
     @author = author
@@ -23,7 +23,7 @@ class MentionAccountResolver
     handles.each_with_object({}) do |(username, domain), resolved|
       next if blocked.include?(domain)
 
-      actor = confirmed_actor(username, domain)
+      actor = self.class.confirmed_actor(username, domain)
       if actor
         resolved[self.class.key(username, domain)] = actor
       else
@@ -35,6 +35,39 @@ class MentionAccountResolver
   def self.key(username, domain)
     "#{username}@#{domain}".downcase
   end
+
+  # 他サーバのアカウントの表記(user@domain)を取りに行き、そのアカウントを返す。このサーバのアカウントや、
+  # 確かめられなかったものは nil。書かれた表記と違う名前のアカウントが返ったときは、そのアカウント自身の
+  # 名前でそのサーバに問い合わせ、同じアカウントが返るときだけ採用する(MastodonのResolveAccountServiceが、
+  # WebFingerのsubjectのドメインへ問い合わせ直すのと同じ確かめ)。リンクのカードの作者を引くときにも使う
+  def self.confirmed_actor(username, domain)
+    actor = fetch("#{username}@#{domain}")
+    return nil if actor.nil? || actor.local?
+    return actor if named?(actor, username, domain) || vouched_by_own_server?(actor)
+
+    Rails.logger.warn "Account @#{username}@#{domain} resolved to #{actor.ap_id}, " \
+                      "which #{actor.domain} does not confirm"
+    nil
+  end
+
+  def self.named?(actor, username, domain)
+    actor.username.to_s.casecmp?(username) && actor.domain.to_s.casecmp?(domain)
+  end
+
+  # 書かれたドメインのサーバは、ほかのサーバのアカウントを答えることもできる
+  def self.vouched_by_own_server?(actor)
+    return false if actor.username.blank? || actor.domain.blank?
+
+    fetch("#{actor.username}@#{actor.domain}")&.ap_id == actor.ap_id
+  end
+
+  def self.fetch(acct)
+    Search::RemoteResolverService.new.resolve_remote_account(acct)
+  rescue StandardError => e
+    Rails.logger.warn "Failed to resolve account @#{acct}: #{e.class}: #{e.message}"
+    nil
+  end
+  private_class_method :named?, :vouched_by_own_server?, :fetch
 
   private
 
@@ -48,36 +81,5 @@ class MentionAccountResolver
                                .map { |username, domain| [username, domain.downcase] }
                                .uniq { |username, domain| self.class.key(username, domain) }
                                .reject { |username, domain| Actor.find_handle(username, domain) }
-  end
-
-  # 書かれた表記で取得したアカウント。このサーバのアカウントや、確かめられなかったものは nil
-  def confirmed_actor(username, domain)
-    actor = fetch("#{username}@#{domain}")
-    return nil if actor.nil? || actor.local?
-    return actor if named?(actor, username, domain) || vouched_by_own_server?(actor)
-
-    Rails.logger.warn "Mentioned account @#{username}@#{domain} resolved to #{actor.ap_id}, " \
-                      "which #{actor.domain} does not confirm"
-    nil
-  end
-
-  def named?(actor, username, domain)
-    actor.username.to_s.casecmp?(username) && actor.domain.to_s.casecmp?(domain)
-  end
-
-  # 書かれたドメインのサーバは、ほかのサーバのアカウントを答えることもできる。
-  # アカウント自身の名前でそのサーバに問い合わせ、同じアカウントが返るときだけ採用する
-  # (MastodonのResolveAccountServiceが、WebFingerのsubjectのドメインへ問い合わせ直すのと同じ確かめ)
-  def vouched_by_own_server?(actor)
-    return false if actor.username.blank? || actor.domain.blank?
-
-    fetch("#{actor.username}@#{actor.domain}")&.ap_id == actor.ap_id
-  end
-
-  def fetch(acct)
-    Search::RemoteResolverService.new.resolve_remote_account(acct)
-  rescue StandardError => e
-    Rails.logger.warn "Failed to resolve mentioned account @#{acct}: #{e.class}: #{e.message}"
-    nil
   end
 end

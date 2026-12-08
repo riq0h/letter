@@ -14,6 +14,8 @@ class OgpFetcher
   CDATA_JUNK_PATTERN = /^\s*(?:\/\*\s*<!\[CDATA\[\s*\*\/|\/\/\s*<!\[CDATA\[|\/\*\s*\]\]>\s*\*\/|\/\/\s*\]\]>)\s*$/
   AUTHOR_NAME_LIMIT = 255
   AUTHOR_URL_LIMIT = 2048
+  # ページの作者のアカウントを示す meta の名前(Mastodon 4.3 以降が読む)
+  CREATOR_META = 'fediverse:creator'
 
   def self.fetch(url)
     new.fetch(url)
@@ -22,13 +24,13 @@ class OgpFetcher
   def fetch(url)
     return nil unless valid_url?(url)
 
-    response = ssrf_safe_get(url, timeout: TIMEOUT, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
-                                  max_body_size: MAX_BODY_SIZE, truncate: true)
+    response, final_url = ssrf_safe_get_with_url(url, timeout: TIMEOUT, headers: { 'User-Agent' => InstanceConfig.user_agent(:web) },
+                                                      max_body_size: MAX_BODY_SIZE, truncate: true)
     return nil unless response&.success?
     # 途中で切れた本文は、名乗った文字コードとして不正なバイトを含みうる。文字として調べずに長さだけを見る
     return nil if response.body.to_s.empty?
 
-    parse_ogp(response.body, url)
+    parse_ogp(response.body, url).merge(page_host: page_host(final_url))
   rescue StandardError => e
     Rails.logger.warn "OGP fetch failed for #{url}: #{e.message}"
     nil
@@ -43,7 +45,9 @@ class OgpFetcher
     false
   end
 
-  # 作者は、ページから消えたら取り直したときに消えるよう、無くても nil で渡す
+  # 作者は、ページから消えたら取り直したときに消えるよう、無くても nil で渡す。
+  # creator(fediverse:creator が名乗るアカウント)と page_host は保存する列ではなく、作者のアカウントを決めるのに使う
+  # (LinkPreview.fetch_or_create)
   def parse_ogp(html, url)
     doc = Nokogiri::HTML(html)
     author = structured_data_author(doc)
@@ -55,7 +59,26 @@ class OgpFetcher
       url: url,
       site_name: extract_site_name(doc),
       preview_type: extract_type(doc)
-    }.compact.merge(author_name: extract_author_name(doc, author), author_url: extract_author_url(author, url))
+    }.compact.merge(author_name: extract_author_name(doc, author), author_url: extract_author_url(author, url),
+                    creator: extract_creator(doc))
+  end
+
+  # ページの作者のアカウントの表記(<meta name="fediverse:creator" content="@user@domain">)。
+  # name でも property でもよく、大文字小文字は区別しない。最初の1つだけを読み、その値が空なら作者なし
+  # (Mastodonの LinkDetailsExtractor#author_account と同じ)
+  def extract_creator(doc)
+    meta = doc.css('meta').find do |element|
+      element['name'].to_s.casecmp?(CREATOR_META) || element['property'].to_s.casecmp?(CREATOR_META)
+    end
+    meta&.[]('content').to_s.strip.presence
+  end
+
+  # 本文を返したページ(転送をたどった後)のホスト。小文字・Punycodeにする(Mastodonは canonical_url の
+  # normalized_host。canonical_url は、このページと同じオリジンのものしか使わない)
+  def page_host(final_url)
+    Addressable::URI.parse(final_url.to_s).normalized_host.presence
+  rescue Addressable::URI::InvalidURIError
+    nil
   end
 
   # 作者の名前。JSON-LDの author の name、無ければ og:author・og:author:username(Mastodonの

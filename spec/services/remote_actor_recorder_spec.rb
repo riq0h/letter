@@ -191,6 +191,30 @@ RSpec.describe RemoteActorRecorder do
     end
   end
 
+  # 記事の作者として載せてよいサイトのドメイン(attributionDomains)。リンクのカードの作者を確かめるのに使う
+  # (MastodonのActivityPub::ProcessAccountServiceと同じく、先に数を切ってから文字列だけを残し、無ければ空にする)
+  describe 'the sites the account may be credited on' do
+    it 'saves the domains in the form the account settings use, and clears them when the document no longer has them' do
+      actor = described_class.create!(document.merge('attributionDomains' => ['https://Blog.Example/', '*.news.example', 7, { 'x' => 1 }]))
+
+      expect(actor.attribution_domains).to eq(%w[blog.example news.example])
+
+      described_class.update!(actor, document.merge('attributionDomains' => 'blog.example'))
+      expect(actor.reload.attribution_domains).to eq(['blog.example'])
+
+      described_class.update!(actor, document)
+      expect(actor.reload.attribution_domains).to eq([])
+    end
+
+    it 'reads up to twice as many domains as Mastodon' do
+      domains = Array.new(described_class::MAX_ATTRIBUTION_DOMAINS + 1) { |i| "site#{i}.example" }
+
+      actor = described_class.create!(document.merge('attributionDomains' => domains))
+
+      expect(actor.attribution_domains).to eq(domains.first(512))
+    end
+  end
+
   # アバター・ヘッダーの説明(代替テキスト)は、icon・image の summary、無ければ name から読む
   # (MastodonのActivityPub::ProcessAccountService#image_url_and_description と同じ)
   describe 'descriptions of the avatar and the header' do

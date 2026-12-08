@@ -10,20 +10,21 @@ class FetchLinkPreviewJob < ApplicationJob
   # リトライ設定: ネットワークエラーのみ再試行
   retry_on Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED, wait: :polynomially_longer, attempts: 3
 
-  def perform(url, activity_pub_object_id = nil)
+  # force: 取り直す時期の前でも取りに行く(作者のアカウントを決め直すとき。ActorProfileSettings)
+  def perform(url, activity_pub_object_id = nil, force: false)
     Rails.logger.info "🔗 Fetching link preview for: #{url}"
 
     return unless valid_url?(url)
 
     # 既存のプレビューがあるかチェック
     existing_preview = LinkPreview.find_by(url: url)
-    if existing_preview&.fresh?
+    if existing_preview&.fresh? && !force
       Rails.logger.debug { "✅ Fresh link preview already exists for: #{url}" }
       return existing_preview
     end
 
     # リンクプレビューを取得または作成
-    preview = LinkPreview.fetch_or_create(url)
+    preview = LinkPreview.fetch_or_create(url, force: force)
 
     if preview
       Rails.logger.info "✅ Link preview created/updated for: #{url}"

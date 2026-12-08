@@ -9,6 +9,7 @@ RSpec.describe OgpFetcher do
     data = described_class.new.send(:parse_ogp, html, 'https://news.example/article')
 
     expect(data[:title].length).to eq(255)
-    expect(LinkPreview.new(data)).to be_valid
+    # creator(fediverse:creator の表記)は列ではなく、作者のアカウントを決めるのに使う(LinkPreview.fetch_or_create)
+    expect(LinkPreview.new(data.except(:creator))).to be_valid
   end
 end

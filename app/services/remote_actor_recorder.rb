@@ -30,6 +30,9 @@ class RemoteActorRecorder
   MAX_PROFILE_FIELDS = 100
   # 他サーバのアバター・ヘッダーの説明の長さの上限(自分の説明は Actor::MAX_IMAGE_DESCRIPTION_LENGTH)。Mastodonは10,000字(MediaAttachment::MAX_DESCRIPTION_HARD_LENGTH_LIMIT)。その2倍
   MAX_REMOTE_IMAGE_DESCRIPTION_LENGTH = 20_000
+  # 他サーバのアカウントを記事の作者として載せてよいサイトのドメイン(attributionDomains)を読む数の上限。
+  # 超えた分は捨てる。Mastodonは256(Account::ATTRIBUTION_DOMAINS_HARD_LIMIT)。その2倍
+  MAX_ATTRIBUTION_DOMAINS = 512
   # ハンドルを確かめるために、同じアカウントの文書を取り直すジョブを積む間隔。ハンドルの違う更新が続けて届いても、
   # 同じハンドルを2つのアカウントが交互に名乗っても、取り直しを繰り返さない
   HANDLE_CHECK_INTERVAL = 1.hour
@@ -262,6 +265,8 @@ class RemoteActorRecorder
       fields: extract_fields_from_attachments(@data, limit: MAX_PROFILE_FIELDS).to_json,
       discoverable: @data['discoverable'] == true,
       manually_approves_followers: @data['manuallyApprovesFollowers'] == true,
+      # 先に数を切ってから文字列だけを残す(Mastodonと同じ)。形の整え方は Actor(ActorProfileSettings)
+      attribution_domains: Array.wrap(@data['attributionDomains']).take(MAX_ATTRIBUTION_DOMAINS).grep(String),
       **image_descriptions,
       **profile_tab_settings
     }

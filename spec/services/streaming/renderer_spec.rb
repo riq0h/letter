@@ -48,6 +48,28 @@ RSpec.describe Streaming::Renderer do
     expect(emoji_codes(payload['status']['account'])).to eq(['shared_face'])
   end
 
+  describe 'the author of a link card' do
+    def post_linking(url, **preview)
+      LinkPreview.create!(url: url, title: 'Notes', **preview)
+      create(:activity_pub_object, :remote, actor: remote_actor('poster'), content: %(<p><a href="#{url}">#{url}</a></p>))
+    end
+
+    it 'shows the account of the author with its emojis' do
+      status = post_linking('https://blog.example/notes', author_actor: remote_actor('writer'))
+
+      card = JSON.parse(renderer.status(status.id))['card']
+
+      expect(emoji_codes(card['authors'].sole['account'])).to eq(['writer_face'])
+    end
+
+    it 'tells only the named user that the site is not listed for the account' do
+      status = post_linking('https://blog.example/notes', unverified_author_actor: user)
+
+      expect(JSON.parse(renderer.status(status.id))['card']).to include('authors' => [], 'missing_attribution' => true)
+      expect(JSON.parse(described_class.new(create(:actor)).status(status.id))['card']).to include('missing_attribution' => false)
+    end
+  end
+
   it 'does not reuse what was preloaded for an earlier event' do
     renderer.status(create(:activity_pub_object, :remote, actor: remote_actor('author')).id)
     follower = remote_actor('follower')

@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 class LinkPreview < ApplicationRecord
+  # カードの作者のアカウント(ページの fediverse:creator が名乗り、そのアカウントがページのドメインを載せているもの)と、
+  # 名乗られたこのサーバのアカウントでドメインを載せていないもの(Mastodonの PreviewCard の author_account・
+  # unverified_author_account)。どちらも LinkPreviewAuthorResolver が決める
+  belongs_to :author_actor, class_name: 'Actor', optional: true, inverse_of: :authored_link_previews
+  belongs_to :unverified_author_actor, class_name: 'Actor', optional: true, inverse_of: :unverified_authored_link_previews
+
   validates :url, presence: true, uniqueness: true
   validates :title, length: { maximum: 255 }
   validates :description, length: { maximum: 500 }
@@ -45,16 +51,20 @@ class LinkPreview < ApplicationRecord
 
   # リンク先からOGP情報を取得して保存する(ジョブから呼ぶ)。
   # 取得できなかったときも、取りに行った時刻を記録する。前の内容があればそれを残し、
-  # 無ければ内容の無い記録を作る(題名が無い記録は表示されない)
-  def self.fetch_or_create(url)
+  # 無ければ内容の無い記録を作る(題名が無い記録は表示されない)。
+  # 作者のアカウントは、取得できるたびに決め直す(ページから消えたり、ドメインが載らなくなったりしたら外れる)。
+  # force のときは、取り直す時期(fresh?)の前でも取りに行く
+  def self.fetch_or_create(url, force: false)
     return nil if url.blank?
 
     existing = find_by(url: url)
-    return existing if existing&.fresh?
+    return existing if existing&.fresh? && !force
 
     ogp_data = OgpFetcher.fetch(url)
     return record_failed_fetch(existing, url) unless ogp_data
 
+    creator, page_host = ogp_data.values_at(:creator, :page_host)
+    ogp_data = ogp_data.except(:creator, :page_host).merge(LinkPreviewAuthorResolver.call(creator, page_host))
     if existing
       existing.update!(ogp_data)
       # 内容が前と同じでも、取り直した時刻を進める

@@ -313,8 +313,27 @@ module StatusSerializationHelper
       height: 0,
       image: link_preview.image,
       embed_url: '',
-      blurhash: nil
-    }
+      blurhash: nil,
+      authors: preview_card_authors(link_preview)
+    }.merge(missing_attribution(link_preview))
+  end
+
+  # カードの作者(Mastodonの PreviewCard#authors と同じ形)。名前・URL・アカウントのどれかがあれば1人、無ければ空。
+  # 名前とURLは無くても空文字にする(Moshidonは name が null のカードを読めない)。アカウントは、ページの
+  # fediverse:creator が名乗り、そのアカウントがページのドメインを載せているときだけ出す
+  def preview_card_authors(link_preview)
+    actor = link_preview.author_actor if link_preview.author_actor_id
+    return [] if link_preview.author_name.blank? && link_preview.author_url.blank? && actor.nil?
+
+    [{ name: link_preview.author_name || '', url: link_preview.author_url || '', account: actor && serialized_account(actor) }]
+  end
+
+  # 作者を名乗られたのに、ページのドメインを載せていないのが見ている本人のときだけ true。
+  # ログインしていなければ出さない(Mastodonの REST::PreviewCardSerializer と同じ)
+  def missing_attribution(link_preview)
+    return {} unless current_user
+
+    { missing_attribution: link_preview.unverified_author_actor_id.present? && link_preview.unverified_author_actor_id == current_user.id }
   end
 
   # リプライ先情報をバルクで取得してキャッシュ
@@ -371,7 +390,8 @@ module StatusSerializationHelper
 
     return if first_urls.empty?
 
-    previews = LinkPreview.where(url: first_urls.values.uniq).index_by(&:url)
+    previews = LinkPreview.where(url: first_urls.values.uniq)
+                          .includes(author_actor: { avatar_attachment: :blob, header_attachment: :blob }).index_by(&:url)
     LinkPreview.mark_used(previews.values)
     @link_preview_cache = first_urls.transform_values { |url| previews[url] }.compact
   end
@@ -505,10 +525,18 @@ module StatusSerializationHelper
     preload_link_previews(all_statuses)
     preload_mentions_data(all_statuses)
     preload_emojis_data(all_statuses)
-    actors = all_statuses.filter_map(&:actor).uniq(&:id)
+    # カードの作者のアカウントも、投稿の作者と同じく絵文字・最終投稿日を先読みする
+    actors = (all_statuses.filter_map(&:actor) + preloaded_card_authors).uniq(&:id)
     preload_last_status_at(actors.map(&:id))
     preload_account_emojis(actors)
     reuse_serialized_accounts
+  end
+
+  # preload_link_previews で読んだカードの作者のアカウント
+  def preloaded_card_authors
+    return [] unless @link_preview_cache
+
+    @link_preview_cache.values.filter_map(&:author_actor)
   end
 
   # 投稿の外に出すアカウント(ブーストした人・通知の送り主など)の絵文字と最終投稿日を先読みする
