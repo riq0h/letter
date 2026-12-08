@@ -13,6 +13,7 @@ class Block < ApplicationRecord
   # コールバック
   after_create :send_block_activity, if: :should_send_block_activity?
   after_create :withdraw_feature_authorizations
+  after_create :forget_notification_requests, if: -> { actor.local? }
   after_destroy :send_unblock_activity, if: :should_send_unblock_activity?
 
   def unblock!
@@ -49,6 +50,11 @@ class Block < ApplicationRecord
     elsif target_actor.local?
       target_actor.feature_authorizations.given_to(actor).destroy_all
     end
+  end
+
+  # ブロックした相手の、絞り込んだ通知のリクエストと受け入れの記録を消す
+  def forget_notification_requests
+    NotificationRequest.forget_senders!(actor, target_actor)
   end
 
   def send_block_activity

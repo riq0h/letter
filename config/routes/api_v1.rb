@@ -104,7 +104,7 @@ Rails.application.routes.draw do
       get '/notifications/policy', to: 'notifications/policies#show'
       put '/notifications/policy', to: 'notifications/policies#update'
       patch '/notifications/policy', to: 'notifications/policies#update'
-      # 通知の受け取りの申請(Mastodon 4.3以降)。letterは通知を絞らないので、申請は無い
+      # 絞り込んだ通知のリクエスト(Mastodon 4.3以降)
       namespace :notifications do
         resources :requests, only: %i[index show] do
           collection do

@@ -123,6 +123,7 @@ module Api
       # メンションだけの一覧、明示的に除いた種類、特定の相手での絞り込みに、条件外の通知を混ぜない
       def marker_injectable?(marker_notification)
         return false if (params[:account_id] || params[:accountId]).present?
+        return false if marker_notification.filtered? && !include_filtered?
 
         exclude_types = Array(params[:exclude_types] || params[:excludeTypes])
         return false if exclude_types.include?(marker_notification.notification_type)
@@ -136,6 +137,7 @@ module Api
           .then { |n| filter_by_types(n) }
           .then { |n| filter_by_excluded_types(n) }
           .then { |n| filter_by_account(n) }
+          .then { |n| without_filtered_notifications(n, account_id: params[:account_id] || params[:accountId]) }
       end
 
       def base_notifications

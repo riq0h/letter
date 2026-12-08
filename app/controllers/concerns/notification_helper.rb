@@ -6,7 +6,7 @@ module NotificationHelper
   private
 
   def status_notification?(notification)
-    %w[mention reblog favourite status update poll quote].include?(notification.notification_type)
+    %w[mention reblog favourite status update quoted_update poll quote].include?(notification.notification_type)
   end
 
   # Mastodon APIのNotification(v1)。投稿はpreload_activity_pub_objectsで読み込んだものから引く
@@ -15,13 +15,28 @@ module NotificationHelper
                activity_pub_objects[notification.activity_id]
              end
 
-    {
+    json = {
       id: notification.id.to_s,
       type: notification.notification_type,
       created_at: notification.created_at.iso8601,
       account: serialized_account(notification.from_account),
       status: status ? serialized_status(status) : nil
     }
+    # 方針で絞り込まれた通知にだけ付ける(Mastodonと同じ)
+    json[:filtered] = true if notification.filtered?
+    json
+  end
+
+  # 方針で絞り込まれた通知(filtered)は、一覧と未読数に入れない。include_filtered を付けたときと、送り主を指定したとき
+  # (リクエストの中身を見る画面が使う)は入れる(Mastodonの Notification.browserable と同じ)
+  def without_filtered_notifications(notifications, account_id: nil)
+    return notifications if include_filtered? || account_id.present?
+
+    notifications.unfiltered
+  end
+
+  def include_filtered?
+    ActiveModel::Type::Boolean.new.cast(params[:include_filtered] || params[:includeFiltered]) == true
   end
 
   # hideのフィルタ(通知の文脈)に一致した投稿についての通知か
@@ -56,7 +71,7 @@ module NotificationHelper
     scope = scope.where(notification_type: params[:types]) if params[:types].present?
     scope = scope.where.not(notification_type: params[:exclude_types]) if params[:exclude_types].present?
     scope = scope.where(from_account_id: params[:account_id]) if params[:account_id].present?
-    scope
+    without_filtered_notifications(scope, account_id: params[:account_id])
   end
 
   # unread_count が数える上限(limit)。既定・上限は1000
@@ -68,21 +83,24 @@ module NotificationHelper
     current_user.markers.for_timeline('notifications').first
   end
 
-  # 通知をすべて消し、既読位置(マーカー)も消す(v1・v2の clear)。マーカーが消えた通知を指したまま残らないようにする
+  # 通知をすべて消し、既読位置(マーカー)も消す(v1・v2の clear)。マーカーが消えた通知を指したまま残らないようにする。
+  # 絞り込まれた通知も消えるので、そのリクエストも消す
   def clear_notifications!
     current_user.notifications.delete_all
+    current_user.notification_requests.delete_all
     current_user.markers.for_timeline('notifications').destroy_all
   end
 
   # 通知を消した後に、既読位置(マーカー)が消えた通知を指していれば、残っている中で直前の通知へ移す。
   # 直前の通知が無ければマーカーを消す(v1・v2の dismiss)。Moshidonは一覧の中からマーカーと同じIDの
-  # 通知を探すので、消えた通知を指したままだと、1ページの件数を未読数として表示する
+  # 通知を探すので、消えた通知を指したままだと、1ページの件数を未読数として表示する。
+  # 移す先は一覧に出る通知に限る(絞り込まれた通知は一覧に出ない)
   def repoint_notifications_marker!
     marker = notifications_marker
     return if marker&.last_read_id.blank?
     return if current_user.notifications.exists?(id: marker.last_read_id)
 
-    older = current_user.notifications.where(id: ...marker.last_read_id.to_i).order(id: :desc).first
+    older = current_user.notifications.unfiltered.where(id: ...marker.last_read_id.to_i).order(id: :desc).first
     older ? marker.update!(last_read_id: older.id.to_s) : marker.destroy
   end
 
@@ -129,7 +147,8 @@ module NotificationHelper
       limit: notification_limit_param,
       types: Array(params[:types]).map(&:to_s).presence,
       exclude_types: Array(params[:exclude_types] || params[:excludeTypes]).map(&:to_s).presence,
-      account_id: (params[:account_id] || params[:accountId]).presence
+      account_id: (params[:account_id] || params[:accountId]).presence,
+      include_filtered: (true if include_filtered?)
     }.compact
   end
 end

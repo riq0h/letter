@@ -53,7 +53,10 @@ class RemoteStatusUpdater
 
     @object.media_attachments.reset
     created.each { |media| RemoteMediaDownloadJob.perform_later(media.id) if media.supported_format? }
-    notify_rebloggers if significant
+    if significant
+      notify_rebloggers
+      notify_quoters
+    end
     significant
   rescue ActiveRecord::RecordInvalid => e
     # 保存できない編集は記録して受け取りを終える(500を返すと、相手が同じ編集を送り直し続ける)
@@ -157,5 +160,16 @@ class RemoteStatusUpdater
     end
   rescue StandardError => e
     Rails.logger.error "Failed to notify about the edit of #{@object.ap_id}: #{e.message}"
+  end
+
+  # この投稿を引用したこちらのユーザに、引用した投稿が編集されたことを通知する(Mastodonの
+  # FanOutOnWriteService#notify_about_update の quoted_update と同じ)。引用として出している引用だけで、
+  # 作者のサーバの承認を待っている引用には通知しない
+  def notify_quoters
+    QuotePost.where(quoted_object_id: @object.id, actor_id: Actor.local.select(:id)).includes(:actor).find_each do |quote_post|
+      Notification.create_quoted_update_notification(quote_post) unless quote_post.awaiting_approval?
+    end
+  rescue StandardError => e
+    Rails.logger.error "Failed to notify the quoters about the edit of #{@object.ap_id}: #{e.message}"
   end
 end

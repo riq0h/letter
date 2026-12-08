@@ -15,6 +15,11 @@ class Mention < ApplicationRecord
   after_create :create_notification_for_mention, unless: :skip_notification
 
   scope :local, -> { joins(:actor).where(actors: { local: true }) }
+
+  # 記録した後に、メンションの通知を作る(skip_notification で記録したものに。こちらのユーザ宛てだけ作る)
+  def notify!
+    create_notification_for_mention
+  end
   scope :remote, -> { joins(:actor).where(actors: { local: false }) }
 
   # Mastodon API互換のacct形式を返す

@@ -33,8 +33,11 @@ module Api
 
       def create_domain_block(domain)
         current_user.domain_blocks.find_or_create_by!(domain: domain)
-        # ブロックしたサーバの相手からの通知も消す(Mastodonと同じ)。ハンドルのドメインか id のホストが当たる相手
-        Notification.where(account: current_user, from_account: Actor.covered_by_domain_block(domain)).delete_all
+        # ブロックしたサーバの相手からの通知も消す(Mastodonと同じ)。ハンドルのドメインか id のホストが当たる相手。
+        # 絞り込んだ通知のリクエストと、受け入れの記録も消す
+        blocked = Actor.covered_by_domain_block(domain)
+        Notification.where(account: current_user, from_account: blocked).delete_all
+        NotificationRequest.forget_senders!(current_user, blocked)
         render json: {}, status: :created
       rescue ActiveRecord::RecordInvalid => e
         render_validation_error(e.record)

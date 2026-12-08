@@ -166,6 +166,19 @@ class WebPushDelivery
     )
   end
 
+  # 引用した投稿が編集された。status は引用した側(受け取る人)の投稿、editor は引用された投稿を編集した人
+  def self.deliver_quoted_update_notification(status, editor, account, notification_id = nil)
+    return unless account.local?
+
+    deliver_to_actor(
+      account,
+      'quoted_update',
+      "#{editor.display_name_or_username}さんが、あなたが引用した投稿を編集しました",
+      status_text(status),
+      build_notification_options(notification_id, status.ap_id, editor)
+    )
+  end
+
   def self.deliver_quote_notification(quote_post, notification_id = nil)
     return unless quote_post.quoted_object.actor.local?
 

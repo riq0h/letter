@@ -17,7 +17,16 @@ module ActivityPubConversationHandler
       return
     end
 
+    # 通知の方針で絞り込む・作らない相手からのDMは、会話にも入れない(リクエストを受け入れたときに入れる。
+    # MastodonのNotifyServiceは、絞り込まなかった通知のときだけ会話に入れる)
+    local_recipients = local_recipients.select { |recipient| accepts_direct_message?(object, recipient) }
+    return if local_recipients.empty?
+
     create_conversation_for_dm(object, local_recipients)
+  end
+
+  def accepts_direct_message?(object, recipient)
+    NotificationScreening.new(recipient: recipient, sender: object.actor, type: 'mention', status: object).verdict == :accept
   end
 
   def find_local_recipients_from_addresses(to_addresses)

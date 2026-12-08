@@ -32,7 +32,10 @@ class RemoteMentionRecorder
     hrefs = mention_hrefs(object_data)
     known = Actor.where(ap_id: hrefs).index_by(&:ap_id)
 
-    hrefs.each { |href| record_actor(known[href], notify: notify) if known.key?(href) }
+    # 文書の順に記録し(APIの mentions の並び)、こちらのユーザへの通知は全員を記録してから作る。その通知を作るかどうかは、
+    # 投稿がメンションしているほかの相手も見て決める(Notification.blocked_mention?)
+    mentions = hrefs.filter_map { |href| known[href] }.map { |actor| record_actor(actor, notify: false) }
+    mentions.each { |mention| mention.notify! if mention&.previously_new_record? } if notify
     resolve_later(hrefs - known.keys)
     remove_other_remote_mentions(known.values) if prune
   rescue StandardError => e

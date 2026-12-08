@@ -36,6 +36,14 @@ class Actor < ApplicationRecord
   has_many :web_push_subscriptions, dependent: :destroy
   has_many :notifications, dependent: :destroy, foreign_key: :account_id, inverse_of: :account
   has_many :sent_notifications, dependent: :destroy, foreign_key: :from_account_id, class_name: 'Notification', inverse_of: :from_account
+  # 通知の受け取りの方針・絞り込んだ通知のリクエスト・受け入れた送り主(自分のものと、自分が送り主のもの)
+  has_one :notification_policy, dependent: :delete, foreign_key: :account_id, inverse_of: :account
+  has_many :notification_requests, dependent: :delete_all, foreign_key: :account_id, inverse_of: :account
+  has_many :sent_notification_requests, dependent: :delete_all, foreign_key: :from_account_id,
+                                        class_name: 'NotificationRequest', inverse_of: :from_account
+  has_many :notification_permissions, dependent: :delete_all, foreign_key: :account_id, inverse_of: :account
+  has_many :received_notification_permissions, dependent: :delete_all, foreign_key: :from_account_id,
+                                               class_name: 'NotificationPermission', inverse_of: :from_account
 
   # Active Storage統合
   has_one_attached :avatar
@@ -435,6 +443,18 @@ class Actor < ApplicationRecord
     return nil unless username.to_s.match?(/\A[1-9]\d*\z/)
 
     remote.find_by(id: username.to_i, domain: INVALID_HANDLE_DOMAIN)
+  end
+
+  # アカウントが作られた日時。他サーバのアカウントは、アカウントの文書の published(Mastodonはこれを created_at に
+  # する)。書かれていない・読めないときは、このサーバが最初に知った日時
+  def account_created_at
+    return created_at if local?
+
+    data = parse_actor_data
+    published = data['published'] if data.is_a?(Hash)
+    (Time.zone.parse(published) if published.is_a?(String)) || created_at
+  rescue ArgumentError
+    created_at
   end
 
   # Shared inbox URLを取得（ActivityPub federation用）

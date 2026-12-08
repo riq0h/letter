@@ -28,20 +28,8 @@ RSpec.describe 'Endpoints added for Mastodon clients', type: :request do
     end
   end
 
-  describe '/api/v1/notifications/policy and /api/v2/notifications/policy' do
-    it 'accepts an update and answers with the current settings' do
-      patch '/api/v1/notifications/policy', params: { filter_not_following: true }, headers: auth
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to include('filter_not_following' => false)
-
-      put '/api/v2/notifications/policy', params: { for_not_following: 'drop' }, headers: auth
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to include('for_not_following' => 'accept')
-    end
-  end
-
   describe '/api/v1/notifications/requests' do
-    it 'has no requests' do
+    it 'has no requests while nothing is filtered' do
       get '/api/v1/notifications/requests', headers: auth
       expect(response.parsed_body).to eq([])
 

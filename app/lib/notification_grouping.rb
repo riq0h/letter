@@ -5,7 +5,8 @@
 # - グループは、その最初の通知から GROUP_SPAN_HOURS 時間以内の通知までで、過ぎたら次の通知から新しいグループにする
 # - キーは「種類-投稿のID-最初の通知の時」(follow は投稿のIDなし)。時は UNIX時間を1時間で割った数
 # Mastodonは通知を作るときにキーを保存するが、letterは読むときに、同じ投稿(follow は同じ種類)の通知を
-# 古い順にたどって決める。キーには最初の時が入るので、キーから同じグループの通知を引ける(scope_for)
+# 古い順にたどって決める。キーには最初の時が入るので、キーから同じグループの通知を引ける(scope_for)。
+# 方針で絞り込まれた通知(filtered)は、Mastodonと同じくグループに入れない
 class NotificationGrouping
   GROUPABLE_TYPES = %w[favourite reblog follow].freeze
   # 1つのグループにまとめる時間。Mastodonは12時間。その2倍
@@ -39,9 +40,10 @@ class NotificationGrouping
       notifications.where(id: Regexp.last_match(1))
     when STATUS_KEY
       type, status_id, start = Regexp.last_match.captures
-      notifications.where(notification_type: type, activity_type: 'ActivityPubObject', activity_id: status_id, created_at: span(start))
+      notifications.unfiltered.where(notification_type: type, activity_type: 'ActivityPubObject', activity_id: status_id,
+                                     created_at: span(start))
     when FOLLOW_KEY
-      notifications.where(notification_type: 'follow', created_at: span(Regexp.last_match(1)))
+      notifications.unfiltered.where(notification_type: 'follow', created_at: span(Regexp.last_match(1)))
     else
       notifications.none
     end
@@ -55,6 +57,7 @@ class NotificationGrouping
   private
 
   def groupable?(notification)
+    return false if notification.filtered?
     return false unless @groupable_types.include?(notification.notification_type)
 
     notification.notification_type == 'follow' || notification.activity_type == 'ActivityPubObject'
@@ -82,7 +85,7 @@ class NotificationGrouping
 
   # [まとまりの名前, 通知のID, 作った時] を古い順に
   def chain_rows(groupable, newest_id)
-    scope = @account.notifications.where(id: ..newest_id)
+    scope = @account.notifications.unfiltered.where(id: ..newest_id)
     status_types = groupable.map(&:notification_type).uniq - ['follow']
     rows = []
     if status_types.any?

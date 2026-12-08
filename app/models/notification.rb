@@ -29,17 +29,22 @@ class Notification < ApplicationRecord
   end
 
   # 通知を消す。既読位置(マーカー)がその通知なら、それより前(古い方)の残る通知に移す
-  # (v1のdismissと同じ。Moshidonは既読位置の通知を一覧の中から探すので、無くなると未読の数を誤る)
+  # (v1のdismissと同じ。Moshidonは既読位置の通知を一覧の中から探すので、無くなると未読の数を誤る)。
+  # 移す先は一覧に出る通知に限る(絞り込まれた通知は一覧に出ないので、そこを指すと同じことになる)
+  # 絞り込まれた通知を消したときは、その送り主のリクエストの数も数え直す
   def self.remove_all!(scope)
-    rows = scope.pluck(:id, :account_id)
+    rows = scope.pluck(:id, :account_id, :from_account_id, :filtered)
     return if rows.empty?
 
     ids = rows.map(&:first)
-    Marker.for_timeline('notifications').where(actor_id: rows.map(&:last).uniq, last_read_id: ids.map(&:to_s)).find_each do |marker|
-      older = where(account_id: marker.actor_id, id: ...marker.last_read_id.to_i).where.not(id: ids).order(id: :desc).first
+    Marker.for_timeline('notifications').where(actor_id: rows.map(&:second).uniq, last_read_id: ids.map(&:to_s)).find_each do |marker|
+      older = unfiltered.where(account_id: marker.actor_id, id: ...marker.last_read_id.to_i)
+                        .where.not(id: ids).order(id: :desc).first
       older ? marker.update!(last_read_id: older.id.to_s) : marker.destroy!
     end
     where(id: ids).delete_all
+    rows.select(&:last).map { |(_, account_id, from_account_id)| [account_id, from_account_id] }.uniq
+        .each { |account_id, from_account_id| NotificationRequest.reconsider!(account_id, from_account_id) }
   end
 
   # 通知タイプの定義
@@ -53,6 +58,7 @@ class Notification < ApplicationRecord
     poll
     update
     quote
+    quoted_update
     admin.sign_up
     admin.report
   ].freeze
@@ -63,13 +69,17 @@ class Notification < ApplicationRecord
   validates :activity_id, presence: true
 
   # コールバック
+  # 絞り込まれた通知を消したら、その送り主のリクエストの数を数え直す
+  after_destroy -> { NotificationRequest.reconsider!(account_id, from_account_id) }, if: :filtered?
   # 定義した順に実行される。プッシュ通知はアイコンを決めるために相手のサーバへの確認を待つことがあるので、
-  # ストリーミングへの配信を先にする
-  after_commit :publish_to_streaming, on: :create
-  after_commit :send_push_notification, on: :create
+  # ストリーミングへの配信を先にする。
+  # 方針で絞り込まれた通知(filtered)は、どちらにも出さない(MastodonのNotifyServiceと同じ)
+  after_commit :publish_to_streaming, on: :create, unless: :filtered?
+  after_commit :send_push_notification, on: :create, unless: :filtered?
 
   # スコープ
   scope :unread, -> { where(read: false) }
+  scope :unfiltered, -> { where(filtered: false) }
   scope :recent, -> { order(id: :desc) }
   scope :for_account, ->(account) { where(account: account) }
   scope :of_type, ->(type) { where(notification_type: type) }
@@ -159,15 +169,31 @@ class Notification < ApplicationRecord
     safe_create!(attrs)
   end
 
-  # 重複時にRecordNotUniqueを安全に処理する共通メソッド
+  # 引用した投稿が編集されたことの通知(Mastodonの quoted_update)。通知が指すのは引用した側(受信者)の投稿で、
+  # 送り主は引用された投稿を編集した人。同じ投稿の前の編集の通知は、新しい通知に置き換える
+  def self.create_quoted_update_notification(quote_post)
+    attrs = { account: quote_post.actor, from_account: quote_post.quoted_object.actor, activity_type: 'ActivityPubObject',
+              activity_id: quote_post[:object_id].to_s, notification_type: 'quoted_update' }
+    where(attrs).destroy_all
+    safe_create!(attrs)
+  end
+
+  # 重複時にRecordNotUniqueを安全に処理する共通メソッド。
+  # 受信者の方針(NotificationPolicy)に当たる通知は、絞り込んで(filtered)作るか、作らない
   def self.safe_create!(attrs)
     # 受信者がローカルユーザでない通知は作成しない（全作成パス共通の防衛線）。
     # 通知APIはローカルユーザしか認証できないため、リモート宛は読まれることがない
     return nil unless attrs[:account]&.local?
     return nil if dropped?(attrs[:account], attrs[:from_account])
     return nil if conversation_muted?(attrs)
+    return nil if blocked_mention?(attrs)
 
-    create!(attrs)
+    verdict = policy_verdict(attrs)
+    return nil if verdict == :drop
+
+    notification = create!(attrs.merge(filtered: verdict == :filter))
+    NotificationRequest.record!(notification)
+    notification
   rescue ActiveRecord::RecordNotUnique
     Rails.logger.debug { "Duplicate notification skipped: #{attrs[:notification_type]}" }
     nil
@@ -191,7 +217,38 @@ class Notification < ApplicationRecord
     return false unless attrs[:activity_type] == 'ActivityPubObject'
     return false unless attrs[:account].conversation_mutes.exists?
 
-    attrs[:account].muting_conversation?(ActivityPubObject.find_by(id: attrs[:activity_id]))
+    attrs[:account].muting_conversation?(status_of(attrs))
+  end
+
+  # メンションの通知で、その投稿がメンションしている相手か返信先の作者に、受信者がブロックした相手か、通知も
+  # ミュートした相手がいるか(Mastodonの NotifyService の blocked_mention?、FeedManager#filter_from_mentions? と同じ)。
+  # 投稿の作者は dropped? が見る
+  def self.blocked_mention?(attrs)
+    return false unless attrs[:notification_type] == 'mention'
+
+    status = status_of(attrs)
+    return false unless status
+
+    recipient = attrs[:account]
+    involved = (status.mentions.pluck(:actor_id) << status.reply_parent&.actor_id).compact.uniq - [recipient.id]
+    return false if involved.empty?
+
+    recipient.blocks.exists?(target_actor_id: involved) ||
+      recipient.active_mutes.exists?(target_actor_id: involved, notifications: true)
+  end
+
+  def self.policy_verdict(attrs)
+    type = attrs[:notification_type]
+    return :accept unless NotificationScreening::FILTERABLE_TYPES.include?(type)
+
+    # 投稿を見るのは、非公開のメンションの方針だけ
+    NotificationScreening.new(recipient: attrs[:account], sender: attrs[:from_account], type: type,
+                              status: (status_of(attrs) if type == 'mention')).verdict
+  end
+
+  # 通知が指す投稿(投稿についての通知のとき)
+  def self.status_of(attrs)
+    ActivityPubObject.find_by(id: attrs[:activity_id]) if attrs[:activity_type] == 'ActivityPubObject'
   end
 
   private
@@ -204,7 +261,7 @@ class Notification < ApplicationRecord
     case notification_type
     when 'follow', 'follow_request'
       send_follow_notification
-    when 'mention', 'status', 'update', 'poll'
+    when 'mention', 'status', 'update', 'poll', 'quoted_update'
       send_status_notification
     when 'favourite', 'reblog', 'quote'
       send_interaction_notification
@@ -234,6 +291,8 @@ class Notification < ApplicationRecord
       WebPushDelivery.deliver_status_notification(status, account, id)
     when 'update'
       WebPushDelivery.deliver_update_notification(status, account, id)
+    when 'quoted_update'
+      WebPushDelivery.deliver_quoted_update_notification(status, from_account, account, id)
     end
   end
 

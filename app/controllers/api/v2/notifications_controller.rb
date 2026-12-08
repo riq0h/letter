@@ -106,7 +106,7 @@ module Api
       # 既読位置より新しい通知を、一覧と同じグループの数で数える(Mastodonの v2 と同じ。同じ投稿への
       # お気に入りがまとまっていれば1つ)。読む通知は UNREAD_SCAN_LIMIT 件まで
       def unread_count
-        notifications = unread_notifications.select(:id, :notification_type, :activity_type, :activity_id, :created_at)
+        notifications = unread_notifications.select(:id, :notification_type, :activity_type, :activity_id, :created_at, :filtered)
                                             .order(id: :desc).limit(UNREAD_SCAN_LIMIT).to_a
         group_keys = NotificationGrouping.new(current_user, grouped_types: params[:grouped_types]).keys_for(notifications)
         render json: { count: [group_keys.values.uniq.size, unread_count_limit].min }
@@ -184,7 +184,8 @@ module Api
           limit: limit,
           types: Array(params[:types]).map(&:to_s).presence,
           exclude_types: Array(params[:exclude_types] || params[:excludeTypes]).map(&:to_s).presence,
-          grouped_types: Array(params[:grouped_types]).map(&:to_s).presence
+          grouped_types: Array(params[:grouped_types]).map(&:to_s).presence,
+          include_filtered: (true if include_filtered?)
         }.compact
       end
 
@@ -194,7 +195,7 @@ module Api
         base = current_user.notifications.includes(from_account: { avatar_attachment: :blob, header_attachment: :blob })
         base = base.where(notification_type: params[:types]) if params[:types].present?
         base = base.where.not(notification_type: exclude_types) if exclude_types.present?
-        base
+        without_filtered_notifications(base)
       end
 
       def build_notification_groups(notifications, activity_pub_objects)
