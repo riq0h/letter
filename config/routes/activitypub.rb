@@ -35,6 +35,7 @@ Rails.application.routes.draw do
   get '/users/:username/posts/:id', to: 'objects#show'
   get '/users/:username/posts/:id/likes', to: 'objects#likes'
   get '/users/:username/posts/:id/shares', to: 'objects#shares'
+  get '/users/:username/posts/:id/replies', to: 'objects#replies'
   # ap_id が https://<ドメイン>/<数字> の形の投稿
   get '/:id', to: 'objects#show_by_root_id', constraints: { id: /\d{10,}/ }
   get '/activities/:id', to: 'activities#show'

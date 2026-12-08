@@ -4,7 +4,7 @@ class ObjectsController < ApplicationController
   include ActivityPubRequestHandling
 
   skip_before_action :verify_authenticity_token
-  before_action :set_object, only: %i[show likes shares]
+  before_action :set_object, only: %i[show likes shares replies]
   before_action :ensure_activitypub_request, only: [:show]
 
   # GET /users/:username/posts/:id
@@ -42,7 +42,28 @@ class ObjectsController < ApplicationController
     render_count_collection("#{@object.ap_id}/shares", @object.reblogs_count)
   end
 
+  # GET /users/:username/posts/:id/replies
+  # 投稿が名乗るrepliesコレクション(MastodonのActivityPub::RepliesControllerと同じ形)。
+  # page を付けて求められたらページを、付けずに求められたら最初のページを first に入れたコレクションを返す。
+  # only_other_accounts が無ければ作者自身の返信、あればほかの人の返信を、min_id より新しいものから載せる。
+  # 他サーバが投稿を開くたびに取りに来るので、応答は公開のキャッシュに置けるものにする(Mastodonと同じ max-age=0, public)
+  def replies
+    collection = RepliesCollectionSerializer.new(@object)
+    page = collection.page(only_other_accounts: boolean_param(:only_other_accounts),
+                           min_id: (params[:min_id].presence if params[:min_id].is_a?(String)))
+    body = boolean_param(:page) ? page : { 'id' => collection.id, 'type' => 'Collection', 'first' => page }
+
+    expires_in 0, public: true
+    render json: { '@context' => Rails.application.config.activitypub.context_url }.merge(body),
+           content_type: 'application/activity+json; charset=utf-8'
+  end
+
   private
+
+  # 真偽のパラメータ(true・1 などは true、false・0 などは false)。付いていなければ nil
+  def boolean_param(key)
+    ActiveModel::Type::Boolean.new.cast(params[key]) if params[key].is_a?(String)
+  end
 
   def render_count_collection(id, count)
     render json: {
@@ -67,9 +88,10 @@ class ObjectsController < ApplicationController
               end
 
     # 非公開投稿(フォロワー限定・DM)は存在を明かさず404
-    return if actor && @object&.publicly_accessible?
+    return render json: { error: 'Object not found' }, status: :not_found unless actor && @object&.publicly_accessible?
 
-    render json: { error: 'Object not found' }, status: :not_found
+    # 作者は上で読んであるので、投稿の側から読み直さない
+    @object.actor = actor
   end
 
   def ensure_activitypub_request

@@ -163,11 +163,13 @@ class ActivityPubObjectSerializer
     }
   end
 
+  # このサーバの投稿は、他サーバがたどれるコレクション(idと、作者自身の返信を載せた最初のページ)にする。
+  # 他サーバの投稿は、件数だけを出す
   def replies_collection_data
-    {
-      'type' => 'Collection',
-      'totalItems' => object.replies_count || 0
-    }
+    count = { 'totalItems' => object.replies_count || 0 }
+    return { 'type' => 'Collection' }.merge(count) unless object.local?
+
+    RepliesCollectionSerializer.new(object).embedded.merge(count)
   end
 
   def conversation_uri
