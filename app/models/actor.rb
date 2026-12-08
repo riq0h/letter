@@ -235,14 +235,14 @@ class Actor < ApplicationRecord
     shared_inbox_url.presence || inbox_url
   end
 
-  # プロフィールのページのURL。このサーバのアカウントはAPI形式(/users/名前)。他サーバのアカウントは、
-  # 文書の url がアカウントと同じホストのときだけそれを返す(MastodonのActivityPub::ProcessAccountService#url と同じ。
-  # 別のホストを指すものは信用しない)
+  # プロフィールのページのURL(APIのAccountと、アクターの文書の url)。このサーバのアカウントは /@名前 で、id(/users/名前)とは
+  # 別(MastodonのActivityPub::TagManager#url_for と同じ)。他サーバのアカウントは、文書の url がアカウントと同じホストの
+  # ときだけそれを返す(MastodonのActivityPub::ProcessAccountService#url と同じ。別のホストを指すものは信用しない)
   def public_url
     return remote_profile_url unless local?
 
     base_url = Rails.application.config.activitypub.base_url
-    "#{base_url}/users/#{username}"
+    "#{base_url}/@#{username}"
   end
 
   # 補足情報のリンクの持ち主の確認で、リンク先のページが rel="me" で指すべきURL。他サーバのアカウントは文書の url、

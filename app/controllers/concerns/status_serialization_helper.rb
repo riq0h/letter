@@ -48,10 +48,17 @@ module StatusSerializationHelper
       id: status.id.to_s,
       created_at: (status.published_at || status.created_at || Time.current).iso8601,
       uri: status.ap_id.to_s,
-      url: status.ap_id.to_s,
+      url: fallback_status_url(status),
       visibility: status.visibility.presence || 'public',
       account: serialized_account(status.actor)
     )
+  end
+
+  # 最小の形の url も、ほかの投稿と同じ形(このサーバの投稿は /@名前/<id>)にする。作れなければ id を使う
+  def fallback_status_url(status)
+    status.public_url.presence || status.ap_id.to_s
+  rescue StandardError
+    status.ap_id.to_s
   end
 
   def base_status_data(status)

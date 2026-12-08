@@ -45,14 +45,12 @@ module MentionTagSerializer
     nil
   end
 
+  # このサーバのアカウントは、Account の url と同じプロフィールのページ(MastodonのMentionSerializer#url と同じ)。
+  # 他サーバのアカウントは ap_id
   def mention_url(actor)
     return '' unless actor
 
-    if actor.local?
-      "#{Rails.application.config.activitypub.base_url}/users/#{actor.username}"
-    else
-      actor.ap_id.to_s
-    end
+    actor.local? ? actor.public_url : actor.ap_id.to_s
   rescue StandardError => e
     Rails.logger.warn "Failed to build mention URL for actor #{actor&.id}: #{e.message}"
     '' # エラー時は空文字列を返す

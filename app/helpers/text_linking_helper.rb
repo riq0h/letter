@@ -320,7 +320,8 @@ module TextLinkingHelper
     local_domain = Rails.application.config.activitypub.domain
 
     if domain.casecmp?(local_domain)
-      # ローカルユーザの場合（クライアント互換のためAPI形式URLを使用）
+      # このサーバのアカウントも、他サーバのアカウントと同じく id(ap_id。/users/名前)にする。保存した本文のリンクを
+      # ap_id で引き直して、メンションした相手を知るため(ActivityPubContentProcessor#linked_mention_actors など)
       "#{Rails.application.config.activitypub.base_url}/users/#{ERB::Util.url_encode(safe_username)}"
     else
       # リモートユーザの場合、Actorレコードから正しいURLを取得を試行
@@ -332,7 +333,7 @@ module TextLinkingHelper
 
         actor_url
       else
-        # Actorレコードがない場合は一般的なパターンを使用（クライアント互換のためAPI形式）
+        # Actorレコードがない場合は、多くのサーバの id の形(/users/名前)にする
         "https://#{ERB::Util.url_encode(safe_domain)}/users/#{ERB::Util.url_encode(safe_username)}"
       end
     end

@@ -23,6 +23,17 @@ RSpec.describe 'Account lookup by acct', type: :request do
     expect(response.parsed_body['id']).to eq(bob.id.to_s)
   end
 
+  it 'finds a local account by its profile page URL and by its id' do
+    base_url = Rails.application.config.activitypub.base_url
+
+    ["#{base_url}/@alice", "#{base_url}/users/alice"].each do |url|
+      get '/api/v1/accounts/lookup', params: { acct: url }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['id']).to eq(alice.id.to_s)
+    end
+  end
+
   it 'answers not found for a URL it cannot parse' do
     get '/api/v1/accounts/lookup', params: { acct: 'https://bad host.example/users/alice' }
 

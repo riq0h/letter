@@ -102,15 +102,26 @@ class SearchInteractor
     collection
   end
 
-  # 投稿は、検索した人が見られるものだけを返す(MastodonのResolveURLService#check_local_statusと同じ)
+  # アカウントは id(/users/名前)かプロフィールのページ(/@名前)で、投稿は id(ap_id)か投稿のページ(/@名前/<id>)で探す。
+  # 投稿は、検索した人が見られるものだけを返す(MastodonのResolveURLService#check_local_statusと同じ)。
+  # 経路は問い合わせの文字列と # の後ろを除いて見る(Mastodonのrecognize_pathと同じ)
   def local_url_resource
-    path = search_query.delete_prefix(Rails.application.config.activitypub.base_url)
+    path = search_query.delete_prefix(Rails.application.config.activitypub.base_url).split(/[?#]/, 2).first.to_s
     if (match = path.match(/\A\/(?:users\/|@)([^\/?#]+)\/?\z/))
       Actor.find_handle(match[1])
     else
-      status = ActivityPubObject.find_by(ap_id: search_query, local: true)
+      status = local_status_by_page_path(path) || ActivityPubObject.find_by(ap_id: search_query, local: true)
       status if status&.visible_to?(current_user)
     end
+  end
+
+  # 投稿のページ(/@名前/<id>)は、名前がその投稿の作者のときだけ引く(投稿のページを開くときと同じ)
+  def local_status_by_page_path(path)
+    match = path.match(/\A\/@([^\/?#]+)\/(\d+)\/?\z/)
+    return unless match
+
+    author = Actor.find_handle(match[1])
+    ActivityPubObject.find_by(id: match[2], actor: author, local: true) if author
   end
 
   def search_accounts

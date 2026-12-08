@@ -48,8 +48,8 @@ RSpec.describe 'Profile link verification', type: :request do
   end
 
   describe "the owner's fields" do
-    it 'marks only the link whose page points back to the profile with rel="me"' do
-      pages['https://blog.example/'] = page_linking_to(user.public_url)
+    it 'marks only the link whose page points back to the profile page (/@username) with rel="me"' do
+      pages['https://blog.example/'] = page_linking_to("#{Rails.application.config.activitypub.base_url}/@#{user.username}")
       pages['https://shop.example/'] = page_linking_to('https://elsewhere.example/@someone')
 
       save_fields([{ name: 'Blog', value: 'https://blog.example/' }, { name: 'Shop', value: 'https://shop.example/' },

@@ -344,7 +344,7 @@ module Api
         RemoteActorCountsFetcher.new.sync_later_if_stale(account) if current_user
       end
 
-      # acct(username か username@domain)か、このサーバのアカウントのURL(/users/username)から探す。
+      # acct(username か username@domain)か、このサーバのアカウントのURL(id の /users/username か、url の /@username)から探す。
       # Mastodon(ResolveAccountService)と同じく、先頭の @ は付いていてもよく、ユーザ名・ドメインの大文字小文字は
       # 区別しない。このサーバのドメインが付いたacctは、このサーバのアカウント。
       # ハンドルを失ったアカウントは「<id>@handle.invalid」で引ける
@@ -364,7 +364,7 @@ module Api
         uri = URI.parse(url)
         return nil unless uri.host&.casecmp?(Rails.application.config.activitypub.domain)
 
-        username = uri.path[/\A\/users\/([^\/]+)\z/, 1]
+        username = uri.path[/\A\/(?:users\/|@)([^\/]+)\z/, 1]
         Actor.find_by(username: username, local: true) if username
       rescue URI::InvalidURIError
         nil

@@ -80,7 +80,8 @@ class ActorSerializer
       'preferredUsername' => actor.username,
       'name' => convert_emoji_html_to_shortcode(actor.display_name),
       'summary' => convert_emoji_html_to_shortcode(auto_link_urls(actor.note || '')),
-      'url' => actor_url,
+      # 人が開くプロフィールのページ。id とは別(Mastodonと同じ)
+      'url' => actor.public_url,
       'discoverable' => actor.discoverable,
       # 公開の投稿を他サーバの全文検索に載せてよいか。見つけやすさ(discoverable)とは別の設定(Mastodonと同じ)
       'indexable' => actor.indexable || false,

@@ -43,4 +43,36 @@ RSpec.describe 'Searching a local status by its URL', type: :request do
 
     expect(search_as(other, status.ap_id)).to eq([status.id.to_s])
   end
+
+  describe 'by the status page URL (/@username/<id>)' do
+    let(:base_url) { Rails.application.config.activitypub.base_url }
+
+    it 'finds a public post for anyone, with a trailing slash, a query string or a fragment too' do
+      status = create(:activity_pub_object, :note, actor: owner)
+
+      expect(search_as(other, "#{base_url}/@owner/#{status.id}")).to eq([status.id.to_s])
+      expect(search_as(other, "#{base_url}/@owner/#{status.id}/")).to eq([status.id.to_s])
+      expect(search_as(other, "#{base_url}/@owner/#{status.id}?ref=share")).to eq([status.id.to_s])
+      expect(search_as(other, "#{base_url}/@owner/#{status.id}#reply")).to eq([status.id.to_s])
+    end
+
+    it 'shows a followers-only post to the author and a follower, and not to others' do
+      status = create(:activity_pub_object, :note, :private, actor: owner)
+      url = "#{base_url}/@owner/#{status.id}"
+
+      expect(search_as(owner, url)).to eq([status.id.to_s])
+      expect(search_as(other, url)).to be_empty
+
+      create(:follow, :accepted, actor: other, target_actor: owner)
+      expect(search_as(other, url)).to eq([status.id.to_s])
+    end
+
+    it 'does not find the post under the name of another account, nor an id with no post' do
+      status = create(:activity_pub_object, :note, actor: owner)
+      other
+
+      expect(search_as(owner, "#{base_url}/@other/#{status.id}")).to be_empty
+      expect(search_as(owner, "#{base_url}/@owner/999999999999999999")).to be_empty
+    end
+  end
 end

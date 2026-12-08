@@ -67,8 +67,8 @@ RSpec.describe ActivityPubObject, type: :model do
       let(:actor) { create(:actor, username: 'testuser') }
       let(:object) { create(:activity_pub_object, actor: actor, local: true) }
 
-      it 'returns API-style URL (client compatibility)' do
-        expected = "#{Rails.application.config.activitypub.base_url}/users/testuser/posts/#{object.id}"
+      it 'returns the status page (/@username/<id>)' do
+        expected = "#{Rails.application.config.activitypub.base_url}/@testuser/#{object.id}"
         expect(object.public_url).to eq(expected)
       end
     end

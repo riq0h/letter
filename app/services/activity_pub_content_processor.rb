@@ -77,9 +77,10 @@ class ActivityPubContentProcessor
 
     return nil unless object.actor&.username
 
-    # クライアント向けにはAPI形式のURLを返す（ブラウザアクセス時はコントローラでリダイレクト）
+    # このサーバの投稿は、投稿のページ(/@名前/<id>)。id(ap_id)とは別(MastodonのActivityPub::TagManager#url_for と同じ)。
+    # <id> はAPIの投稿のidと同じなので、クライアントはこのURLから投稿をAPIで開ける
     base_url = Rails.application.config.activitypub.base_url
-    "#{base_url}/users/#{object.actor.username}/posts/#{object.id}"
+    "#{base_url}/@#{object.actor.username}/#{object.id}"
   rescue StandardError => e
     Rails.logger.warn "Failed to generate public_url for object #{object.id}: #{e.message}"
     object.ap_id.presence || ''

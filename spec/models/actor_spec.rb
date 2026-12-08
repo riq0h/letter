@@ -76,9 +76,9 @@ RSpec.describe Actor, type: :model do
   end
 
   describe '#public_url' do
-    it 'returns API-style URL for local actor (client compatibility)' do
+    it 'returns the profile page (/@username) for a local actor' do
       actor = create(:actor, username: 'testuser', local: true)
-      expected = "#{Rails.application.config.activitypub.base_url}/users/testuser"
+      expected = "#{Rails.application.config.activitypub.base_url}/@testuser"
       expect(actor.public_url).to eq(expected)
     end
 
