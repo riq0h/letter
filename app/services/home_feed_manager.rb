@@ -99,6 +99,31 @@ class HomeFeedManager
       Rails.logger.warn "[HomeFeed] Failed to merge actor #{actor_id}: #{e.message}"
     end
 
+    # フォローをやめたタグで入った投稿を、ホームから外す(Mastodonの FeedManager#unmerge_tag_from_home と同じ)。
+    # 外すのは、そのタグが付き、自分でもフォロー中の人でもない人の投稿で、ほかのフォロー中のタグが付いていないもの。
+    # ブーストのエントリはタグで入ったものではないので残す。外した投稿を、ホームにまとめられて入らなかった
+    # フォロー中の人のブーストがあれば、それを入れ直す(restore_aggregated と同じ)。ホームは別のデータベースに
+    # あるので、ホームの投稿のidを読んでから投稿を絞る
+    def unmerge_tag(tag_id)
+      user = local_user
+      return unless user
+
+      entry_object_ids = HomeFeedEntry.where(reblog_id: nil).pluck(:object_id)
+      return if entry_object_ids.empty?
+
+      object_ids = ActivityPubObject.where(id: entry_object_ids)
+                                    .tagged_with(tag_id)
+                                    .tagged_with_none(user.followed_tags.pluck(:tag_id))
+                                    .where.not(actor_id: followed_actor_ids)
+                                    .pluck(:id)
+      return if object_ids.empty?
+
+      HomeFeedEntry.where(reblog_id: nil, object_id: object_ids.map(&:to_s)).delete_all
+      restore_reblogs_of(object_ids)
+    rescue StandardError => e
+      Rails.logger.warn "[HomeFeed] Failed to unmerge tag #{tag_id}: #{e.message}"
+    end
+
     def remove_by_actor(actor_id)
       HomeFeedEntry.where(actor_id: actor_id).delete_all
     rescue StandardError => e
@@ -154,6 +179,16 @@ class HomeFeedManager
       return add_reblog(later_reblog, publish: false) if later_reblog
 
       add_status(ActivityPubObject.find_by(id: object_id), publish: false)
+    end
+
+    # ホームから外した投稿について、フォロー中の人のブーストがあり、そのブーストがまだホームに無ければ、
+    # 最も古いものを入れる。入れ直すのは新しく届いたものではないので、ホームを見ている接続には配らない
+    def restore_reblogs_of(object_ids)
+      in_feed = HomeFeedEntry.where(object_id: object_ids.map(&:to_s)).where.not(reblog_id: nil).pluck(:object_id)
+      reblog_ids = Reblog.where(object_id: object_ids, actor_id: followed_actor_ids - hidden_reblog_actor_ids)
+                         .where.not(object_id: in_feed)
+                         .group(:object_id).minimum(:id).values
+      Reblog.where(id: reblog_ids).includes(:object).find_each { |reblog| add_reblog(reblog, publish: false) }
     end
 
     # ホームの新しい方から REBLOG_FALLOFF 件の中に、object_id の投稿のエントリがあるか。

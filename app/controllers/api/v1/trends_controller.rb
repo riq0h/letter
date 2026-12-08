@@ -3,8 +3,8 @@
 module Api
   module V1
     class TrendsController < Api::BaseController
-      # 直近7日に他サーバの投稿で使われたタグを、使ったアカウント数の多い順に返す
-      # (Mastodonのトレンドと同じ考え方)。集計は重いので結果を1時間使い回す
+      # 直近7日に他サーバの公開の投稿で使われたタグを、使ったアカウント数の多い順に返す
+      # (Mastodonのトレンドと同じ考え方。フォロワー限定・DM・未収載の投稿は数えない)。集計は重いので結果を1時間使い回す
       TRENDS_WINDOW = 7.days
       TRENDS_CACHE_TTL = 1.hour
       MAX_TRENDING_TAGS = 20
@@ -56,7 +56,7 @@ module Api
       # 投稿テーブルは大きいので、直近に付いたタグ(object_tags)から絞ってから他サーバの投稿かを見る
       def trending_tag_ids
         ObjectTag.joins(:object)
-                 .where(created_at: TRENDS_WINDOW.ago.., objects: { local: false })
+                 .where(created_at: TRENDS_WINDOW.ago.., objects: { local: false, visibility: 'public' })
                  .group(:tag_id)
                  .order(Arel.sql('COUNT(DISTINCT objects.actor_id) DESC, COUNT(*) DESC'))
                  .limit(MAX_TRENDING_TAGS)

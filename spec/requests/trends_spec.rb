@@ -15,8 +15,10 @@ RSpec.describe 'Trending tags', type: :request do
   end
   let(:auth) { { 'Authorization' => "Bearer #{access_token.token}" } }
 
-  def tag_post(tag, actor: create(:actor, :remote), at: Time.current)
-    travel_to(at) { create(:object_tag, tag: tag, object: create(:activity_pub_object, :remote, actor: actor)) }
+  def tag_post(tag, actor: create(:actor, :remote), at: Time.current, visibility: 'public')
+    travel_to(at) do
+      create(:object_tag, tag: tag, object: create(:activity_pub_object, :remote, actor: actor, visibility: visibility))
+    end
   end
 
   def trending_names
@@ -39,6 +41,17 @@ RSpec.describe 'Trending tags', type: :request do
     tag_post(create(:tag, name: 'new'))
 
     expect(trending_names).to eq(%w[new])
+  end
+
+  # Mastodonと同じく、公開の投稿だけで数える(未収載・フォロワー限定・DMのタグは話題に出さない)
+  it 'leaves out tags used only in posts that are not public' do
+    tag_post(create(:tag, name: 'open'))
+    %w[unlisted private direct].each do |visibility|
+      tag = create(:tag, name: "hidden#{visibility}")
+      3.times { tag_post(tag, visibility: visibility) }
+    end
+
+    expect(trending_names).to eq(%w[open])
   end
 
   it 'leaves out tags used only on this server' do

@@ -35,6 +35,8 @@ module Api
         return render json: unknown_tag unless tag
 
         current_user.followed_tags.where(tag: tag).destroy_all
+        # そのタグで入った投稿をホームから外す(Mastodonの TagUnmergeWorker と同じ)
+        HomeFeedManager.unmerge_tag(tag.id)
         render json: serialized_tag(tag, following: false)
       end
 

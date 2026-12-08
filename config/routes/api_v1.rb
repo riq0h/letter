@@ -76,9 +76,9 @@ Rails.application.routes.draw do
       get '/timelines/tag/:hashtag', to: 'timelines#tag'
       get '/timelines/list/:id', to: 'timelines#list'
 
-      # インスタンス
+      # インスタンス。知っているドメインの一覧(/instance/peers)は出さない。1人用のサーバでは、所有者が
+      # やりとりした相手のサーバの一覧になるため(Mastodonの peers_api_enabled を切ったときと同じく404)
       get '/instance', to: 'instance#show'
-      get '/instance/peers', to: 'instance#peers'
       get '/instance/activity', to: 'instance#activity'
       get '/instance/rules', to: 'instance#rules'
       get '/instance/extended_description', to: 'instance#extended_description'
@@ -134,6 +134,7 @@ Rails.application.routes.draw do
 
       # ドメインブロック
       get '/domain_blocks', to: 'domain_blocks#index'
+      get '/domain_blocks/preview', to: 'domain_blocks/previews#show'
       post '/domain_blocks', to: 'domain_blocks#create'
       delete '/domain_blocks', to: 'domain_blocks#destroy'
 

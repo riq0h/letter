@@ -34,7 +34,35 @@ class WellKnownController < ApplicationController
            content_type: 'application/json; charset=utf-8'
   end
 
+  # GET /.well-known/oauth-authorization-server
+  # OAuthの認可サーバの情報(RFC 8414。Mastodonの OAuthMetadataPresenter と同じ)。クライアントは
+  # code_challenge_methods_supported を見て、ログインにPKCEを使うかを決める。
+  # OpenID Connectの userinfo と、登録の画面を開く prompt は無いので載せない
+  def oauth_authorization_server
+    render json: build_oauth_metadata, content_type: 'application/json; charset=utf-8'
+  end
+
   private
+
+  def build_oauth_metadata
+    doorkeeper = Doorkeeper.configuration
+    grant_types = doorkeeper.grant_flows.dup
+    grant_types << 'refresh_token' if doorkeeper.refresh_token_enabled?
+
+    {
+      issuer: "#{base_url}/",
+      authorization_endpoint: "#{base_url}/oauth/authorize",
+      token_endpoint: "#{base_url}/oauth/token",
+      revocation_endpoint: "#{base_url}/oauth/revoke",
+      scopes_supported: doorkeeper.scopes.to_a,
+      response_types_supported: doorkeeper.authorization_response_types,
+      grant_types_supported: grant_types,
+      token_endpoint_auth_methods_supported: %w[client_secret_basic client_secret_post],
+      code_challenge_methods_supported: doorkeeper.pkce_code_challenge_methods_supported,
+      # RFC 7591の登録の口ではないので、Mastodonと同じく標準外の名前で知らせる
+      app_registration_endpoint: "#{base_url}/api/v1/apps"
+    }
+  end
 
   # acct:ユーザ名@ドメイン(acct: は省いてもよい)か、アカウントのURL。どちらも大文字小文字を区別しない
   # (MastodonのWebfingerResourceと同じ)

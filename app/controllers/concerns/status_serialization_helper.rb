@@ -297,8 +297,8 @@ module StatusSerializationHelper
       # カードはOGPから作るので、種類はいつも link(Mastodonの PreviewCard.type は link・photo・video・rich のどれかで、
       # OGPから作ったカードは link)。保存した preview_type は og:type の値(website・article など)なので使わない
       type: 'link',
-      author_name: '',
-      author_url: '',
+      author_name: link_preview.author_name || '',
+      author_url: link_preview.author_url || '',
       provider_name: link_preview.site_name || '',
       provider_url: '',
       html: '',

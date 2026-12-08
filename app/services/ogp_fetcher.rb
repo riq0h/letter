@@ -8,6 +8,12 @@ class OgpFetcher
   # HTMLは先頭のここまでを読んで解析する(Mastodonの truncated_body の1MBの2倍)
   MAX_BODY_SIZE = 2.megabytes
   TIMEOUT = 10
+  # 作者を読むJSON-LDの種類(MastodonのLinkDetailsExtractor::StructuredData::SUPPORTED_TYPESと同じ)
+  STRUCTURED_DATA_TYPES = %w[NewsArticle WebPage].freeze
+  # JSON-LDをCDATAのコメントで囲むページがあるので、その行を除いてから読む(Mastodonと同じ)
+  CDATA_JUNK_PATTERN = /^\s*(?:\/\*\s*<!\[CDATA\[\s*\*\/|\/\/\s*<!\[CDATA\[|\/\*\s*\]\]>\s*\*\/|\/\/\s*\]\]>)\s*$/
+  AUTHOR_NAME_LIMIT = 255
+  AUTHOR_URL_LIMIT = 2048
 
   def self.fetch(url)
     new.fetch(url)
@@ -37,8 +43,10 @@ class OgpFetcher
     false
   end
 
+  # 作者は、ページから消えたら取り直したときに消えるよう、無くても nil で渡す
   def parse_ogp(html, url)
     doc = Nokogiri::HTML(html)
+    author = structured_data_author(doc)
 
     {
       title: extract_title(doc),
@@ -47,7 +55,63 @@ class OgpFetcher
       url: url,
       site_name: extract_site_name(doc),
       preview_type: extract_type(doc)
-    }.compact
+    }.compact.merge(author_name: extract_author_name(doc, author), author_url: extract_author_url(author, url))
+  end
+
+  # 作者の名前。JSON-LDの author の name、無ければ og:author・og:author:username(Mastodonの
+  # LinkDetailsExtractor#author_name と同じ順)。名前が複数あれば「, 」でつなぐ
+  def extract_author_name(doc, author)
+    name = author['name']
+    name = name.grep(String).join(', ') if name.is_a?(Array)
+    name = CGI.unescapeHTML(name).strip.presence if name.is_a?(String)
+    name = nil unless name.is_a?(String)
+    name ||= meta_content(doc, 'meta[property="og:author"]', 'meta[name="og:author"]',
+                          'meta[property="og:author:username"]', 'meta[name="og:author:username"]')
+    name&.truncate(AUTHOR_NAME_LIMIT)
+  end
+
+  # 作者のページのURL(JSON-LDの author の url だけ。Mastodonと同じ)。相対のURLはページのURLを基準に解決し、
+  # http(s)でないものと長すぎるものは使わない
+  def extract_author_url(author, base_url)
+    url = Array(author['url']).find { |item| item.is_a?(String) && item.strip.present? }
+    return nil unless url
+
+    resolved = OutboundUrl.join(base_url, url.strip)
+    return nil unless %w[http https].include?(resolved.scheme) && resolved.host.present?
+
+    resolved.to_s.length > AUTHOR_URL_LIMIT ? nil : resolved.to_s
+  rescue Addressable::URI::InvalidURIError, TypeError
+    nil
+  end
+
+  # 最初の、対応する種類のJSON-LDの author(Mastodonと同じく、読めないものと種類の違うものは飛ばす)。
+  # author が配列なら最初の Hash(Mastodonの first_of_hash と同じ)、Hash が無ければ最初の文字列。
+  # 名前だけの文字列なら、それを名前にする
+  def structured_data_author(doc)
+    doc.css('script[type="application/ld+json"]').each do |script|
+      data = structured_data(script.content)
+      next unless data
+
+      author = data['author']
+      if author.is_a?(Array)
+        items = author.flatten
+        author = items.find { |item| item.is_a?(Hash) } || items.find { |item| item.is_a?(String) }
+      end
+      return { 'name' => author } if author.is_a?(String)
+
+      return author.is_a?(Hash) ? author : {}
+    end
+    {}
+  end
+
+  def structured_data(json_ld)
+    json_ld = json_ld.to_s.gsub(CDATA_JUNK_PATTERN, '')
+    return nil if json_ld.blank?
+
+    roots = JSON.parse(json_ld)
+    Array.wrap(roots).find { |obj| obj.is_a?(Hash) && STRUCTURED_DATA_TYPES.include?(obj['@type']) }
+  rescue JSON::ParserError, EncodingError
+    nil
   end
 
   # 候補を順に見て、空でない最初の値を使う(空のog:titleがあっても<title>へ進む)

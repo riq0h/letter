@@ -93,6 +93,12 @@ module Api
             max_characters_per_option: Poll::MAX_OPTION_CHARS,
             min_expiration: Poll::MIN_EXPIRATION.to_i,
             max_expiration: Poll::MAX_EXPIRATION.to_i
+          },
+          # 公開・タグのタイムラインは、トークンが無くても読める(Mastodon 4.5の既定と同じ)
+          timelines_access: {
+            live_feeds: { local: 'public', remote: 'public' },
+            hashtag_feeds: { local: 'public', remote: 'public' },
+            trending_link_feeds: { local: 'public', remote: 'public' }
           }
         }
       end

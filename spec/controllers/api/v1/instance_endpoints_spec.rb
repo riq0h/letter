@@ -3,38 +3,6 @@
 require 'rails_helper'
 
 RSpec.describe Api::V1::InstanceController, type: :controller do
-  describe 'GET #peers' do
-    it 'returns list of known domains' do
-      create(:actor, :remote, domain: 'mastodon.example')
-      create(:actor, :remote, domain: 'pleroma.example.com')
-
-      get :peers
-
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json).to include('mastodon.example')
-      expect(json).to include('pleroma.example.com')
-    end
-
-    it 'returns unique domains' do
-      create(:actor, :remote, domain: 'mastodon.example')
-      create(:actor, :remote, domain: 'mastodon.example')
-
-      get :peers
-
-      json = response.parsed_body
-      expect(json.count('mastodon.example')).to eq(1)
-    end
-
-    it 'does not include local domain' do
-      create(:actor, local: true)
-
-      get :peers
-
-      expect(response.parsed_body).to eq([])
-    end
-  end
-
   describe 'GET #activity' do
     it 'returns weekly activity stats' do
       get :activity

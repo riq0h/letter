@@ -15,6 +15,8 @@ Rails.application.routes.draw do
   get '/.well-known/webfinger', to: 'well_known#webfinger'
   get '/.well-known/host-meta', to: 'well_known#host_meta'
   get '/.well-known/nodeinfo', to: 'well_known#nodeinfo'
+  # OAuthの認可サーバの情報(RFC 8414)
+  get '/.well-known/oauth-authorization-server', to: 'well_known#oauth_authorization_server'
 
   # NodeInfo
   get '/nodeinfo/2.0', to: 'nodeinfo#show', defaults: { version: '2.0' }

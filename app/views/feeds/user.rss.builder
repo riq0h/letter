@@ -3,7 +3,8 @@
 xml.instruct! :xml, version: '1.0'
 xml.rss :version => '2.0', 'xmlns:content' => 'http://purl.org/rss/1.0/modules/content/' do
   xml.channel do
-    xml.title "#{@actor.username} | #{blog_title}"
+    # タグ別のフィード(user_tagged)では、題名にタグを添える
+    xml.title @tag ? "#{@actor.username} ##{@tag.displayed_name} | #{blog_title}" : "#{@actor.username} | #{blog_title}"
     xml.description @actor.note.present? ? html_to_plain_text(@actor.note) : "#{@actor.display_name.presence || @actor.username}の投稿フィード"
     xml.link profile_url(@actor.username)
     xml.language 'ja'

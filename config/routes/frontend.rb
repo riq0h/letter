@@ -8,6 +8,7 @@ Rails.application.routes.draw do
   # RSS/Atom feeds
   # 形式はAcceptヘッダーでなくURLの拡張子で決める(ブラウザで開いてもフィードを返す)
   get '/@:username.rss', to: 'feeds#user', format: false, defaults: { format: 'rss' }
+  get '/@:username/tagged/:tag.rss', to: 'feeds#user_tagged', format: false, defaults: { format: 'rss' }
   get '/local.atom', to: 'feeds#local', format: false, defaults: { format: 'atom' }
 
   # ユーザプロフィール

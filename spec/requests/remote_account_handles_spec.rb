@@ -357,9 +357,6 @@ RSpec.describe 'Handles of remote accounts', type: :request do
       receive_update(nori, document(nori.ap_id, 'mika'), others: [document(mika_uri, 'mika')])
       expect(mika.reload).to be_invalid_handle
 
-      get '/api/v1/instance/peers'
-      expect(response.parsed_body).to eq(['far.example'])
-
       get '/api/v1/instance'
       expect(response.parsed_body.dig('stats', 'domain_count')).to eq(1)
 
