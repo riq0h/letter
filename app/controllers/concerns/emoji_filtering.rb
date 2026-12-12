@@ -5,17 +5,21 @@ module EmojiFiltering
 
   private
 
+  # 一覧は新しいものから並べ、同じ時刻の絵文字は id で順を決める(ページの間で順番がぶれない)。
+  # 他サーバの絵文字は id の順だけで並べる。表を id の逆順に読めば全部を読んでから並べ替えることがなく、
+  # 絞り込みが無ければ1ページ分で読み終わる(id は記録した順の連番なので、見える順番は作った順と同じ)。
+  # このサーバの絵文字は作った時刻の順にする。id の順だけにすると、統計(sqlite_stat1)が無いときに
+  # プランナがこのサーバの絵文字だけの部分索引を使わず、表を id の逆順に最後まで読むため。
+  # 画像の添付と blob は、行ごとに読まずにまとめて読む
   def base_emoji_scope_for_tab(tab)
-    scope = CustomEmoji.includes(:image_attachment)
+    scope = CustomEmoji.includes(image_attachment: :blob)
 
-    scope = case tab
-            when 'remote'
-              scope.remote
-            else
-              scope.local # デフォルトはローカル（'local'タブまたは他の値）
-            end
-
-    scope.order(created_at: :desc)
+    case tab
+    when 'remote'
+      scope.remote.order(id: :desc)
+    else
+      scope.local.order(created_at: :desc, id: :desc) # デフォルトはローカル（'local'タブまたは他の値）
+    end
   end
 
   def apply_emoji_filters(scope)
