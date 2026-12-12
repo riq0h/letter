@@ -84,7 +84,7 @@ module Api
             user_count: Actor.where(local: true).count,
             # 自分のサーバの投稿数(Mastodonと同じ)
             status_count: ActivityPubObject.local_status_count,
-            domain_count: known_domain_count
+            domain_count: Actor.known_domain_count
           },
           languages: %w[ja en],
           registrations: false,
@@ -129,17 +129,6 @@ module Api
           contact_account: contact_account,
           rules: []
         }
-      end
-
-      # 知っている他サーバのドメインの数。ブロックしたドメインは数えない(Mastodonの Instance.searchable と同じく、
-      # ブロックしたドメインを外に知らせない)。ブロックが及ぶアカウントは covered_by_domain_block と同じく、
-      # ハンドルのドメインかサーバのホストがブロックしたドメインのもの
-      def known_domain_count
-        Actor.where(local: false)
-             .where.not(domain: Actor::INVALID_HANDLE_DOMAIN)
-             .where('LOWER(actors.domain) NOT IN (SELECT domain_blocks.domain FROM domain_blocks)')
-             .where('actors.server_host IS NULL OR actors.server_host NOT IN (SELECT domain_blocks.domain FROM domain_blocks)')
-             .distinct.count(:domain)
       end
 
       def contact_account

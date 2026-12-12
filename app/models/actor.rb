@@ -429,6 +429,14 @@ class Actor < ApplicationRecord
     (shared + others).uniq
   end
 
+  # 知っている他サーバのドメインの数(/api/v1/instance と管理の API の stats.domain_count)。
+  # 索引 idx_actors_local_domain(local, domain)だけで数える。索引に無い列(server_host など)を条件に足すと、
+  # 他サーバのアカウントの1行ずつ表を読む形になり、大きな表では数十秒かかる(その間、同じプロセスのほかの要求も止まる)。
+  # Mastodon の Instance.count と同じく、ブロックしたドメインも数える。ハンドルを失ったアカウントのドメインは数えない
+  def self.known_domain_count
+    remote.where.not(domain: INVALID_HANDLE_DOMAIN).distinct.count(:domain)
+  end
+
   # 本文に書かれた @username / @username@domain の表記からアカウントを探す。大文字小文字は区別しない
   # (MastodonのAccount.find_remoteと同じ)。このサーバのドメインが付いた表記は、このサーバのアカウントを指す。
   # 表記どおりのものを先に探し、無ければ大文字小文字を無視して探す。

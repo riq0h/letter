@@ -19,25 +19,36 @@ RSpec.describe 'Instance information', type: :request do
     expect(response.body).not_to include('friend.example')
   end
 
-  it 'does not count the domains the owner blocked' do
+  # Mastodon の Instance.count と同じく、ブロックしたドメインも数える(一覧の peers は出さない)
+  it 'counts the domains the owner blocked, as Mastodon does' do
     remote_account('friend.example')
-    remote_account('Spam.example')
+    remote_account('spam.example')
     create(:domain_block, actor: owner, domain: 'spam.example')
-
-    get '/api/v1/instance'
-
-    expect(response.parsed_body.dig('stats', 'domain_count')).to eq(1)
-  end
-
-  it 'does not count the handle domain of an account whose server the owner blocked' do
-    remote_account('friend.example')
     create(:actor, :remote, domain: 'hana.example', server_host: 'social.hana.example',
                             ap_id: 'https://social.hana.example/users/hana')
     create(:domain_block, actor: owner, domain: 'social.hana.example')
 
     get '/api/v1/instance'
 
-    expect(response.parsed_body.dig('stats', 'domain_count')).to eq(1)
+    expect(response.parsed_body.dig('stats', 'domain_count')).to eq(3)
+  end
+
+  # 他サーバのアカウントが多いと、表の行を1つずつ読む数え方では数十秒かかり、その間ほかの要求も止まる。
+  # ほかの表を引く条件を足しても落ちる。わざと足すとき(ブロックしたドメインを UNION で数えるなど)はこの期待も見直す
+  it 'counts the domains from the index alone, without reading the rows of the accounts' do
+    remote_account('friend.example')
+    statements = []
+    record = lambda do |*, payload|
+      statements << [payload[:sql], payload[:binds]] if payload[:sql].include?('COUNT(DISTINCT "actors"."domain")')
+    end
+
+    ActiveSupport::Notifications.subscribed(record, 'sql.active_record') { get '/api/v1/instance' }
+
+    expect(statements.size).to eq(1)
+    sql, binds = statements.first
+    plan = ActiveRecord::Base.connection.select_all("EXPLAIN QUERY PLAN #{sql}", 'EXPLAIN', binds).pluck('detail')
+    expect(plan.grep(/actors/)).to contain_exactly(/\ASEARCH actors USING COVERING INDEX \S+ \(local=\?\)\z/)
+    expect(plan.grep(/\A(?:SEARCH|SCAN)\b/)).to eq(plan.grep(/actors/))
   end
 
   it 'tells that the public and hashtag timelines can be read without a token, as they can' do
