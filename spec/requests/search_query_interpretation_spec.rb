@@ -116,8 +116,8 @@ RSpec.describe 'Search query interpretation', type: :request do
   describe 'a URL' do
     it 'resolves a profile URL to the account when resolve is set' do
       id = 'https://remote.example/users/alice'
-      allow(ActivityPubHttpClient).to receive(:fetch_verified).with('https://remote.example/@alice', follow_alternate: true)
-                                                              .and_return(actor_document(id))
+      allow(ActivityPubHttpClient).to receive(:fetch_verified)
+        .with('https://remote.example/@alice', signing_actor: user, follow_alternate: true).and_return(actor_document(id))
 
       body = search(q: 'https://remote.example/@alice', resolve: 'true')
 
@@ -139,8 +139,9 @@ RSpec.describe 'Search query interpretation', type: :request do
       author = remote('alice', 'remote.example')
       note = create(:activity_pub_object, :note, actor: author, local: false, visibility: 'public',
                                                  ap_id: 'https://remote.example/notes/1')
-      allow(ActivityPubHttpClient).to receive(:fetch_verified).with('https://remote.example/@alice/1', follow_alternate: true)
-                                                              .and_return('id' => note.ap_id, 'type' => 'Note', 'attributedTo' => author.ap_id)
+      allow(ActivityPubHttpClient).to receive(:fetch_verified)
+        .with('https://remote.example/@alice/1', signing_actor: user, follow_alternate: true)
+        .and_return('id' => note.ap_id, 'type' => 'Note', 'attributedTo' => author.ap_id)
 
       body = search(q: 'https://remote.example/@alice/1', resolve: 'true')
 
@@ -148,30 +149,85 @@ RSpec.describe 'Search query interpretation', type: :request do
       expect(body['accounts']).to be_empty
     end
 
-    # 内容交渉をせず、ページの <link rel="alternate"> だけでActivityPubの文書を示すサイト
-    it 'returns the status that a web page points to as its ActivityPub document' do
-      author = remote('alice', 'remote.example')
-      note_id = 'https://remote.example/ap/notes/7'
-      page = OutboundHttp::Response.new(
-        code: 200, headers: { 'Content-Type' => 'text/html; charset=utf-8' },
-        body: %(<html><head><link rel="alternate" type="application/activity+json" href="#{note_id}"></head><body>hello</body></html>)
-      )
-      note = OutboundHttp::Response.new(
-        code: 200, headers: { 'Content-Type' => 'application/activity+json' },
-        body: { 'id' => note_id, 'type' => 'Note', 'attributedTo' => author.ap_id, 'content' => '<p>hello from the blog</p>',
-                'published' => 1.hour.ago.iso8601, 'to' => ['https://www.w3.org/ns/activitystreams#Public'] }.to_json
-      )
-      allow(ActivityPubHttpClient).to receive(:fetch_verified).and_call_original
-      allow_any_instance_of(ActivityPubHttpClient).to receive(:validate_url_for_ssrf!).and_return(true)
-      allow(OutboundHttp).to receive(:get) do |url, **|
-        { 'https://remote.example/blog/hello' => page, note_id => note }.fetch(url) { OutboundHttp::Response.new(code: 404) }
+    # 他サーバへの要求は、このサーバのアカウントで署名して送る(MastodonのFetchResourceServiceと同じ)
+    context 'when the URL is fetched from the other server' do
+      let(:author) { remote('alice', 'remote.example') }
+      let(:requests) { [] }
+
+      def web_page(head = '')
+        OutboundHttp::Response.new(code: 200, headers: { 'Content-Type' => 'text/html; charset=utf-8' },
+                                   body: "<!DOCTYPE html><html><head>#{head}</head><body>hello</body></html>")
       end
 
-      body = search(q: 'https://remote.example/blog/hello', resolve: 'true')
+      def note_document(id)
+        OutboundHttp::Response.new(
+          code: 200, headers: { 'Content-Type' => 'application/activity+json' },
+          body: { 'id' => id, 'type' => 'Note', 'attributedTo' => author.ap_id, 'content' => '<p>hello from the blog</p>',
+                  'published' => 1.hour.ago.iso8601, 'to' => ['https://www.w3.org/ns/activitystreams#Public'] }.to_json
+        )
+      end
 
-      expect(body['statuses'].pluck('uri')).to eq([note_id])
-      expect(body['statuses'].first['content']).to include('hello from the blog')
-      expect(body['accounts']).to be_empty
+      # ブロックは要求のURLと署名の有無から応答を返す(nil なら 404)
+      def serve
+        allow(ActivityPubHttpClient).to receive(:fetch_verified).and_call_original
+        allow_any_instance_of(ActivityPubHttpClient).to receive(:validate_url_for_ssrf!).and_return(true)
+        allow(OutboundHttp).to receive(:get) do |url, headers:, **|
+          signed = headers['Signature'].to_s.include?(%(keyId="#{user.ap_id}#main-key"))
+          requests << [url, signed ? :signed : :unsigned]
+          yield(url, signed) || OutboundHttp::Response.new(code: 404)
+        end
+      end
+
+      it 'asks for an ordinary web page only once, with a signature, and finds nothing' do
+        url = 'https://news.example/articles/1'
+        serve { |requested| web_page('<title>news</title>') if requested == url }
+
+        body = search(q: url, resolve: 'true', type: 'statuses', limit: 1)
+
+        expect(body['statuses']).to be_empty
+        expect(requests).to eq([[url, :signed]])
+      end
+
+      it 'resolves in one request a status that its server shows as a web page to unsigned requests' do
+        note_id = 'https://remote.example/notes/7'
+        serve { |requested, signed| (signed ? note_document(note_id) : web_page) if requested == note_id }
+
+        body = search(q: note_id, resolve: 'true')
+
+        expect(body['statuses'].pluck('uri')).to eq([note_id])
+        expect(requests).to eq([[note_id, :signed]])
+      end
+
+      # 内容交渉をせず、ページの <link rel="alternate"> だけでActivityPubの文書を示すサイト
+      it 'returns the status that a web page points to as its ActivityPub document' do
+        page_url = 'https://remote.example/blog/hello'
+        note_id = 'https://remote.example/ap/notes/7'
+        serve do |requested|
+          { page_url => web_page(%(<link rel="alternate" type="application/activity+json" href="#{note_id}">)),
+            note_id => note_document(note_id) }[requested]
+        end
+
+        body = search(q: page_url, resolve: 'true')
+
+        expect(body['statuses'].pluck('uri')).to eq([note_id])
+        expect(body['statuses'].first['content']).to include('hello from the blog')
+        expect(body['accounts']).to be_empty
+        expect(requests).to eq([[page_url, :signed], [note_id, :signed]])
+      end
+
+      # 文書のidがプロフィールのURLと違うので、名乗ったidを取り直して確かめる
+      it 'resolves a profile URL that its server shows as a web page to unsigned requests' do
+        profile_url = 'https://remote.example/@alice'
+        id = 'https://remote.example/users/alice'
+        actor = OutboundHttp::Response.new(code: 200, headers: { 'Content-Type' => 'application/activity+json' },
+                                           body: actor_document(id).to_json)
+        serve { |requested, signed| (signed ? actor : web_page) if [profile_url, id].include?(requested) }
+
+        body = search(q: profile_url, resolve: 'true')
+
+        expect(body['accounts'].pluck('acct')).to eq(['alice@remote.example'])
+        expect(requests).to eq([[profile_url, :signed], [id, :signed]])
+      end
     end
 
     it 'returns nothing when the type does not match the resolved object' do
@@ -195,8 +251,8 @@ RSpec.describe 'Search query interpretation', type: :request do
     context 'when the scheme is written in capital letters' do
       it 'resolves the URL when resolve is set' do
         id = 'https://remote.example/users/alice'
-        allow(ActivityPubHttpClient).to receive(:fetch_verified).with('https://remote.example/@alice', follow_alternate: true)
-                                                                .and_return(actor_document(id))
+        allow(ActivityPubHttpClient).to receive(:fetch_verified)
+          .with('https://remote.example/@alice', signing_actor: user, follow_alternate: true).and_return(actor_document(id))
 
         body = search(q: 'HTTPS://remote.example/@alice', resolve: 'true')
 

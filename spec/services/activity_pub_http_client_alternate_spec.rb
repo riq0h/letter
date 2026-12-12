@@ -2,9 +2,11 @@
 
 require 'rails_helper'
 
-# Webページを返すURLから、そのページが示すActivityPubの文書を1段だけたどる(URLの検索で使う取得)
+# Webページを返すURLから、そのページが示すActivityPubの文書を1段だけたどる(URLの検索で使う取得。
+# 検索ではこのサーバのアカウントで署名して取る)
 RSpec.describe ActivityPubHttpClient do
   let(:client) { described_class.new }
+  let(:local_actor) { create(:actor, local: true) }
   let(:page_url) { 'https://blog.example/2026/hello' }
   let(:note_url) { 'https://blog.example/ap/notes/1' }
   let(:requests) { [] }
@@ -28,7 +30,7 @@ RSpec.describe ActivityPubHttpClient do
   end
 
   def fetch(url = page_url)
-    client.fetch_verified(url, follow_alternate: true)
+    client.fetch_verified(url, signing_actor: local_actor, follow_alternate: true)
   end
 
   before do
@@ -156,58 +158,11 @@ RSpec.describe ActivityPubHttpClient do
     expect(requests).not_to include(note_url)
   end
 
-  context 'with a server that answers unsigned requests with a web page' do
-    let(:actor_url) { 'https://closed.example/users/kai' }
-    let(:profile_url) { 'https://closed.example/@kai' }
-    let(:profile_page) { page(%(<link rel="alternate" type="application/activity+json" href="#{actor_url}">)) }
+  it 'follows the link even when no account signs the request' do
+    serve(page_url => page(%(<link rel="alternate" type="application/activity+json" href="#{note_url}">)),
+          note_url => document(note_url))
 
-    before do
-      create(:actor, local: true)
-      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
-      allow(OutboundHttp).to receive(:get) do |url, headers:, **|
-        signed = headers.key?('Signature')
-        requests << [url, signed ? :signed : :unsigned]
-        next profile_page unless signed
-
-        url == actor_url ? document(actor_url) : OutboundHttp::Response.new(code: 404)
-      end
-    end
-
-    it 'fetches the linked document with a signature' do
-      expect(fetch(profile_url)).to include('id' => actor_url)
-      expect(requests).to eq([[profile_url, :unsigned], [actor_url, :unsigned], [actor_url, :signed]])
-    end
-
-    it 'asks the same URL again with a signature when the page links to itself' do
-      expect(fetch(actor_url)).to include('id' => actor_url)
-      expect(requests).to eq([[actor_url, :unsigned], [actor_url, :signed]])
-    end
-
-    context 'when only the page shown to signed requests links the document' do
-      before do
-        allow(OutboundHttp).to receive(:get) do |url, headers:, **|
-          signed = headers.key?('Signature')
-          requests << [url, signed ? :signed : :unsigned]
-          case url
-          when actor_url then signed ? document(actor_url) : page
-          when profile_url then signed ? profile_page : page
-          else OutboundHttp::Response.new(code: 404)
-          end
-        end
-      end
-
-      it 'follows the link in the page fetched again with a signature' do
-        expect(fetch(profile_url)).to include('id' => actor_url)
-        expect(requests).to eq([[profile_url, :unsigned], [profile_url, :signed], [actor_url, :unsigned], [actor_url, :signed]])
-      end
-
-      it 'follows the link when the server is known to need signatures' do
-        expect(fetch(actor_url)).to include('id' => actor_url)
-        requests.clear
-
-        expect(fetch(profile_url)).to include('id' => actor_url)
-        expect(requests).to eq([[profile_url, :signed], [actor_url, :signed]])
-      end
-    end
+    expect(client.fetch_verified(page_url, follow_alternate: true)).to include('id' => note_url)
+    expect(requests).to eq([page_url, note_url])
   end
 end

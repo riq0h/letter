@@ -46,9 +46,10 @@ class ActivityPubHttpClient
   #
   # follow_alternate: true のときは、uri がActivityPubの文書でなくWebページなどを返しても、その応答が
   # Linkヘッダーか<link rel="alternate">で示すActivityPubの文書を1段だけたどる(URLの検索で使う。
-  # MastodonのFetchResourceServiceと同じ)。示された文書は、転送を追わずに取得し、そのURL自身をidとして
-  # 名乗るものだけを返す。その先がまたWebページでも、それ以上はたどらない。Linkヘッダーの示す文書が
-  # 取れなければ、HTMLの<link>の示す文書を試す
+  # MastodonのFetchResourceServiceと同じ)。示された文書は、uri と同じく signing_actor で署名して
+  # (渡されなければ署名なしで)、転送を追わずに取得し、そのURL自身をidとして名乗るものだけを返す。
+  # その先がまたWebページでも、それ以上はたどらない。Linkヘッダーの示す文書が取れなければ、
+  # HTMLの<link>の示す文書を試す
   def fetch_verified(uri, timeout: DEFAULT_TIMEOUT, signing_actor: nil, follow_alternate: false)
     @alternate_uris = []
     @find_alternate = follow_alternate
@@ -86,8 +87,9 @@ class ActivityPubHttpClient
     # リダイレクト上限超過・リダイレクト先のSSRF拒否時はnil
     return nil unless response
 
-    # 応答がActivityPubの文書を別のURLで示していれば、署名して取り直さずに、そちらを取りに行く(fetch_verified)
-    @alternate_uris = alternate_document_uris(@final_uri, response, signed: false)
+    # 応答がActivityPubの文書を別のURLで示していれば、そちらを取りに行く(fetch_verified の follow_alternate。
+    # 署名するアカウントが渡されていないので、示された文書も署名なしで取る)
+    @alternate_uris = alternate_document_uris(@final_uri, response)
     return nil if @alternate_uris.any?
 
     # 署名が必要な場合は学習して再試行
@@ -164,16 +166,13 @@ class ActivityPubHttpClient
   end
 
   # ActivityPubの文書でない応答が、ActivityPubの文書として示すURLを試す順に返す(探さない取得のとき・
-  # 示していないときは空)。応答したURL自身は除く。署名なしの応答が自分自身を示しているときは空にして、
-  # 同じURLを署名して取り直す判断に任せる
-  def alternate_document_uris(uri, response, signed:)
+  # 示していないときは空)。応答したURL自身は除く
+  def alternate_document_uris(uri, response)
     return [] unless @find_alternate && response.code.to_i == 200
     return [] if ActivityPubContentType.acceptable?(response.headers['content-type'])
 
     html = response.body if html_response_to_activitypub_request?(response)
     alternates = ActivityPubAlternateLink.find_all(link_header: response.headers['link'], html: html, base_url: uri)
-    return [] if !signed && alternates.include?(uri)
-
     alternates -= [uri]
     Rails.logger.info "🔗 #{uri} points to ActivityPub documents at #{alternates.join(', ')}" if alternates.any?
     alternates
@@ -311,7 +310,7 @@ class ActivityPubHttpClient
     record_status(uri, response)
     return nil unless response.success?
 
-    @alternate_uris = alternate_document_uris(uri, response, signed: true)
+    @alternate_uris = alternate_document_uris(uri, response)
     return nil if @alternate_uris.any?
 
     # 署名しても普通のWebページが返るURLは、ActivityPubの文書ではない

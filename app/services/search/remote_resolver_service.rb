@@ -35,6 +35,8 @@ module Search
     # URLを取得し、文書の種類に応じてアカウント(Actor)か投稿(ActivityPubObject)を返す
     # (MastodonのResolveURLServiceと同じ)。プロフィールのURL(/@name)のように文書のidと違うURLでもよい。
     # Webページを返すURLでも、そのページがActivityPubの文書を示していれば、その文書を使う。
+    # 最初からこのサーバのアカウントで署名して取る(MastodonのFetchResourceServiceと同じ)。
+    # 署名なしにはWebページを返すサーバの投稿も1回で取れ、ふつうのWebページも1回の取得で終わる。
     # only: に :account か :status を渡すと、その種類の文書だけを保存して返す
     def resolve_remote_url(url, only: nil, fetch_quote: true)
       return nil unless url_query?(url)
@@ -44,7 +46,7 @@ module Search
         known = known_resource(url)
         return permitted_resource(known, only) if known
 
-        data = ActivityPubHttpClient.fetch_verified(url, follow_alternate: true)
+        data = ActivityPubHttpClient.fetch_verified(url, signing_actor: Actor.find_by(local: true), follow_alternate: true)
         return nil unless data.is_a?(Hash) && data['id'].is_a?(String)
 
         if ActorFetcher.actor_type?(data['type'])
