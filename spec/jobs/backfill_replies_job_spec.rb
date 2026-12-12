@@ -98,6 +98,67 @@ RSpec.describe BackfillRepliesJob do
       expect(created).to eq(0)
       expect(resolver).not_to have_received(:create_remote_object)
     end
+
+    # quick_pass の戻り値と、かかった秒数を返す
+    def quick_pass_seconds(target, budget:)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      created = described_class.new.quick_pass(target, deadline: Time.current + budget)
+      [created, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+    end
+
+    it 'returns around the deadline without going on to the replies when the context collection is slow' do
+      target = remote_note('https://remote.example.com/notes/50',
+                           context: 'https://remote.example.com/contexts/slow',
+                           replies: 'https://remote.example.com/notes/50/replies')
+      allow(ActivityPubHttpClient).to receive(:fetch_object) do |url, **|
+        sleep 3 if url == 'https://remote.example.com/contexts/slow'
+        nil
+      end
+
+      created, seconds = quick_pass_seconds(target, budget: 0.2)
+
+      expect(created).to eq(0)
+      expect(seconds).to be < 1.5
+      expect(ActivityPubHttpClient).not_to have_received(:fetch_object)
+        .with('https://remote.example.com/notes/50/replies', any_args)
+    end
+
+    it 'returns around the deadline when the collection is quick but its first page is slow' do
+      target = remote_note('https://remote.example.com/notes/60',
+                           context: 'https://remote.example.com/contexts/paged')
+      allow(ActivityPubHttpClient).to receive(:fetch_object) do |url, **|
+        if url == 'https://remote.example.com/contexts/paged'
+          { 'type' => 'OrderedCollection', 'first' => 'https://remote.example.com/contexts/paged?page=1' }
+        else
+          sleep 3
+          { 'type' => 'OrderedCollectionPage', 'orderedItems' => ['https://remote.example.com/notes/61'] }
+        end
+      end
+
+      created, seconds = quick_pass_seconds(target, budget: 0.2)
+
+      expect(created).to eq(0)
+      expect(seconds).to be < 1.5
+      expect(ActivityPubHttpClient).to have_received(:fetch_object)
+        .with('https://remote.example.com/contexts/paged?page=1', any_args)
+    end
+
+    it 'returns around the deadline when the context cannot be read and the replies collection is slow' do
+      target = remote_note('https://remote.example.com/notes/70',
+                           context: 'https://remote.example.com/contexts/missing',
+                           replies: 'https://remote.example.com/notes/70/replies')
+      allow(ActivityPubHttpClient).to receive(:fetch_object) do |url, **|
+        sleep 3 if url == 'https://remote.example.com/notes/70/replies'
+        nil
+      end
+
+      created, seconds = quick_pass_seconds(target, budget: 0.2)
+
+      expect(created).to eq(0)
+      expect(seconds).to be < 1.5
+      expect(ActivityPubHttpClient).to have_received(:fetch_object)
+        .with('https://remote.example.com/notes/70/replies', any_args)
+    end
   end
 
   it 'stops resolving once the item budget is exhausted' do

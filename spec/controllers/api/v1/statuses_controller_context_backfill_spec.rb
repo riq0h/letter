@@ -29,6 +29,25 @@ RSpec.describe Api::V1::StatusesController, type: :controller do
     expect(response).to have_http_status(:ok)
   end
 
+  it 'answers without waiting for a slow remote server and still enqueues the full backfill' do
+    stub_const("#{described_class}::REPLIES_QUICK_BUDGET_SECONDS", 0.2)
+    allow(BackfillRepliesJob).to receive(:new).with(no_args).and_call_original
+    remote_status.update!(raw_data: { context: 'https://remote.example.com/contexts/slow' }.to_json)
+    remote_answered = false
+    allow(ActivityPubHttpClient).to receive(:fetch_object) do
+      sleep 3
+      remote_answered = true
+      nil
+    end
+
+    expect do
+      get :context, params: { id: remote_status.id }
+    end.to have_enqueued_job(BackfillRepliesJob).with(remote_status.id)
+
+    expect(response).to have_http_status(:ok)
+    expect(remote_answered).to be(false)
+  end
+
   it 'skips the quick pass when throttled (cache key already present)' do
     allow(Rails.cache).to receive(:write).and_return(false)
 

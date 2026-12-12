@@ -20,11 +20,11 @@ class BackfillRepliesJob < ApplicationJob
   MAX_PAGE_ITEMS = 1_000
 
   # 同期クイックパス: スレッド表示のリクエスト内で、期限(deadline)まで返信を解決する。
-  # コレクション取得1〜2回+未知アイテムの並列fetch(HTTPはGVLを解放するため並列が効く)、
+  # コレクションの取得(期限までしか待たない)+未知アイテムの並列fetch(HTTPはGVLを解放するため並列が効く)、
   # SQLite書き込みは直列。取り切れなかった分は非同期のperformが完全化する
   def quick_pass(target, deadline:)
     unknown = quick_item_uris(target, deadline: deadline).first(QUICK_ITEMS)
-    return 0 if unknown.empty?
+    return 0 if unknown.empty? || Time.current >= deadline
 
     fetched = parallel_fetch(unknown, deadline: deadline)
     resolver = Search::RemoteResolverService.new
@@ -69,13 +69,31 @@ class BackfillRepliesJob < ApplicationJob
   def quick_item_uris(target, deadline:)
     raw = parse_raw(target)
     source = usable_url(raw['context'])
-    page = first_page(ActivityPubHttpClient.fetch_object(source, timeout: 4), source, timeout: 4) if source
+    page = first_page(fetch_until(deadline, source), source, deadline: deadline) if source
     # contextのコレクションを読めなかったときは、repliesの最初のページを使う。
     # contextの応答を待って期限を過ぎていたら、repliesは取りに行かない(非同期のperformが辿る)
     unless page.is_a?(Hash) || Time.current >= deadline
-      page = first_page(replies_collection(target, raw['replies'], timeout: 4), target.ap_id, timeout: 4)
+      page = first_page(replies_collection(target, raw['replies'], deadline: deadline), target.ap_id, deadline: deadline)
     end
     page.is_a?(Hash) ? unknown_item_uris(page) : []
+  end
+
+  # クイックパスのコレクションの取得。期限を過ぎていれば取りに行かず、期限までに答えが無ければ待つのをやめて nil を返す。
+  # 取得のtimeoutは接続と読み取りのそれぞれに効き、接続先のアドレスを順に試すこともあるので、
+  # 期限で戻ることはtimeoutでなく待ち方で守る(parallel_fetchと同じ)。
+  # スレッドでは取得だけを行い、ページの項目をDBと照らすのは呼び出した側で行う
+  def fetch_until(deadline, url)
+    remaining = deadline - Time.current
+    return unless remaining.positive?
+
+    thread = Thread.new do
+      Thread.current.report_on_exception = false
+      ActivityPubHttpClient.fetch_object(url, timeout: 4)
+    end
+    return thread.value if thread.join(remaining)
+
+    thread.kill
+    nil
   end
 
   # HTTPフェッチのみ並列化する。期限までに完了したものだけを返し、残りは打ち切る
@@ -139,8 +157,8 @@ class BackfillRepliesJob < ApplicationJob
 
   # 投稿のrepliesコレクション。repliesは「URL文字列」か「firstページをインラインで含むHash」で、URLなら取りに行く。
   # 投稿と違うホストのものは取りに行かない(MastodonのFetchRepliesServiceと同じ)
-  def replies_collection(parent, replies_value, **)
-    usable_url(replies_value) ? fetch_page(replies_value, parent.ap_id, **) : replies_value
+  def replies_collection(parent, replies_value, deadline: nil)
+    usable_url(replies_value) ? fetch_page(replies_value, parent.ap_id, deadline: deadline) : replies_value
   end
 
   # コレクションのitems/orderedItemsとnextページを辿る。OrderedCollection本体ならfirstページから
@@ -150,12 +168,12 @@ class BackfillRepliesJob < ApplicationJob
   end
 
   # 項目を持つページ。コレクション本体なら、firstのページ(インラインか、取りに行ったもの)
-  def first_page(collection, reference, **)
+  def first_page(collection, reference, deadline: nil)
     return unless collection.is_a?(Hash)
     return collection if collection['items'].present? || collection['orderedItems'].present?
 
     first = collection['first']
-    first.is_a?(Hash) ? first : fetch_page(first, reference, **)
+    first.is_a?(Hash) ? first : fetch_page(first, reference, deadline: deadline)
   end
 
   def walk_pages(page, reference)
@@ -186,12 +204,12 @@ class BackfillRepliesJob < ApplicationJob
   end
 
   # コレクションのページを取る。参照するURI(repliesなら投稿、contextならコレクション自身)と違うホストのページは
-  # 取りに行かない(MastodonのJsonLdHelper#fetch_collection_pageと同じ)
-  def fetch_page(url, reference, **)
+  # 取りに行かない(MastodonのJsonLdHelper#fetch_collection_pageと同じ)。期限があれば期限までしか待たない(クイックパス)
+  def fetch_page(url, reference, deadline: nil)
     return unless usable_url(url) && ActivityPubOrigin.same_host?(url, reference)
 
     count_fetch
-    ActivityPubHttpClient.fetch_object(url, **)
+    deadline ? fetch_until(deadline, url) : ActivityPubHttpClient.fetch_object(url)
   end
 
   # まだ知らない投稿を取りに行く。取れなくても、取りに行った回数に数える
