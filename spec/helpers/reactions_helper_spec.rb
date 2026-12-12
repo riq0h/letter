@@ -33,12 +33,11 @@ RSpec.describe ReactionsHelper do
     end
 
     it 'requests R2 caching when the resolved emoji is not cached yet (display trigger)' do
-      allow(Rails.cache).to receive(:write).and_return(true)
       emoji = create(:custom_emoji, :remote, shortcode: 'igyo', domain: 'misskey.example.com',
                                              image_url: 'https://misskey.example.com/e.png')
 
-      expect(CacheRemoteEmojiJob).to receive(:perform_later).with(emoji.id)
-      helper.reaction_custom_emoji(':igyo:', favourites)
+      expect { helper.reaction_custom_emoji(':igyo:', favourites) }
+        .to have_enqueued_job(CacheRemoteEmojiJob).with(emoji.id)
     end
 
     it 'does not request caching when the emoji is already cached' do
@@ -46,8 +45,7 @@ RSpec.describe ReactionsHelper do
                                              image_url: 'https://misskey.example.com/e.png')
       emoji.image.attach(io: StringIO.new('img'), filename: 'e.png', content_type: 'image/png')
 
-      expect(CacheRemoteEmojiJob).not_to receive(:perform_later)
-      helper.reaction_custom_emoji(':igyo:', favourites)
+      expect { helper.reaction_custom_emoji(':igyo:', favourites) }.not_to have_enqueued_job(CacheRemoteEmojiJob)
     end
   end
 

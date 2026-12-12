@@ -2,6 +2,7 @@
 
 module Api
   class BaseController < ActionController::API
+    include DisplayPrefetchBatching
     include ActionController::Helpers
     include Doorkeeper::Rails::Helpers
     include ErrorResponseHelper

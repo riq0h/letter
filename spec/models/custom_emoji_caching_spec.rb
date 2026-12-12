@@ -18,29 +18,22 @@ RSpec.describe CustomEmoji do
     it 'is pure (no job enqueued) so validation/serialization side effects are avoided' do
       emoji = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.png')
 
-      expect(CacheRemoteEmojiJob).not_to receive(:perform_later)
-      expect(emoji.url).to eq('https://remote.example.com/e.png')
+      url = nil
+
+      expect { url = emoji.url }.not_to have_enqueued_job(CacheRemoteEmojiJob)
+      expect(url).to eq('https://remote.example.com/e.png')
     end
   end
 
-  describe '#to_activitypub (display path) triggers caching', :memory_cache do
+  describe '#to_activitypub (display path) triggers caching' do
     # 既存絵文字を表示する状況を模すため、作成後にリロードした新インスタンスを使う
-    # (作成時の after_create_commit で立つインスタンスメモを持ち越さないため)
-    it 'enqueues caching for an uncached remote emoji' do
-      id = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.png', skip_image_prefetch: true).id
-      emoji = described_class.find(id)
-
-      expect(CacheRemoteEmojiJob).to receive(:perform_later).with(id)
-      emoji.to_activitypub
-    end
-
+    # (作成時の after_create_commit で立つインスタンスメモを持ち越さないため)。
+    # キャッシュは何も覚えないので、2度目を止めるのはインスタンスごとの印だけ
     it 'enqueues only once per emoji instance' do
       id = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.png', skip_image_prefetch: true).id
       emoji = described_class.find(id)
 
-      expect(CacheRemoteEmojiJob).to receive(:perform_later).once
-      emoji.to_activitypub
-      emoji.to_activitypub
+      expect { 2.times { emoji.to_activitypub } }.to have_enqueued_job(CacheRemoteEmojiJob).with(id).once
     end
 
     it 'does not enqueue for an already-cached remote emoji' do
@@ -48,8 +41,7 @@ RSpec.describe CustomEmoji do
       emoji.image.attach(io: StringIO.new('img'), filename: 'e.png', content_type: 'image/png')
       emoji = described_class.find(emoji.id)
 
-      expect(CacheRemoteEmojiJob).not_to receive(:perform_later)
-      emoji.to_activitypub
+      expect { emoji.to_activitypub }.not_to have_enqueued_job(CacheRemoteEmojiJob)
     end
   end
 
@@ -59,8 +51,7 @@ RSpec.describe CustomEmoji do
       local.image.attach(io: StringIO.new('img'), filename: 'smile.png', content_type: 'image/png')
       local.save!
 
-      expect(CacheRemoteEmojiJob).not_to receive(:perform_later)
-      local.request_remote_image_cache
+      expect { local.request_remote_image_cache }.not_to have_enqueued_job(CacheRemoteEmojiJob)
     end
   end
 

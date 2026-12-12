@@ -79,6 +79,9 @@ class RemoteEmojiCopyService
     # 取りに行っている間に画像のURLが変わっていたら、前のURLの画像は添付しない
     # (新しいURLの取り込みは、URLを更新した側が予約している)
     return { success: false, error: '画像のURLが変わりました' } unless remote_emoji.reload[:image_url] == source_url
+    # 取りに行っている間に、ほかのジョブがこの絵文字の画像を取り込み終えていたら、添付し直さない
+    # (同じ絵文字の取り込みが重なって積まれたとき、先に取り込んだ画像を外して消さないため)
+    return { success: true, emoji: remote_emoji } if remote_emoji.image.attached?
 
     # キャッシュはローカルコピー(emoji/)と区別して cache/ フォルダへ
     attach_image_to_emoji(remote_emoji, image_data, source_url, folder: 'cache')

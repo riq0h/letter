@@ -281,12 +281,14 @@ class ActorImageProcessor
     [accessible, Time.current.to_i - cached['checked_at'].to_i < fresh_for.to_i]
   end
 
-  # 表示のときに結果が無いか古ければ、確かめるジョブを優先度を下げて積む。アクターごとに AVATAR_CHECK_INTERVAL に1回だけ
+  # 表示のときに結果が無いか古ければ、確かめるジョブを優先度を下げて積む。アクターごとに AVATAR_CHECK_INTERVAL に1回だけ。
+  # 要求の中では、要求の終わりにまとめて積む(DisplayPrefetch)
   def enqueue_avatar_check
     return if actor.local? || !actor.persisted?
-    return unless Rails.cache.write("avatar_check:#{actor.id}", true, expires_in: AVATAR_CHECK_INTERVAL, unless_exist: true)
 
-    PrefetchRemoteAvatarJob.set(priority: DISPLAY_CHECK_PRIORITY).perform_later(actor.id)
+    DisplayPrefetch.enqueue(key: "avatar_check:#{actor.id}", expires_in: AVATAR_CHECK_INTERVAL) do
+      PrefetchRemoteAvatarJob.new(actor.id).tap { |job| job.priority = DISPLAY_CHECK_PRIORITY }
+    end
   rescue StandardError => e
     Rails.logger.debug { "Avatar check enqueue skipped for actor #{actor.id}: #{e.message}" }
   end

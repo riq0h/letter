@@ -35,6 +35,20 @@ RSpec.describe RemoteEmojiCopyService do
       expect(service.cache_in_place(emoji)[:success]).to be true
     end
 
+    it 'keeps the image another job cached while this one was downloading' do
+      emoji = create(:custom_emoji, :remote, image_url: 'https://remote.example.com/e.png', skip_image_prefetch: true)
+      allow(service).to receive(:download_image) do
+        CustomEmoji.find(emoji.id).image.attach(io: StringIO.new('first'), filename: 'e.png', content_type: 'image/png')
+        'second'
+      end
+
+      result = service.cache_in_place(CustomEmoji.find(emoji.id))
+
+      expect(result[:success]).to be true
+      expect(emoji.reload.image.download).to eq('first')
+      expect(ActiveStorage::Attachment.where(record: emoji, name: 'image').count).to eq(1)
+    end
+
     it 'refuses local emoji' do
       local = build(:custom_emoji, domain: nil, shortcode: 'smile')
       local.image.attach(io: StringIO.new('img'), filename: 'smile.png', content_type: 'image/png')

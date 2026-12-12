@@ -119,16 +119,18 @@ class CustomEmoji < ApplicationRecord
 
   # 表示時に呼ばれ、未キャッシュのリモート絵文字画像をR2へ取り込むジョブを予約する。
   # (url自体は副作用を持たせない。image_presenceバリデーション等からも呼ばれるため)
-  # IMAGE_CACHE_RETRY_INTERVAL に1回だけ(unless_exist)＆同一インスタンス1回だけに制限。
+  # 絵文字ごとに IMAGE_CACHE_RETRY_INTERVAL に1回だけ、同じインスタンスでは1回だけ。
+  # 要求の中では、要求の終わりにまとめて積む(DisplayPrefetch)
   def request_remote_image_cache
     return if @remote_image_cache_requested
     return unless remote? && !image.attached?
 
     @remote_image_cache_requested = true
     return if self[:image_url].blank? || !persisted?
-    return unless Rails.cache.write(image_cache_request_key, true, expires_in: IMAGE_CACHE_RETRY_INTERVAL, unless_exist: true)
 
-    CacheRemoteEmojiJob.perform_later(id)
+    DisplayPrefetch.enqueue(key: image_cache_request_key, expires_in: IMAGE_CACHE_RETRY_INTERVAL) do
+      CacheRemoteEmojiJob.new(id)
+    end
   rescue StandardError => e
     Rails.logger.debug { "Remote emoji cache enqueue skipped for #{id}: #{e.message}" }
   end
