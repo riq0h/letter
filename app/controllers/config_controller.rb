@@ -331,10 +331,6 @@ class ConfigController < ApplicationController
     build_base_config
   end
 
-  def base_emoji_scope
-    CustomEmoji.includes(:image_attachment).order(created_at: :desc)
-  end
-
   def custom_emoji_params
     params.expect(custom_emoji: %i[shortcode image disabled visible_in_picker category_id])
   end

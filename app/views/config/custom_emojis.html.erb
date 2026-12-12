@@ -23,13 +23,11 @@
       <%= link_to config_custom_emojis_path(tab: 'local'), 
           class: "tab-link #{@tab == 'local' ? 'tab-link-active' : 'tab-link-inactive'}" do %>
         ローカル
-        <span class="ml-1 text-xs text-gray-400">(<%= CustomEmoji.local.count %>)</span>
       <% end %>
       
       <%= link_to config_custom_emojis_path(tab: 'remote'), 
           class: "tab-link #{@tab == 'remote' ? 'tab-link-active' : 'tab-link-inactive'}" do %>
         リモート
-        <span class="ml-1 text-xs text-gray-400">(<%= CustomEmoji.remote.count %>)</span>
       <% end %>
     </nav>
   </div>

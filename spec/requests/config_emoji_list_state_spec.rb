@@ -129,6 +129,22 @@ RSpec.describe 'Emoji list on the config page', type: :request do
     expect(with_five).to eq(with_one)
   end
 
+  # 他サーバの絵文字は受け取るたびに増え、数えたり読んだりするとその数に比例して時間がかかる。最初に開く
+  # このサーバのタブでは、他サーバの絵文字を数えも読みもしない(件数は、開いているタブの一覧の上に出す)
+  it 'opens the tab of this server without counting or reading the emojis of other servers' do
+    local_emoji('local_one')
+    3.times { |index| remote_emoji("blob_#{index}") }
+    queries = []
+    record = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "custom_emojis"') }
+
+    ActiveSupport::Notifications.subscribed(record, 'sql.active_record') { get '/config/custom_emojis' }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include('1件の絵文字')
+    expect(queries).not_to be_empty
+    expect(queries).to all(include('"custom_emojis"."domain" IS NULL'))
+  end
+
   it 'drops deleted emojis from the API list right after a bulk deletion' do
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     emoji = local_emoji('going_away')
