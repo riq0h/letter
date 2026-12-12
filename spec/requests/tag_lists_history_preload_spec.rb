@@ -39,7 +39,7 @@ RSpec.describe 'Tag lists history preloading', type: :request do
   end
 
   describe 'GET /api/v1/trends/tags' do
-    # トレンドの集計は1時間使い回す。テストでは毎回集計し直す(テスト環境のキャッシュは何も覚えない)
+    # トレンドの集計はふだん毎時のジョブがキャッシュに書いておく。テストではキャッシュが空なので、要求の中で毎回集計する
     it 'reads the histories of the trending tags at once' do
       %w[cats dogs].each { |name| used_tag(name) }
 

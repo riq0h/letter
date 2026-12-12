@@ -40,6 +40,12 @@ production:
     queue: low_priority
     schedule: every hour at minute 42
 
+  # トレンドのタグの集計(Tag.refresh_trending_ids。GET /api/v1/trends/tags が読む)。ほかの毎時のタスクと分をずらす
+  refresh_trending_tags:
+    class: RefreshTrendingTagsJob
+    queue: low_priority
+    schedule: every hour at minute 25
+
   # 保持期間を過ぎたリンクプレビュー・ハッシュタグの利用数・失敗したジョブの削除。どれも設定が0(既定)なら消さない
   retention_cleanup:
     class: RetentionCleanupJob

@@ -60,4 +60,35 @@ RSpec.describe 'Trending tags', type: :request do
 
     expect(trending_names).to be_empty
   end
+
+  # 集計は数秒かかるので、毎時のジョブが済ませておき、要求の中では流さない
+  context 'with a cache', :memory_cache do
+    def object_tag_queries(&)
+      statements = []
+      counter = ->(*, payload) { statements << payload[:sql] if payload[:sql].include?('object_tags') }
+      ActiveSupport::Notifications.subscribed(counter, 'sql.active_record', &)
+      statements
+    end
+
+    before do
+      many = create(:tag, name: 'many')
+      3.times { tag_post(many) }
+      tag_post(create(:tag, name: 'few'))
+    end
+
+    it 'answers from the hourly count without counting in the request, even when one run was missed' do
+      RefreshTrendingTagsJob.perform_now
+      travel 2.hours
+
+      names = nil
+      expect(object_tag_queries { names = trending_names }).to be_empty
+      expect(names).to eq(%w[many few])
+    end
+
+    it 'counts in the request when the hourly count has not run yet' do
+      names = nil
+      expect(object_tag_queries { names = trending_names }).not_to be_empty
+      expect(names).to eq(%w[many few])
+    end
+  end
 end

@@ -18,6 +18,14 @@ class Tag < ApplicationRecord
   HASHTAG_NAME_RE = /\A(#{HASHTAG_NAME_PAT})\z/i
   HASHTAG_INVALID_CHARS_RE = /[^[:alnum:]\u0E47-\u0E4E#{HASHTAG_SEPARATORS}]/
 
+  # トレンドのタグ(GET /api/v1/trends/tags)。直近7日に他サーバの公開の投稿で使われたタグを、使ったアカウント数の
+  # 多い順に上位20件(Mastodonのトレンドと同じ考え方。フォロワー限定・DM・未収載の投稿は数えない)
+  TRENDS_WINDOW = 7.days
+  MAX_TRENDING = 20
+  TRENDS_CACHE_KEY = 'api:v1:trends:tag_ids'
+  # 集計は毎時のジョブ(RefreshTrendingTagsJob)が書き直す。ジョブが1回抜けても切れないよう、間隔の3倍にする
+  TRENDS_CACHE_TTL = 3.hours
+
   has_many :object_tags, dependent: :destroy
   has_many :objects, through: :object_tags, class_name: 'ActivityPubObject'
   has_many :usage_histories, class_name: 'TagUsageHistory', dependent: :destroy
@@ -63,6 +71,29 @@ class Tag < ApplicationRecord
     name.gsub(HASHTAG_INVALID_CHARS_RE, '').gsub(/\A-+|-+\z/, '')
   end
   private_class_method :strip_invalid_chars
+
+  # トレンドのタグのidを順位の順に返す。ふだんは毎時のジョブが集計しておいた結果を読むだけにする。
+  # 集計は数秒かかり、要求の中で流すと、その間そのpumaのワーカーのほかの要求も止まる
+  # (sqlite3は問い合わせの間GVLを手放さない)。キャッシュが空のときだけ、ここで集計する
+  def self.trending_ids
+    Rails.cache.fetch(TRENDS_CACHE_KEY, expires_in: TRENDS_CACHE_TTL) { count_trending_ids }
+  end
+
+  # 集計し直してキャッシュに書く
+  def self.refresh_trending_ids
+    Rails.cache.write(TRENDS_CACHE_KEY, count_trending_ids, expires_in: TRENDS_CACHE_TTL)
+  end
+
+  # 投稿テーブルは大きいので、直近に付いたタグ(object_tags)から絞ってから他サーバの投稿かを見る
+  def self.count_trending_ids
+    ObjectTag.joins(:object)
+             .where(created_at: TRENDS_WINDOW.ago.., objects: { local: false, visibility: 'public' })
+             .group(:tag_id)
+             .order(Arel.sql('COUNT(DISTINCT objects.actor_id) DESC, COUNT(*) DESC'))
+             .limit(MAX_TRENDING)
+             .pluck(:tag_id)
+  end
+  private_class_method :count_trending_ids
 
   def to_param
     name
