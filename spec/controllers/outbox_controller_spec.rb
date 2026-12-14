@@ -36,18 +36,22 @@ RSpec.describe OutboxController, type: :controller do
         expect(json).not_to have_key('orderedItems')
       end
 
-      it 'excludes private and direct activities from totalItems' do
+      it 'counts the same posts as the account statuses_count: followers-only and boosts in, direct messages out' do
         create_public_activity(actor: actor)
         create_public_activity(actor: actor, visibility: 'private')
         create_public_activity(actor: actor, visibility: 'direct')
+        create(:reblog, actor: actor)
 
         get :show, params: { username: actor.username }
 
-        json = parse_json
-        expect(json['totalItems']).to eq(1)
+        expect(parse_json['totalItems']).to eq(3)
+
+        get :show, params: { username: actor.username, page: 'true' }
+
+        expect(parse_json['orderedItems'].size).to eq(1)
       end
 
-      it 'excludes non-Create activities from totalItems' do
+      it 'does not count follows or likes as posts' do
         create_public_activity(actor: actor)
         create(:activity, :follow, actor: actor)
         create(:activity, :like, actor: actor)

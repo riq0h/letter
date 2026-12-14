@@ -33,14 +33,15 @@ class OutboxController < ApplicationController
     render_not_found('Actor')
   end
 
+  # 件数はアカウントの投稿数(API の statuses_count と同じ。DM を除き、フォロワー限定とブーストを含む)。
+  # 他サーバの Mastodon はこの値を投稿数として保存する(Mastodon の outbox も件数は statuses_count)。
+  # 一覧のページに載せるのは公開・未収載の投稿の Create だけで、ブーストは件数に入るが一覧には載せない
   def render_collection_summary
-    total = outbox_base_query.count
-
     render json: {
       '@context' => Rails.application.config.activitypub.context_url,
       'id' => @actor.outbox_url,
       'type' => 'OrderedCollection',
-      'totalItems' => total,
+      'totalItems' => @actor.posts_count || 0,
       'first' => "#{@actor.outbox_url}?page=true",
       'last' => "#{@actor.outbox_url}?page=true&min_id=0"
     }, content_type: AP_CONTENT_TYPE
