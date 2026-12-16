@@ -82,9 +82,10 @@ class ActivitySender
 
   # レスポンスボディの先頭をログ用に安全に切り出す。
   # response.bodyはASCII-8BIT（バイナリ）なので、そのままUTF-8文字列に
-  # 補間するとEncoding::UndefinedConversionErrorになり、後続処理まで飛ばされてしまう
+  # 補間するとEncoding::UndefinedConversionErrorになり、後続処理まで飛ばされてしまう。
+  # エラーページのHTMLなどの改行と続く空白は1つの空白にまとめ、ログの1行に収める
   def body_snippet(response)
-    response.body.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?')[0, 200]
+    response.body.to_s.dup.force_encoding(Encoding::UTF_8).scrub('?').squish[0, 200]
   end
 
   # HTTP Signature生成

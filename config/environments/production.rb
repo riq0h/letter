@@ -44,10 +44,11 @@ Rails.application.configure do
   config.ssl_options = { hsts: { preload: true } }
 
   # Log to STDOUT with the current request id as a default log tag.
-  # コンテナを作り直すとdocker logsは消えるので、永続ボリュームのlog/letter.logにも書く(50MBごとに5世代)。
+  # コンテナを作り直すとdocker logsは消えるので、永続ボリュームのlog/letter.logにも書く
+  # (50MBごとに区切り、今のファイルを含めて10ファイルまで残す)。
   # 起動時にentrypointが10MBを超えたlog/<環境名>.logを空にするので、別の名前にする
   config.log_tags = [ :request_id ]
-  config.logger   = PersistentLogger.build(STDOUT, Rails.root.join("log/letter.log"), generations: 5, size: 50.megabytes)
+  config.logger   = PersistentLogger.build(STDOUT, Rails.root.join("log/letter.log"), generations: 10, size: 50.megabytes)
 
   # Change to "debug" to log everything (including potentially personally-identifiable information!)
   config.log_level = ENV.fetch("RAILS_LOG_LEVEL", "info")

@@ -67,6 +67,20 @@ RSpec.describe ActivitySender do
     expect(result).to include(success: false, code: 500, error: '500 - ??error')
   end
 
+  it 'reports a failed delivery whose answer is an error page in one line' do
+    sender = described_class.new
+    allow(sender).to receive(:validate_url_for_ssrf!).and_return(true)
+    page = "<html>\n<head>\n  <style>\n    body { color: red; }\n  </style>\n</head>\n<body>Internal Server Error</body>\n</html>\n"
+    allow(OutboundHttp).to receive(:request)
+      .and_return(OutboundHttp::Response.new(code: 500, body: page.b, headers: { 'Content-Type' => 'text/html' }))
+    allow(Rails.logger).to receive(:warn).and_call_original
+
+    result = sender.send_activity(activity: { 'type' => 'Create' }, target_inbox: 'https://remote.example/inbox', signing_actor: actor)
+
+    expect(result[:error]).to eq('500 - <html> <head> <style> body { color: red; } </style> </head> <body>Internal Server Error</body> </html>')
+    expect(Rails.logger).to have_received(:warn).with("❌ Create delivery to https://remote.example/inbox failed: #{result[:error]}")
+  end
+
   it 'does not deliver to an inbox whose name resolves to an internal address at connection time' do
     sender = described_class.new
     allow(sender).to receive(:validate_url_for_ssrf!).and_return(true)

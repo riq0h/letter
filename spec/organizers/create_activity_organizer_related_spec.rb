@@ -25,12 +25,15 @@ RSpec.describe CreateActivityOrganizer do
     create(:follow, :accepted, actor: local_user, target_actor: target)
   end
 
-  it 'drops a public post from an account nobody here follows' do
+  it 'drops a public post from an account nobody here follows, and notes it in the log once' do
+    allow(Rails.logger).to receive(:info).and_call_original
+
     result = described_class.call(activity, sender)
 
     expect(result).to be_success
     expect(result.object).to be_nil
     expect(stored?).to be false
+    expect(Rails.logger).to have_received(:info).with(a_string_including('Ignored Create unrelated', object_uri)).once
   end
 
   it 'does not count a follow request that is still pending' do

@@ -118,6 +118,14 @@ RSpec.describe 'Activities from a subscribed relay', type: :request do
           expect(response).to have_http_status(:accepted)
         end
 
+        it 'notes a dropped post in the log once' do
+          allow(Rails.logger).to receive(:info).and_call_original
+
+          post path, params: activity('Create', note, actor: author.ap_id), headers: headers
+
+          expect(Rails.logger).to have_received(:info).with(a_string_including('Ignored', note['id'])).once
+        end
+
         it 'does not fetch the post a relayed boost points to' do
           booster = create(:actor, :remote, domain: 'other.example', ap_id: 'https://other.example/users/bob')
 

@@ -78,7 +78,11 @@ class CreateActivityOrganizer
     end
 
     return success(nil) unless acceptable_object_type?(object_data)
-    return success(nil) unless related_to_local_activity?(object_data)
+
+    unless related_to_local_activity?(object_data)
+      Rails.logger.info "📝 Ignored Create unrelated to local activity: #{object_data['id']} from #{@sender&.ap_id}"
+      return success(nil)
+    end
 
     success(import_object(object_data))
   rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
@@ -133,21 +137,20 @@ class CreateActivityOrganizer
 
   # こちらのだれとも関わりのない投稿は保存しない
   # (MastodonのActivityPub::Activity::Create#related_to_local_activity? と同じ)。
-  # 引用元がこちらの投稿のものは、Mastodonには無い条件だが保存する
+  # 引用元がこちらの投稿のものは、Mastodonには無い条件だが保存する。
+  # 捨てたことのログは呼び出し側が書く
   def related_to_local_activity?(object_data)
     return true if @fetched
 
-    related = case determine_visibility(object_data)
-              when 'public', 'unlisted'
-                followed_by_local_accounts? || requested_through_relay? || responds_to_followed_account?(object_data) ||
-                addresses_local_accounts?(object_data) || quotes_local_post?(object_data)
-              when 'private'
-                followed_by_local_accounts? || addresses_local_accounts?(object_data)
-              else
-                addresses_local_accounts?(object_data)
-              end
-    Rails.logger.info "📝 Ignored Create unrelated to local activity: #{object_data['id']} from #{@sender&.ap_id}" unless related
-    related
+    case determine_visibility(object_data)
+    when 'public', 'unlisted'
+      followed_by_local_accounts? || requested_through_relay? || responds_to_followed_account?(object_data) ||
+        addresses_local_accounts?(object_data) || quotes_local_post?(object_data)
+    when 'private'
+      followed_by_local_accounts? || addresses_local_accounts?(object_data)
+    else
+      addresses_local_accounts?(object_data)
+    end
   end
 
   def followed_by_local_accounts?
